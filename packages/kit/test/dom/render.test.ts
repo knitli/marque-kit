@@ -69,6 +69,25 @@ describe('question first', () => {
   });
 });
 
+describe('the count of findings that need the person agrees in number', () => {
+  const required = memo.findings.find((x) => x.id === P3)!;
+  const withRequired = (n: number): Doc =>
+    docView(
+      {
+        ...memo,
+        artifacts: [],
+        findings: Array.from({ length: n }, (_, i) => ({ ...required, id: `${P3}-${i}`, depends_on: [] })),
+      } as Doc,
+      empty(),
+    );
+  test('one finding needs you', () => {
+    expect(pane(withRequired(1)).querySelector('.mq-stamp.attn')?.textContent).toBe('1 needs you');
+  });
+  test('two findings need you', () => {
+    expect(pane(withRequired(2)).querySelector('.mq-stamp.attn')?.textContent).toBe('2 need you');
+  });
+});
+
 describe('ordinary lint transformation receipts', () => {
   const sample: NonNullable<Doc['document']['intake']> & {
     candidates: Array<{ observation: number; span: [number, number]; private: string }>;
