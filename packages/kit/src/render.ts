@@ -715,7 +715,7 @@ export function status(doc: Doc | null, host: Host = {}): HTMLDivElement {
   } else {
     if (g.must.length) {
       s.classList.add('must');
-      s.append(el('span', 'mq-stamp attn', `${g.must.length} needs you`));
+      s.append(el('span', 'mq-stamp attn', `${g.must.length} ${g.must.length === 1 ? 'needs' : 'need'} you`));
     } else s.append(el('span', 'mq-stamp', 'Not ready'));
     if (g.later.length) s.append(words(`${g.must.length ? 'and ' : ''}${g.later.length} before you finalize`));
   }
@@ -726,6 +726,7 @@ export function status(doc: Doc | null, host: Host = {}): HTMLDivElement {
 const TRANSFORMATION_NAMES: Readonly<Record<string, string>> = {
   normalized_ascii_case: 'Normalized ASCII case',
   missing_opening_delimiter_at_boundary: 'Missing opening delimiter at the boundary',
+  missing_list_separator: 'Read a list entry as separate codes where a separator was missing',
 };
 const RESOURCE_NAMES: Readonly<Record<string, string>> = {
   input_bytes: 'input bytes',
@@ -1314,7 +1315,11 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
     partial
       ? el('span', 'mq-stamp quiet', 'Checking')
       : g.must.length
-        ? el('span', 'mq-stamp attn', atGate && held(doc, host) ? 'Blocked' : `${g.must.length} needs you`)
+        ? el(
+            'span',
+            'mq-stamp attn',
+            atGate && held(doc, host) ? 'Blocked' : `${g.must.length} ${g.must.length === 1 ? 'needs' : 'need'} you`,
+          )
         : el('span', 'mq-stamp', ready(doc, host) ? 'Ready' : 'Not ready'),
   );
   p.append(status(doc, host));
