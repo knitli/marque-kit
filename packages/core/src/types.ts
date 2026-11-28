@@ -384,7 +384,11 @@ export interface DocumentState {
   intake?: DocumentIntake;
 }
 
-export type TransformationKind = 'normalized_ascii_case' | 'missing_opening_delimiter_at_boundary';
+/** A transformation the engine recorded while inspecting source bytes. */
+export type TransformationKind =
+  | 'normalized_ascii_case'
+  | 'missing_opening_delimiter_at_boundary'
+  | 'missing_list_separator';
 
 export interface PerformedTransformation {
   kind: TransformationKind;
