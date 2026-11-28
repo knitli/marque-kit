@@ -212,6 +212,45 @@ describe('ordinary lint transformation receipts', () => {
     root.remove();
   });
 
+  test('a missing list separator row owned by a containing candidate is recorded and listed', () => {
+    const intake = {
+      status: 'complete',
+      transformation_count: 1,
+      transformations: [{ kind: 'missing_list_separator', span: [130, 138], observation: 1 }],
+      candidate_count_emitted: 2,
+      candidates: [
+        { observation: 0, span: [0, 20] },
+        { observation: 1, span: [120, 150] },
+      ],
+    } as unknown as NonNullable<Doc['document']['intake']>;
+    const d: Doc = { ...memo, document: { ...memo.document, intake } };
+    const receipt = pane(d, { readOnly: true }).querySelector<HTMLDetailsElement>('details.mq-transform-receipt')!;
+    expect(receipt.querySelector('summary')?.textContent).toBe('Source transformations · 1 recorded');
+    expect(receipt.querySelectorAll('li.mq-transform')).toHaveLength(1);
+    expect(receipt.textContent).toContain('Read a list entry as separate codes where a separator was missing');
+    expect(receipt.textContent).toContain('Original byte span 130–138');
+    expect(receipt.textContent).toContain('Owning observation 1');
+    expect(receipt.textContent).not.toContain('missing_list_separator');
+  });
+
+  test('an unknown kind beside a known one is dropped and the receipt says incomplete', () => {
+    const intake = {
+      status: 'complete',
+      transformation_count: 2,
+      transformations: [
+        { kind: 'missing_list_separator', span: [130, 138], observation: 1 },
+        { kind: 'some_future_kind', span: [130, 138], observation: 1 },
+      ],
+      candidate_count_emitted: 1,
+      candidates: [{ observation: 1, span: [120, 150] }],
+    } as unknown as NonNullable<Doc['document']['intake']>;
+    const d: Doc = { ...memo, document: { ...memo.document, intake } };
+    const receipt = pane(d, { readOnly: true }).querySelector<HTMLDetailsElement>('details.mq-transform-receipt')!;
+    expect(receipt.querySelector('summary')?.textContent).toBe('Source transformations · incomplete · 1 of 2 retained');
+    expect(receipt.querySelectorAll('li.mq-transform')).toHaveLength(1);
+    expect(receipt.textContent).not.toContain('some_future_kind');
+  });
+
   test('missing and invented owners cannot be shown as transformation receipts', () => {
     const intake = {
       status: 'complete',

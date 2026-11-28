@@ -726,6 +726,7 @@ export function status(doc: Doc | null, host: Host = {}): HTMLDivElement {
 const TRANSFORMATION_NAMES: Readonly<Record<string, string>> = {
   normalized_ascii_case: 'Normalized ASCII case',
   missing_opening_delimiter_at_boundary: 'Missing opening delimiter at the boundary',
+  missing_list_separator: 'Read a list entry as separate codes where a separator was missing',
 };
 const RESOURCE_NAMES: Readonly<Record<string, string>> = {
   input_bytes: 'input bytes',
