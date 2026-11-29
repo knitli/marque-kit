@@ -136,6 +136,7 @@ type HistoryDisclosureHost = Pick<
 export interface Session extends HistoryDisclosureHost {
   schema?: string;
   classifier_id?: string;
+  engine_version?: string;
   session_root?: string;
 }
 /** Anything with a place: a finding, an artifact, or an act's snapshot. */
@@ -1654,9 +1655,17 @@ export function derivation(a: ArtifactView, doc: Doc, host: Host = {}): HTMLDivE
 export function receipt(doc: Doc, session: Session = {}): HTMLDivElement {
   const r = el('div', 'mq-receipt');
   const hd = el('div', 'hd');
+  const told = (key: 'classifier_id' | 'engine_version'): string | undefined => {
+    for (const from of [session, doc.session]) {
+      const value = from && Object.hasOwn(from, key) ? from[key] : undefined;
+      if (typeof value === 'string' && value) return value;
+    }
+    return undefined;
+  };
+  const engineVersion = told('engine_version');
   hd.append(
     el('span', null, `MARQUE · ${session.schema || 'audit'}`),
-    el('span', 'who', session.classifier_id || 'classifier id not set'),
+    el('span', 'who', told('classifier_id') || 'classifier id not set'),
   );
   r.append(hd);
   // Private log payload is not a disclosure grant. Only host-projected text/markings are displayable.
@@ -1715,8 +1724,9 @@ export function receipt(doc: Doc, session: Session = {}): HTMLDivElement {
       null,
       `${plural(doc.findings.length, 'finding', 'findings')} · ${doc.document.blocking.length} open${doc.document.pending?.length ? ` · ${doc.document.pending.length} waiting to be written` : ''}`,
     ),
-    el('span', 'mq-hash', session.session_root || 'session root: computed by the engine at seal'),
   );
+  if (session.session_root) ft.append(el('span', 'mq-hash', session.session_root));
+  if (engineVersion) ft.append(el('span', 'mq-hash', `Marque engine ${engineVersion}`));
   r.append(ft);
   return r;
 }

@@ -668,6 +668,50 @@ describe('no internal id reaches a person', () => {
   });
 });
 
+describe('the receipt shows only the session the engine reported', () => {
+  test('a given classifier id and engine version are shown', () => {
+    const r = receipt(doc, { classifier_id: 'demo-classifier-01', engine_version: '1.0.0-rc.1' });
+    expect(r.querySelector('.hd .who')?.textContent).toBe('demo-classifier-01');
+    expect(r.querySelector('.ft')?.textContent).toContain('Marque engine 1.0.0-rc.1');
+  });
+  test('without a session the receipt says the classifier id is not set and names no engine version', () => {
+    const r = receipt(doc);
+    expect(r.querySelector('.hd .who')?.textContent).toBe('classifier id not set');
+    expect(r.querySelector('.ft')?.textContent).not.toContain('Marque engine');
+  });
+  test('an engine version alone leaves the classifier id not set', () => {
+    const r = receipt(doc, { engine_version: '1.0.0-rc.1' });
+    expect(r.querySelector('.hd .who')?.textContent).toBe('classifier id not set');
+    expect(r.querySelector('.ft')?.textContent).toContain('Marque engine 1.0.0-rc.1');
+  });
+  test('without a session root the footer prints no root line', () => {
+    const r = receipt(doc, { engine_version: '1.0.0-rc.1' });
+    expect(r.querySelector('.ft')?.textContent).not.toMatch(/session root|computed|seal/);
+    expect(r.querySelectorAll('.ft .mq-hash')).toHaveLength(1);
+  });
+  test('a given session root is shown', () => {
+    const r = receipt(doc, { session_root: 'abc123' });
+    expect(r.querySelector('.ft')?.textContent).toContain('abc123');
+  });
+  test('the answer’s own session is read when no session is passed', () => {
+    const r = receipt({ ...doc, session: { classifier_id: 'demo-classifier-01', engine_version: '1.0.0-rc.1' } });
+    expect(r.querySelector('.hd .who')?.textContent).toBe('demo-classifier-01');
+    expect(r.querySelector('.ft')?.textContent).toContain('Marque engine 1.0.0-rc.1');
+  });
+  test('a passed session wins over the answer’s own', () => {
+    const r = receipt({ ...doc, session: { classifier_id: 'from-answer' } }, { classifier_id: 'from-host' });
+    expect(r.querySelector('.hd .who')?.textContent).toBe('from-host');
+  });
+  test('only the answer’s own string members count', () => {
+    const inherited = Object.create({ classifier_id: 'inherited' });
+    const r = receipt({ ...doc, session: inherited });
+    expect(r.querySelector('.hd .who')?.textContent).toBe('classifier id not set');
+    const odd = receipt({ ...doc, session: { classifier_id: 7, engine_version: null } as never });
+    expect(odd.querySelector('.hd .who')?.textContent).toBe('classifier id not set');
+    expect(odd.querySelector('.ft')?.textContent).not.toContain('Marque engine');
+  });
+});
+
 test('the receipt counts one finding as one', () => {
   expect(receipt({ ...doc, findings: [f(P2)] }).textContent).toContain('1 finding ·');
 });
