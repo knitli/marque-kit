@@ -93,6 +93,10 @@ _M · U · I_
 The ordinary lint's bounded `document.intake` projection may carry candidate classification, scoped typed evidence and explicit coverage. The existing source-receipt view can show the recognized classification and an unresolved-owner state; it never renders source bytes or owner codes. Inventory completeness describes what was projected, not resolved ownership or document readiness. Only the current evaluation authorizes a readiness claim.
 _M · U · I_
 
+**session** (optional, beside `document`)
+What the engine says about the session that produced this answer: `classifier_id` when the host gave one, and `engine_version`. Both optional; an answer without `session` is valid. It carries no session root, digest, time or session id, and the kit shows none it was not given. `receipt(doc, session)` reads the classifier id and engine version from its `session` argument and falls back to the answer's own `session` (own string members only). The receipt shows the classifier id in its header and the engine version in its footer.
+_M · U_
+
 ### F · Never on Marque's wire — the kit's state, keyed by id
 **applied**
 **completed**

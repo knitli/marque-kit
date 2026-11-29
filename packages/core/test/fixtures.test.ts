@@ -120,3 +120,21 @@ for (const invalid of [
 ]) {
   assert.notEqual(check({ 'bad-audience.mts': source('IntakeAudienceClaim', JSON.stringify(invalid)) }), '');
 }
+
+// The answer's session record: optional, and only the two strings the engine writes.
+const withSession = (session: string): string => memo.replace(/^\{/, `{"session": ${session},`);
+assert.equal(
+  check({
+    'session.mts': source(
+      'Doc',
+      withSession('{"classifier_id": "demo-classifier-01", "engine_version": "1.0.0-rc.1"}'),
+    ),
+    'session-version-only.mts': source('Doc', withSession('{"engine_version": "1.0.0-rc.1"}')),
+  }),
+  '',
+  'an answer with a session record fits the contract',
+);
+assert.match(
+  check({ 'bad-session.mts': source('Doc', withSession('{"engine_version": "1.0.0-rc.1", "session_root": "x"}')) }),
+  /session_root/,
+);

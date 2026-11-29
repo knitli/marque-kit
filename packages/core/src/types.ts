@@ -588,11 +588,18 @@ export interface DocumentIntake {
   projection_cutoff?: { phase?: string | null; resource?: IntakeResource | (string & {}) | null } | null;
 }
 
+/** What the engine says about the session that produced this answer: only what it was given or knows. */
+export interface AnswerSession {
+  classifier_id?: string;
+  engine_version?: string;
+}
+
 /** The engine's document, or a view of it (docView). */
 export interface Doc {
   schema?: string;
   note?: string;
   source?: unknown;
+  session?: AnswerSession;
   findings: FindingView[];
   document: DocumentState;
 }
