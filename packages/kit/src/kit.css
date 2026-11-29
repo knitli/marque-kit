@@ -397,6 +397,7 @@
 .mq-row-item .say {
   display: -webkit-box;
   overflow: hidden;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
@@ -713,7 +714,10 @@
 }
 .mq-receipt .ln .b > span {
   overflow-wrap: anywhere;
-}
+};
+.mq-receipt .mq-mark .mq-i {
+  white-space: pre;
+} /* a before and after that differ only by a space must not look the same */
 .mq-receipt .who {
   font-family: var(--mq-font-body);
   letter-spacing: 0;
