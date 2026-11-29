@@ -694,6 +694,9 @@
 .mq-receipt .ln .b > span {
   overflow-wrap: anywhere;
 } /* long rule ids wrap; markings never do */
+.mq-receipt .mq-mark .mq-i {
+  white-space: pre;
+} /* a before and after that differ only by a space must not look the same */
 .mq-receipt .who {
   font-family: var(--mq-font-body);
   letter-spacing: 0;
