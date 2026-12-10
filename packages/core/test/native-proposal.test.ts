@@ -31,7 +31,11 @@ void test('the engine bytes for a 2005 (S) carry the marking as written and a ge
       { kind: 'us_release_default', index: '0' },
       { kind: 'implied_usa', index: '0' },
     ],
-    chosen_over: { status: 'unavailable' },
+    chosen_over: {
+      status: 'available',
+      dimension: 'icd710_source_era',
+      items: [{ condition: 'production_date_on_or_after_icd710_change', release: 'relido' }],
+    },
   });
   assert.equal(dated2011.proposed.outcome === 'generated' && dated2011.proposed.text, '(S//RELIDO)');
   assert.ok(!raw(2005).includes('2005'), 'the production date itself is not on the wire');
@@ -122,7 +126,7 @@ void test('the decoder refuses a v3 view without its basis, with a foreign scope
   assert.throws(() =>
     read(
       edited(2005, (w) => {
-        w.proposed.chosen_over = { status: 'available' };
+        w.proposed.chosen_over.items[0].release = 'rel_to';
       }),
     ),
   );
