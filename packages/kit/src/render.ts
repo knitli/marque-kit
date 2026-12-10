@@ -519,8 +519,10 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
     (f.outcome?.kind === 'applied' || f.outcome?.kind === 'chosen_over')
   )
     foot.append(button('ghost', 'Keep as written', () => host.onAct?.(f, 'kept_as_written')));
-  // Available: Marque has the fix and the person applies it (CONTRACT: available → apply); the host writes it.
-  if (canWriteDocument(host) && f.outcome?.kind === 'available' && f.outcome.result && !answered(f) && !f.overridden) {
+  // Available or generated: Marque has the fix and the person applies it (CONTRACT: available → apply); the host
+  // writes it. A generated proposal is never shown as applied (MD-0004).
+  const offered = f.outcome?.kind === 'available' || f.outcome?.kind === 'generated';
+  if (canWriteDocument(host) && offered && f.outcome?.result && !answered(f) && !f.overridden) {
     const acts = el('div', 'mq-acts');
     acts.append(button('act', 'Apply', () => host.onAct?.(f, 'answered', { apply: true })));
     c.append(acts);

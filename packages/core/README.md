@@ -22,8 +22,9 @@ pnpm add @knitli/marque-kit-core
 | `@knitli/marque-kit-core/attention` | `rung()`: which of the five rungs a finding sits on, from `needs_person` × `blocks` × the host's moment. `sections()` sorts a document into the pane's four sections; `markClass()` gives a finding's inline-mark shape. |
 | `@knitli/marque-kit-core/state` | The kit's state: an append-only log of what the person did, keyed by finding id. `appendAct()` checks a request before it is ordered; `view()` and `docView()` overlay the log on Marque's findings. The host persists it; it never goes on Marque's wire. |
 | `@knitli/marque-kit-core/marking` | `parse()`, `tree()` (the marking's structure), `html()` (the same as an escaped HTML string), `spoken()` (what a screen reader says), `masked()`. |
-| `@knitli/marque-kit-core/native-wire` | Types and bounded JSON parsers for the engine's native envelopes: evaluations, semantic results, source markings, evaluation bases. |
+| `@knitli/marque-kit-core/native-wire` | Types and bounded JSON parsers for the engine's native envelopes: evaluations, semantic results, source markings (v2, and v3 with a proposal and its basis), evaluation bases. |
 | `@knitli/marque-kit-core/native-cab` | `readCabSnapshot()`: one classification authority block snapshot, checked against a host-supplied target and current basis. |
+| `@knitli/marque-kit-core/native-proposal` | `readSourceMarkingProposal()`: the engine's proposed marking for one scope, from a v3 source view, as a finding the person may apply; `sourceMarkingEvaluationBasis()` maps the view's basis onto `EvaluationBasis`. Null when the basis is stale, partial or missing. |
 | `@knitli/marque-kit-core/native-results` | `readNativeSemanticResults()`: semantic results disclosed under a host-authenticated grant for one viewer, document and revision. |
 
 The native readers check scope and currentness that the host supplies; they do not authenticate the host or the engine.

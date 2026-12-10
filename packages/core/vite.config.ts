@@ -15,6 +15,7 @@ const config: UserConfig = defineConfig({
       'src/native-wire.ts',
       'src/native-cab.ts',
       'src/native-results.ts',
+      'src/native-proposal.ts',
     ],
     format: ['esm'],
     // No DOM: core runs in a page, in node, and in Outlook's send handler.

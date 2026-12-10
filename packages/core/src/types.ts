@@ -99,6 +99,8 @@ export interface Reading {
 export type OutcomeKind =
   | 'applied'
   | 'available'
+  /** Marque's proposed result; the host writes it only when the person applies it. Never shown as applied. */
+  | 'generated'
   | 'chosen_over'
   | 'choices'
   | 'needs_fact'
