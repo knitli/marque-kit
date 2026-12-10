@@ -262,16 +262,27 @@ const PROPOSAL_SUPPORT_KINDS = [
 export type NativeProposalSupport = { kind: (typeof PROPOSAL_SUPPORT_KINDS)[number]; index: string };
 /**
  * The engine's projected marking for the same scope. `generated` is a proposal the host may apply, never
- * a write. `chosen_over` is `unavailable` while the engine keeps only the selected condition's row.
+ * a write. `chosen_over` names the other ICD 710 era's outcome, or is `unavailable`.
  */
 export type NativeSourceMarkingProposal =
   | {
       outcome: 'generated';
       text: string;
       supports: NativeProposalSupport[];
-      chosen_over: { status: 'unavailable' };
+      chosen_over: NativeChosenOver;
     }
   | { outcome: 'unavailable' };
+/** The outcome a proposal was chosen over, labeled with the condition that would select it (D333). */
+export type NativeChosenOver =
+  | {
+      status: 'available';
+      dimension: 'icd710_source_era';
+      items: {
+        condition: 'production_date_before_icd710_change' | 'production_date_on_or_after_icd710_change';
+        release: 'noforn' | 'relido';
+      }[];
+    }
+  | { status: 'unavailable' };
 /** What the projection read. Production dates appear only as the host's own references. */
 export type NativeSourceMarkingBasis = {
   source_revisions: { source_id: string; revision_id: string; contribution_id: string }[];
@@ -1065,13 +1076,27 @@ function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
     };
   });
   if (supports.length === 0) fail(`${where}.supports`);
-  const chosen = keys(o.chosen_over, ['status'], `${where}.chosen_over`);
-  return {
-    outcome,
-    text,
-    supports,
-    chosen_over: { status: oneOf(chosen.status, ['unavailable'] as const, `${where}.chosen_over.status`) },
-  };
+  return { outcome, text, supports, chosen_over: chosenOver(o.chosen_over, `${where}.chosen_over`) };
+}
+function chosenOver(x: unknown, where: string): NativeChosenOver {
+  const status = oneOf(object(x, where).status, ['available', 'unavailable'] as const, `${where}.status`);
+  if (status === 'unavailable') {
+    keys(x, ['status'], where);
+    return { status };
+  }
+  const o = keys(x, ['status', 'dimension', 'items'], where);
+  const items = arr(o.items, `${where}.items`).map((raw) => {
+    const item = keys(raw, ['condition', 'release'], `${where}.item`);
+    return {
+      condition: oneOf(
+        item.condition,
+        ['production_date_before_icd710_change', 'production_date_on_or_after_icd710_change'] as const,
+        `${where}.item.condition`,
+      ),
+      release: oneOf(item.release, ['noforn', 'relido'] as const, `${where}.item.release`),
+    };
+  });
+  return { status, dimension: oneOf(o.dimension, ['icd710_source_era'] as const, `${where}.dimension`), items };
 }
 function sourceMarkingBasis(x: unknown): NativeSourceMarkingBasis {
   const where = 'source marking basis';
