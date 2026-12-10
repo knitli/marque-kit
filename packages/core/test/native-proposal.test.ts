@@ -1,0 +1,185 @@
+// SPDX-FileCopyrightText: 2026 Knitli Inc.
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { parseNativeSourceMarkingJson, parseNativeSourceMarkingV3Json } from '../src/native-wire.ts';
+import { NOT_CONSUMED, readSourceMarkingProposal, sourceMarkingEvaluationBasis } from '../src/native-proposal.ts';
+import { docView, effectiveReady, empty, linted, record, writeConfirmationToken } from '../src/state.ts';
+import type { Doc, EvaluationBasis } from '../src/types.ts';
+
+const raw = (year: 2005 | 2011): string =>
+  readFileSync(new URL(`./fixtures/native-source-marking-v3-${year}.fixture`, import.meta.url), 'utf8');
+const read = (text: string) => parseNativeSourceMarkingV3Json(text, 65_536);
+const edited = (year: 2005 | 2011, edit: (wire: Record<string, any>) => void): string => {
+  const wire = JSON.parse(raw(year));
+  edit(wire);
+  return JSON.stringify(wire);
+};
+
+const dated2005 = read(raw(2005));
+const dated2011 = read(raw(2011));
+const current = sourceMarkingEvaluationBasis(dated2005)!;
+
+void test('the engine bytes for a 2005 (S) carry the marking as written and a generated (S//NF)', () => {
+  assert.equal(dated2005.marking.text, '(S)');
+  assert.deepEqual(dated2005.proposed, {
+    outcome: 'generated',
+    text: '(S//NF)',
+    supports: [
+      { kind: 'authored', index: '0' },
+      { kind: 'us_release_default', index: '0' },
+      { kind: 'implied_usa', index: '0' },
+    ],
+    chosen_over: { status: 'unavailable' },
+  });
+  assert.equal(dated2011.proposed.outcome === 'generated' && dated2011.proposed.text, '(S//RELIDO)');
+  assert.ok(!raw(2005).includes('2005'), 'the production date itself is not on the wire');
+});
+
+void test('the native basis maps onto all thirteen EvaluationBasis fields, unread ones named', () => {
+  assert.deepEqual(Object.keys(current).sort(), [
+    'artifactRevisions',
+    'contextRevision',
+    'declarationsRevision',
+    'evaluationContextRevision',
+    'operation',
+    'policyRevision',
+    'questionRevisions',
+    'relationshipRevision',
+    'replacements',
+    'scope',
+    'selectionRevision',
+    'sourceRevisions',
+    'targetProfile',
+  ]);
+  assert.deepEqual(current.sourceRevisions, { 'doc-source-17': 'rev-4' });
+  assert.equal(current.scope, 'portion-2#0');
+  assert.equal(current.operation, 'base');
+  assert.equal(current.targetProfile, 'canonical_portion');
+  assert.equal(current.selectionRevision, NOT_CONSUMED);
+  assert.notEqual(current.declarationsRevision, sourceMarkingEvaluationBasis(dated2011)!.declarationsRevision);
+});
+
+void test('a current basis gives a non-blocking generated finding; stale, partial or missing ones give none', () => {
+  const finding = readSourceMarkingProposal(dated2005, current)!;
+  assert.equal(finding.outcome.kind, 'generated');
+  assert.deepEqual(finding.outcome.result, { text: '(S//NF)' });
+  assert.equal(finding.blocks, 'never');
+
+  const otherDate = sourceMarkingEvaluationBasis(dated2011)!;
+  assert.equal(readSourceMarkingProposal(dated2005, otherDate), null, 'a changed declared date is stale');
+  const policyOff = { ...current, policyRevision: JSON.stringify({ icd710_default: false }) };
+  assert.equal(readSourceMarkingProposal(dated2005, policyOff), null, 'a changed ICD 710 setting is stale');
+  const newRevision = { ...current, sourceRevisions: { 'doc-source-17': 'rev-5' } };
+  assert.equal(readSourceMarkingProposal(dated2005, newRevision), null, 'a new source revision is stale');
+  const { selectionRevision: _dropped, ...withoutSelection } = current;
+  assert.equal(
+    readSourceMarkingProposal(dated2005, withoutSelection as unknown as EvaluationBasis),
+    null,
+    'a basis missing a field is not current',
+  );
+  assert.equal(readSourceMarkingProposal(dated2005, null), null, 'no current basis, no proposal');
+
+  const partial = read(
+    edited(2005, (w) => {
+      w.basis.completeness = 'partial';
+    }),
+  );
+  assert.equal(sourceMarkingEvaluationBasis(partial), null, 'a partial projection has no basis');
+  assert.equal(readSourceMarkingProposal(partial, current), null);
+});
+
+void test('the decoder refuses a v3 view without its basis, with a foreign scope or with a proposal over a mask', () => {
+  assert.throws(() =>
+    read(
+      edited(2005, (w) => {
+        delete w.basis;
+      }),
+    ),
+  );
+  assert.throws(() =>
+    read(
+      edited(2005, (w) => {
+        w.basis.scope.scope_id = '1';
+      }),
+    ),
+  );
+  assert.throws(() =>
+    read(
+      edited(2005, (w) => {
+        w.basis.source_revisions[0].revision_id = 'rev-3';
+      }),
+    ),
+  );
+  assert.throws(() =>
+    read(
+      edited(2005, (w) => {
+        w.marking = { text: '', layers: [{ tokens: [{ t: '', mask: { kind: 'unidentified' } }] }], masks: [] };
+      }),
+    ),
+  );
+  assert.throws(() =>
+    read(
+      edited(2005, (w) => {
+        w.proposed.chosen_over = { status: 'available' };
+      }),
+    ),
+  );
+  assert.throws(() => parseNativeSourceMarkingJson(raw(2005), 65_536), 'the v2 reader does not take v3');
+});
+
+void test('an unaccepted proposal does not block readiness; an applied one waits for a confirmed write', () => {
+  const finding = readSourceMarkingProposal(dated2005, current)!;
+  // The engine does not yet send whole-document completion or a snapshot verdict for this population: supplied here.
+  const doc: Doc = {
+    findings: [finding],
+    document: {
+      blocking: [],
+      artifacts: [],
+      evaluation: { basis: current, completion: 'complete', requirements: [], snapshotReady: true },
+    },
+  };
+  const host = { currentBasis: current };
+  assert.ok(effectiveReady(docView(doc, empty()), host), 'an optional generated proposal is not a pending write');
+
+  const applied = record(empty(), finding.id, 'answered', { apply: true });
+  const view = docView(doc, applied);
+  const [token] = view.document.awaitingWrites ?? [];
+  assert.ok(token, 'applying the proposal is a write the host owes');
+  assert.ok(!effectiveReady(view, host), 'an applied proposal blocks until the host confirms the write');
+  assert.ok(!effectiveReady(view, { ...host, confirmedWrites: [token!] }), 'a bare token is not a confirmation');
+  const confirmed = writeConfirmationToken(token!, current)!;
+  assert.ok(
+    !effectiveReady(view, { ...host, confirmedWrites: [confirmed] }),
+    'a confirmed write still waits for a fresh evaluation of the written text',
+  );
+
+  // The host wrote (S//NF) and re-linted: a new source revision, and the engine proposes nothing more.
+  const written = { ...current, sourceRevisions: { 'doc-source-17': 'rev-5' } };
+  const fresh: Doc = {
+    findings: [],
+    document: {
+      blocking: [],
+      artifacts: [],
+      evaluation: { basis: written, completion: 'complete', requirements: [], snapshotReady: true },
+    },
+  };
+  const relinted = docView(fresh, linted(applied));
+  const after = { currentBasis: written, requiredWrites: [token!] };
+  assert.ok(!effectiveReady(relinted, after), 'the applied write stays owed until the host confirms it');
+  assert.ok(effectiveReady(relinted, { ...after, confirmedWrites: [writeConfirmationToken(token!, written)!] }));
+  assert.ok(
+    !effectiveReady(relinted, { ...after, confirmedWrites: [confirmed] }),
+    'a confirmation bound to the earlier basis does not count',
+  );
+});
+
+void test('a proposal equal to the marking as written is no finding', () => {
+  const same = read(
+    edited(2005, (w) => {
+      w.proposed.text = '(S)';
+    }),
+  );
+  assert.equal(readSourceMarkingProposal(same, sourceMarkingEvaluationBasis(same)), null);
+});

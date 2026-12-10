@@ -237,6 +237,61 @@ export type NativeSourceMarkingView = SourceMarkingBody & {
   schema: 'knitli.native-source-marking.v2';
   binding: NativeSourceMarkingBinding;
 };
+const PROPOSAL_SUPPORT_KINDS = [
+  'authored',
+  'unresolved_occurrence',
+  'implied_usa',
+  'implied_confidential',
+  'implied_secret',
+  'implied_top_secret',
+  'implied_unclassified',
+  'rel_receive_implies_show_scope',
+  'eyes_receive_implies_show_scope',
+  'eyes_five_eyes_bound',
+  'foreign_release_default',
+  'us_release_default',
+  'examined_absence',
+  'preview_answer',
+  'cab_proof',
+  'sci_proof',
+  'default_policy_proof',
+  'group_membership',
+  'joint_membership',
+] as const;
+/** One support of a proposed marking: an authored claim or the rule that derived a fact, by name. */
+export type NativeProposalSupport = { kind: (typeof PROPOSAL_SUPPORT_KINDS)[number]; index: string };
+/**
+ * The engine's projected marking for the same scope. `generated` is a proposal the host may apply, never
+ * a write. `chosen_over` is `unavailable` while the engine keeps only the selected condition's row.
+ */
+export type NativeSourceMarkingProposal =
+  | {
+      outcome: 'generated';
+      text: string;
+      supports: NativeProposalSupport[];
+      chosen_over: { status: 'unavailable' };
+    }
+  | { outcome: 'unavailable' };
+/** What the projection read. Production dates appear only as the host's own references. */
+export type NativeSourceMarkingBasis = {
+  source_revisions: { source_id: string; revision_id: string; contribution_id: string }[];
+  scope: NativeScope;
+  operation: 'base';
+  policy: { icd710_default: boolean };
+  declarations: {
+    source_id: string;
+    revision_id: string;
+    production_date: 'determined' | 'conflicting' | 'no_supported_exact_date' | 'not_found';
+    selected: string[];
+  }[];
+  completeness: 'complete' | 'partial' | 'unavailable';
+};
+export type NativeSourceMarkingViewV3 = SourceMarkingBody & {
+  schema: 'knitli.native-source-marking.v3';
+  binding: NativeSourceMarkingBinding;
+  proposed: NativeSourceMarkingProposal;
+  basis: NativeSourceMarkingBasis;
+};
 
 const fail = (where: string): never => {
   throw new TypeError(`invalid native evaluation wire: ${where}`);
@@ -930,12 +985,9 @@ export function isParsedNativeSourceMarkingView(value: unknown): value is Native
   return value !== null && typeof value === 'object' && acceptedSourceViews.has(value);
 }
 
-/** Parse a bounded read-only source view; offsets and mask lengths are rejected. */
-export function parseNativeSourceMarkingJson(text: string, maxBytes: number): NativeSourceMarkingView {
-  const o = keys(parseJson(text, maxBytes), ['schema', 'binding', 'marking'], 'source marking envelope');
-  if (o.schema !== 'knitli.native-source-marking.v2') fail('source marking scope');
+function sourceMarkingBinding(x: unknown): NativeSourceMarkingBinding {
   const b = keys(
-    o.binding,
+    x,
     ['chain_id', 'source_id', 'revision_id', 'contribution_id', 'scope_id', 'viewer_id'],
     'source marking binding',
   );
@@ -953,7 +1005,10 @@ export function parseNativeSourceMarkingJson(text: string, maxBytes: number): Na
     )
   )
     fail('source marking binding values');
-  const m = keys(o.marking, ['text', 'layers', 'masks'], 'source marking');
+  return binding;
+}
+function sourceMarking(x: unknown): Marking {
+  const m = keys(x, ['text', 'layers', 'masks'], 'source marking');
   const visibleText = str(m.text, 'source marking.text');
   const layersIn = arr(m.layers, 'source marking.layers');
   if (layersIn.length !== 1 || arr(m.masks, 'source marking.masks').length !== 0) fail('source marking shape');
@@ -977,14 +1032,127 @@ export function parseNativeSourceMarkingJson(text: string, maxBytes: number): Na
     }
   }
   if (visiblePieces.join('') !== visibleText) fail('source marking visible text');
-  const marking: Marking = {
-    text: visibleText,
-    layers: [{ tokens } as Layer],
-    masks: [],
-  };
+  return { text: visibleText, layers: [{ tokens } as Layer], masks: [] };
+}
+
+/** Parse a bounded read-only source view; offsets and mask lengths are rejected. */
+export function parseNativeSourceMarkingJson(text: string, maxBytes: number): NativeSourceMarkingView {
+  const o = keys(parseJson(text, maxBytes), ['schema', 'binding', 'marking'], 'source marking envelope');
+  if (o.schema !== 'knitli.native-source-marking.v2') fail('source marking scope');
+  const binding = sourceMarkingBinding(o.binding);
+  const marking = sourceMarking(o.marking);
   const result: NativeSourceMarkingView = { schema: 'knitli.native-source-marking.v2', binding, marking };
   freezeTree(result);
   acceptedSourceViews.add(result);
+  return result;
+}
+
+function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
+  const where = 'source marking proposal';
+  const outcome = oneOf(object(x, where).outcome, ['generated', 'unavailable'] as const, `${where}.outcome`);
+  if (outcome === 'unavailable') {
+    keys(x, ['outcome'], where);
+    return { outcome };
+  }
+  const o = keys(x, ['outcome', 'text', 'supports', 'chosen_over'], where);
+  const text = str(o.text, `${where}.text`);
+  if (!text.trim()) fail(`${where}.text`);
+  const supports = arr(o.supports, `${where}.supports`).map((raw) => {
+    const support = keys(raw, ['kind', 'index'], `${where}.support`);
+    return {
+      kind: oneOf(support.kind, PROPOSAL_SUPPORT_KINDS, `${where}.support.kind`),
+      index: safeDecimal(support.index, `${where}.support.index`),
+    };
+  });
+  if (supports.length === 0) fail(`${where}.supports`);
+  const chosen = keys(o.chosen_over, ['status'], `${where}.chosen_over`);
+  return {
+    outcome,
+    text,
+    supports,
+    chosen_over: { status: oneOf(chosen.status, ['unavailable'] as const, `${where}.chosen_over.status`) },
+  };
+}
+function sourceMarkingBasis(x: unknown): NativeSourceMarkingBasis {
+  const where = 'source marking basis';
+  const o = keys(x, ['source_revisions', 'scope', 'operation', 'policy', 'declarations', 'completeness'], where);
+  const nonempty = (value: unknown, at: string): string => {
+    const v = str(value, at);
+    return v.trim() ? v : fail(at);
+  };
+  const source_revisions = arr(o.source_revisions, `${where}.source_revisions`).map((raw) => {
+    const r = keys(raw, ['source_id', 'revision_id', 'contribution_id'], `${where}.source_revision`);
+    return {
+      source_id: nonempty(r.source_id, `${where}.source_id`),
+      revision_id: nonempty(r.revision_id, `${where}.revision_id`),
+      contribution_id: nonempty(r.contribution_id, `${where}.contribution_id`),
+    };
+  });
+  const policy = keys(o.policy, ['icd710_default'], `${where}.policy`);
+  if (typeof policy.icd710_default !== 'boolean') fail(`${where}.policy.icd710_default`);
+  const declarations = arr(o.declarations, `${where}.declarations`).map((raw) => {
+    const d = keys(raw, ['source_id', 'revision_id', 'production_date', 'selected'], `${where}.declaration`);
+    return {
+      source_id: nonempty(d.source_id, `${where}.declaration.source_id`),
+      revision_id: nonempty(d.revision_id, `${where}.declaration.revision_id`),
+      production_date: oneOf(
+        d.production_date,
+        ['determined', 'conflicting', 'no_supported_exact_date', 'not_found'] as const,
+        `${where}.declaration.production_date`,
+      ),
+      selected: arr(d.selected, `${where}.declaration.selected`).map((v) =>
+        nonempty(v, `${where}.declaration.selected`),
+      ),
+    };
+  });
+  return {
+    source_revisions,
+    scope: scope(o.scope, `${where}.scope`),
+    operation: oneOf(o.operation, ['base'] as const, `${where}.operation`),
+    policy: { icd710_default: policy.icd710_default as boolean },
+    declarations,
+    completeness: oneOf(o.completeness, ['complete', 'partial', 'unavailable'] as const, `${where}.completeness`),
+  };
+}
+
+const acceptedSourceViewsV3 = new WeakSet<object>();
+export function isParsedNativeSourceMarkingViewV3(value: unknown): value is NativeSourceMarkingViewV3 {
+  return value !== null && typeof value === 'object' && acceptedSourceViewsV3.has(value);
+}
+/** Parse a v3 source view: the marking as written, the engine's proposal for its scope, and the basis read. */
+export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): NativeSourceMarkingViewV3 {
+  const o = keys(
+    parseJson(text, maxBytes),
+    ['schema', 'binding', 'marking', 'proposed', 'basis'],
+    'source marking envelope',
+  );
+  if (o.schema !== 'knitli.native-source-marking.v3') fail('source marking scope');
+  const binding = sourceMarkingBinding(o.binding);
+  const marking = sourceMarking(o.marking);
+  const proposed = sourceMarkingProposal(o.proposed);
+  const basis = sourceMarkingBasis(o.basis);
+  if (basis.scope.contribution_id !== binding.contribution_id || basis.scope.scope_id !== binding.scope_id)
+    fail('source marking basis scope');
+  if (
+    !basis.source_revisions.some(
+      (r) =>
+        r.source_id === binding.source_id &&
+        r.revision_id === binding.revision_id &&
+        r.contribution_id === binding.contribution_id,
+    )
+  )
+    fail('source marking basis source');
+  if (proposed.outcome === 'generated' && marking.layers.some((l) => l.tokens.some((t) => t.mask)))
+    fail('source marking proposal over a mask');
+  const result: NativeSourceMarkingViewV3 = {
+    schema: 'knitli.native-source-marking.v3',
+    binding,
+    marking,
+    proposed,
+    basis,
+  };
+  freezeTree(result);
+  acceptedSourceViewsV3.add(result);
   return result;
 }
 /** Parse a separately supplied host currentness basis using the same schema. */

@@ -40,6 +40,11 @@
       "types": "./dist/native-wire.d.ts",
       "default": "./dist/native-wire.js"
     },
+    "./native-proposal": {
+      "source": "./src/native-proposal.ts",
+      "types": "./dist/native-proposal.d.ts",
+      "default": "./dist/native-proposal.js"
+    },
     "./native-cab": {
       "source": "./src/native-cab.ts",
       "types": "./dist/native-cab.d.ts",

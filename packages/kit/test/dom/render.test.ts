@@ -10,6 +10,8 @@ import { describe, expect, test, vi } from 'vite-plus/test';
 import { render as mark, masked } from '../../src/marking.ts';
 import { artifact, card, gate, mount, pane, receipt, rung, UNDO_MS } from '../../src/render.ts';
 import { why } from '../../src/help.ts';
+import { parseNativeSourceMarkingV3Json } from '@knitli/marque-kit-core/native-wire';
+import { readSourceMarkingProposal, sourceMarkingEvaluationBasis } from '@knitli/marque-kit-core/native-proposal';
 import {
   appendAct,
   acceptedReplacements,
@@ -1515,5 +1517,30 @@ describe('History (MD-0024)', () => {
     expect(document.activeElement).toBe(tab('history'));
     expect(document.activeElement?.getAttribute('tabindex')).toBe('0');
     done();
+  });
+});
+
+describe('a generated proposal from the engine', () => {
+  const wire = readFileSync(
+    join(import.meta.dirname, '../../../core/test/fixtures/native-source-marking-v3-2005.fixture'),
+    'utf8',
+  );
+  const view = parseNativeSourceMarkingV3Json(wire, 65_536);
+  const proposal = readSourceMarkingProposal(view, sourceMarkingEvaluationBasis(view))!;
+
+  test('shows the marking as written beside the proposal and offers Apply, never as applied', () => {
+    const acts: unknown[] = [];
+    const c = card(proposal, { onAct: (...args) => acts.push(args) });
+    expect(c.querySelector('.mq-was')?.textContent).toContain('(S)');
+    expect(c.querySelector('.mq-was')?.textContent).toContain('(S//NF)');
+    expect(buttons(c)).toContain('Apply');
+    expect(c.textContent).not.toMatch(/applied/i);
+    [...c.querySelectorAll('button')].find((b) => b.textContent === 'Apply')!.click();
+    expect(acts).toHaveLength(1);
+    expect((acts[0] as unknown[])[1]).toBe('answered');
+  });
+
+  test('a read-only host sees the proposal and no Apply', () => {
+    expect(buttons(card(proposal, { onAct: () => {}, readOnly: true }))).not.toContain('Apply');
   });
 });
