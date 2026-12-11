@@ -304,6 +304,20 @@ export type NativeSourceMarkingViewV3 = SourceMarkingBody & {
   basis: NativeSourceMarkingBasis;
 };
 
+/** The page or document whose banner line the engine rolled up. Pages count from 1, in source order. */
+export type NativePageBannerTarget = { level: 'document' } | { level: 'page'; page: string };
+export type NativePageBannerBinding = NativeSourceMarkingBinding & { target: NativePageBannerTarget };
+/**
+ * The banner line the portions of one page or document roll up to. It carries no banner as written: the engine
+ * read the portions, not the line.
+ */
+export type NativePageBannerView = {
+  schema: 'knitli.native-page-banner.v1';
+  binding: NativePageBannerBinding;
+  proposed: NativeSourceMarkingProposal;
+  basis: NativeSourceMarkingBasis;
+};
+
 const fail = (where: string): never => {
   throw new TypeError(`invalid native evaluation wire: ${where}`);
 };
@@ -1178,6 +1192,51 @@ export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): 
   };
   freezeTree(result);
   acceptedSourceViewsV3.add(result);
+  return result;
+}
+function pageBannerTarget(x: unknown): NativePageBannerTarget {
+  const where = 'page banner target';
+  const level = oneOf(object(x, where).level, ['document', 'page'] as const, `${where}.level`);
+  if (level === 'document') {
+    keys(x, ['level'], where);
+    return { level };
+  }
+  const o = keys(x, ['level', 'page'], where);
+  const page = safeDecimal(o.page, `${where}.page`);
+  if (page === '0') fail(`${where}.page`);
+  return { level, page };
+}
+const acceptedPageBannerViews = new WeakSet<object>();
+export function isParsedNativePageBannerView(value: unknown): value is NativePageBannerView {
+  return value !== null && typeof value === 'object' && acceptedPageBannerViews.has(value);
+}
+/** Parse a page or document banner view: the banner line the engine rolled up, and the basis it read. */
+export function parseNativePageBannerJson(text: string, maxBytes: number): NativePageBannerView {
+  const o = keys(parseJson(text, maxBytes), ['schema', 'binding', 'proposed', 'basis'], 'page banner envelope');
+  if (o.schema !== 'knitli.native-page-banner.v1') fail('page banner scope');
+  const b = keys(
+    o.binding,
+    ['chain_id', 'source_id', 'revision_id', 'contribution_id', 'scope_id', 'viewer_id', 'target'],
+    'page banner binding',
+  );
+  const { target: rawTarget, ...rest } = b;
+  const binding: NativePageBannerBinding = { ...sourceMarkingBinding(rest), target: pageBannerTarget(rawTarget) };
+  const proposed = sourceMarkingProposal(o.proposed);
+  const basis = sourceMarkingBasis(o.basis);
+  if (basis.scope.contribution_id !== binding.contribution_id || basis.scope.scope_id !== binding.scope_id)
+    fail('page banner basis scope');
+  if (
+    !basis.source_revisions.some(
+      (r) =>
+        r.source_id === binding.source_id &&
+        r.revision_id === binding.revision_id &&
+        r.contribution_id === binding.contribution_id,
+    )
+  )
+    fail('page banner basis source');
+  const result: NativePageBannerView = { schema: 'knitli.native-page-banner.v1', binding, proposed, basis };
+  freezeTree(result);
+  acceptedPageBannerViews.add(result);
   return result;
 }
 /** Parse a separately supplied host currentness basis using the same schema. */

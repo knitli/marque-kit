@@ -1,0 +1,143 @@
+// SPDX-FileCopyrightText: 2026 Knitli Inc.
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { parseNativePageBannerJson, parseNativeSourceMarkingV3Json } from '../src/native-wire.ts';
+import {
+  NOT_CONSUMED,
+  pageBannerEvaluationBasis,
+  readPageBannerProposal,
+  sourceMarkingEvaluationBasis,
+} from '../src/native-proposal.ts';
+
+type Fixture = 'd328' | '2005';
+const raw = (name: Fixture): string =>
+  readFileSync(new URL(`./fixtures/native-page-banner-v1-${name}.fixture`, import.meta.url), 'utf8');
+const read = (text: string) => parseNativePageBannerJson(text, 65_536);
+const edited = (name: Fixture, edit: (wire: Record<string, any>) => void): string => {
+  const wire = JSON.parse(raw(name));
+  edit(wire);
+  return JSON.stringify(wire);
+};
+
+const d328 = read(raw('d328'));
+const dated2005 = read(raw('2005'));
+const current = pageBannerEvaluationBasis(d328)!;
+
+void test('the engine bytes for a page under a disagreeing banner carry the SECRET//NOFORN the portions roll up to', () => {
+  assert.equal(d328.binding.target.level, 'document');
+  assert.deepEqual(d328.proposed, {
+    outcome: 'generated',
+    text: 'SECRET//NOFORN',
+    supports: [
+      { kind: 'authored', index: '0' },
+      { kind: 'authored', index: '1' },
+      { kind: 'implied_usa', index: '0' },
+    ],
+    chosen_over: { status: 'unavailable' },
+  });
+  assert.equal(dated2005.proposed.outcome === 'generated' && dated2005.proposed.text, 'SECRET//NOFORN');
+  assert.ok(
+    dated2005.proposed.outcome === 'generated' &&
+      dated2005.proposed.supports.some((s) => s.kind === 'us_release_default'),
+    'a dated 2005 page owes its NOFORN to the ICD 710 default',
+  );
+  assert.ok(!raw('2005').includes('2005'), 'the production date itself is not on the wire');
+});
+
+void test('the banner basis has all thirteen fields and is not interchangeable with a portion basis', () => {
+  assert.equal(Object.keys(current).length, 13);
+  assert.equal(current.targetProfile, 'canonical_banner');
+  assert.equal(current.scope, 'portion-2#3');
+  assert.equal(current.selectionRevision, NOT_CONSUMED);
+  const portion = parseNativeSourceMarkingV3Json(
+    readFileSync(new URL('./fixtures/native-source-marking-v3-2005.fixture', import.meta.url), 'utf8'),
+    65_536,
+  );
+  const portionBasis = sourceMarkingEvaluationBasis(portion)!;
+  assert.equal(readPageBannerProposal(d328, { ...portionBasis, scope: current.scope }), null);
+});
+
+void test('a current basis gives a non-blocking banner line; a stale, partial or missing one gives none', () => {
+  const proposal = readPageBannerProposal(d328, current)!;
+  assert.equal(proposal.text, 'SECRET//NOFORN');
+  assert.equal(proposal.blocks, 'never');
+  assert.equal(proposal.needs_person, 'optional');
+  assert.equal(proposal.id, 'banner:chain-1:doc-source-17:portion-2:document');
+
+  assert.equal(readPageBannerProposal(d328, pageBannerEvaluationBasis(dated2005)), null, 'another scope is stale');
+  const policyOff = { ...current, policyRevision: JSON.stringify({ icd710_default: false }) };
+  assert.equal(readPageBannerProposal(d328, policyOff), null, 'a changed ICD 710 setting is stale');
+  assert.equal(readPageBannerProposal(d328, { ...current, sourceRevisions: { 'doc-source-17': 'rev-5' } }), null);
+  assert.equal(readPageBannerProposal(d328, null), null);
+
+  const partial = read(
+    edited('d328', (w) => {
+      w.basis.completeness = 'partial';
+    }),
+  );
+  assert.equal(pageBannerEvaluationBasis(partial), null);
+  assert.equal(readPageBannerProposal(partial, current), null);
+
+  const none = read(
+    edited('d328', (w) => {
+      w.proposed = { outcome: 'unavailable' };
+    }),
+  );
+  assert.equal(readPageBannerProposal(none, current), null, 'an unsupported roll-up proposes nothing');
+});
+
+void test('a page target names its page; the proposal id keeps pages apart', () => {
+  const page2 = read(
+    edited('d328', (w) => {
+      w.binding.target = { level: 'page', page: '2' };
+    }),
+  );
+  assert.deepEqual(page2.binding.target, { level: 'page', page: '2' });
+  assert.equal(
+    readPageBannerProposal(page2, pageBannerEvaluationBasis(page2))!.id,
+    'banner:chain-1:doc-source-17:portion-2:page-2',
+  );
+});
+
+void test('the decoder refuses a bad target, a foreign scope, a missing basis or a portion view', () => {
+  const refused: ((w: Record<string, any>) => void)[] = [
+    (w) => {
+      w.binding.target = { level: 'page', page: '0' };
+    },
+    (w) => {
+      w.binding.target = { level: 'page', page: 2 };
+    },
+    (w) => {
+      w.binding.target = { level: 'page' };
+    },
+    (w) => {
+      w.binding.target = { level: 'document', page: '1' };
+    },
+    (w) => {
+      w.binding.target = { level: 'marking' };
+    },
+    (w) => {
+      delete w.binding.target;
+    },
+    (w) => {
+      w.basis.scope.scope_id = '1';
+    },
+    (w) => {
+      w.basis.source_revisions[0].revision_id = 'rev-3';
+    },
+    (w) => {
+      delete w.basis;
+    },
+    (w) => {
+      w.marking = { text: 'SECRET', layers: [], masks: [] };
+    },
+    (w) => {
+      w.schema = 'knitli.native-source-marking.v3';
+    },
+  ];
+  for (const edit of refused) assert.throws(() => read(edited('d328', edit)));
+  assert.throws(() => parseNativeSourceMarkingV3Json(raw('d328'), 65_536), 'the portion reader does not take a banner');
+  assert.ok(Object.isFrozen(d328) && Object.isFrozen(d328.binding.target));
+});
