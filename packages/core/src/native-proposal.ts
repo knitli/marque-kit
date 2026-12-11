@@ -51,8 +51,10 @@ function evaluationBasis(basis: NativeSourceMarkingBasis, targetProfile: string)
 /**
  * The engine's proposed marking for one scope, as a finding the person may apply, when the view's basis is the
  * host's current basis. A stale, partial or missing basis, no proposal, or a proposal equal to the marking as
- * written gives `null`. The proposal never
- * blocks: an unaccepted optional proposal is not a pending write. This is not a document readiness verdict.
+ * written gives `null`. The finding's id names the engine's issued subject, so it survives a re-check, an edit
+ * above the marking and a host anchor; with no issued subject it falls back to the scope's position. The
+ * proposal never blocks: an unaccepted optional proposal is not a pending write. This is not a document
+ * readiness verdict.
  */
 export function readSourceMarkingProposal(
   view: NativeSourceMarkingViewV3,
@@ -62,8 +64,11 @@ export function readSourceMarkingProposal(
   if (!basis || !sameBasis(basis, currentBasis) || view.proposed.outcome !== 'generated') return null;
   if (view.proposed.text === view.marking.text) return null;
   const { binding } = view;
+  const issued = view.proposed.proposal;
   return {
-    id: `proposal:${binding.chain_id}:${binding.source_id}:${binding.contribution_id}:${binding.scope_id}`,
+    id: issued
+      ? `proposal:${issued.subject_chain}:${issued.subject_serial}`
+      : `proposal:${binding.chain_id}:${binding.source_id}:${binding.contribution_id}:${binding.scope_id}`,
     rule: { scheme: 'capco', predicate: 'proposed_portion_marking' },
     marking: { as_written: view.marking, shape: 'recognized' },
     says: { text: 'Marque proposes the complete marking for this portion.' },

@@ -271,8 +271,16 @@ export type NativeSourceMarkingProposal =
       text: string;
       supports: NativeProposalSupport[];
       chosen_over: NativeChosenOver;
+      /**
+       * The issued result for this proposal, or `null` when the engine issued none. Its subject stays the same
+       * when the host re-checks with the continuity it kept: the same revision, a host edit record above the
+       * marking, or a host anchor.
+       */
+      proposal: NativeProposalRef | null;
     }
   | { outcome: 'unavailable' };
+/** An issued result: the subject it belongs to and the result's own serial. */
+export type NativeProposalRef = { subject_chain: string; subject_serial: string; serial: string };
 /** The outcome a proposal was chosen over, labeled with the condition that would select it (D333). */
 export type NativeChosenOver =
   | {
@@ -1080,7 +1088,7 @@ function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
     keys(x, ['outcome'], where);
     return { outcome };
   }
-  const o = keys(x, ['outcome', 'text', 'supports', 'chosen_over'], where);
+  const o = keys(x, ['outcome', 'text', 'supports', 'chosen_over', 'proposal'], where);
   const text = str(o.text, `${where}.text`);
   if (!text.trim()) fail(`${where}.text`);
   const supports = arr(o.supports, `${where}.supports`).map((raw) => {
@@ -1091,7 +1099,16 @@ function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
     };
   });
   if (supports.length === 0) fail(`${where}.supports`);
-  return { outcome, text, supports, chosen_over: chosenOver(o.chosen_over, `${where}.chosen_over`) };
+  let proposal: NativeProposalRef | null = null;
+  if (o.proposal !== null) {
+    const p = keys(o.proposal, ['subject_chain', 'subject_serial', 'serial'], `${where}.proposal`);
+    proposal = {
+      subject_chain: str(p.subject_chain, `${where}.proposal`),
+      subject_serial: safeDecimal(p.subject_serial, `${where}.proposal`),
+      serial: safeDecimal(p.serial, `${where}.proposal`),
+    };
+  }
+  return { outcome, text, supports, chosen_over: chosenOver(o.chosen_over, `${where}.chosen_over`), proposal };
 }
 function chosenOver(x: unknown, where: string): NativeChosenOver {
   const status = oneOf(object(x, where).status, ['available', 'unavailable'] as const, `${where}.status`);

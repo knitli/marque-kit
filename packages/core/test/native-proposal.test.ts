@@ -36,6 +36,7 @@ void test('the engine bytes for a 2005 (S) carry the marking as written and a ge
       dimension: 'icd710_source_era',
       items: [{ condition: 'production_date_on_or_after_icd710_change', release: 'relido' }],
     },
+    proposal: { subject_chain: 'chain-1', subject_serial: '1', serial: '1' },
   });
   assert.equal(dated2011.proposed.outcome === 'generated' && dated2011.proposed.text, '(S//RELIDO)');
   assert.ok(!raw(2005).includes('2005'), 'the production date itself is not on the wire');
@@ -60,6 +61,18 @@ void test('an undated (S) is proposed under the current era, chosen over NOFORN 
   assert.equal(finding.outcome.kind, 'generated');
   assert.deepEqual(finding.outcome.result, { text: '(S//RELIDO)' });
   assert.equal(finding.blocks, 'never');
+  assert.equal(finding.id, 'proposal:chain-1:1');
+});
+
+void test('a proposal the engine issued no subject for is named by its scope', () => {
+  const wire = JSON.parse(raw('undated')) as { proposed: { proposal: unknown } };
+  wire.proposed.proposal = null;
+  const view = read(JSON.stringify(wire));
+  const finding = readSourceMarkingProposal(view, sourceMarkingEvaluationBasis(view))!;
+  assert.equal(
+    finding.id,
+    `proposal:chain-1:${view.binding.source_id}:${view.binding.contribution_id}:${view.binding.scope_id}`,
+  );
 });
 
 void test('the native basis maps onto all thirteen EvaluationBasis fields, unread ones named', () => {

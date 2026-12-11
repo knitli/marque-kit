@@ -36,6 +36,7 @@ void test('the engine bytes for a page under a disagreeing banner carry the SECR
       { kind: 'implied_usa', index: '0' },
     ],
     chosen_over: { status: 'unavailable' },
+    proposal: null,
   });
   assert.equal(dated2005.proposed.outcome === 'generated' && dated2005.proposed.text, 'SECRET//NOFORN');
   assert.ok(
