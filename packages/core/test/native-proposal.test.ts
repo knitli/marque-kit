@@ -8,7 +8,7 @@ import { NOT_CONSUMED, readSourceMarkingProposal, sourceMarkingEvaluationBasis }
 import { docView, effectiveReady, empty, linted, record, writeConfirmationToken } from '../src/state.ts';
 import type { Doc, EvaluationBasis } from '../src/types.ts';
 
-const raw = (year: 2005 | 2011): string =>
+const raw = (year: 2005 | 2011 | 'undated'): string =>
   readFileSync(new URL(`./fixtures/native-source-marking-v3-${year}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeSourceMarkingV3Json(text, 65_536);
 const edited = (year: 2005 | 2011, edit: (wire: Record<string, any>) => void): string => {
@@ -39,6 +39,27 @@ void test('the engine bytes for a 2005 (S) carry the marking as written and a ge
   });
   assert.equal(dated2011.proposed.outcome === 'generated' && dated2011.proposed.text, '(S//RELIDO)');
   assert.ok(!raw(2005).includes('2005'), 'the production date itself is not on the wire');
+});
+
+void test('an undated (S) is proposed under the current era, chosen over NOFORN before the change', () => {
+  const undated = read(raw('undated'));
+  assert.equal(undated.basis.completeness, 'complete');
+  assert.deepEqual(
+    undated.basis.declarations.map((d) => d.production_date),
+    ['no_supported_exact_date'],
+  );
+  assert.equal(undated.proposed.outcome === 'generated' && undated.proposed.text, '(S//RELIDO)');
+  assert.deepEqual(undated.proposed.outcome === 'generated' && undated.proposed.chosen_over, {
+    status: 'available',
+    dimension: 'icd710_source_era',
+    items: [{ condition: 'production_date_before_icd710_change', release: 'noforn' }],
+  });
+  const basis = sourceMarkingEvaluationBasis(undated);
+  assert.ok(basis);
+  const finding = readSourceMarkingProposal(undated, basis)!;
+  assert.equal(finding.outcome.kind, 'generated');
+  assert.deepEqual(finding.outcome.result, { text: '(S//RELIDO)' });
+  assert.equal(finding.blocks, 'never');
 });
 
 void test('the native basis maps onto all thirteen EvaluationBasis fields, unread ones named', () => {
