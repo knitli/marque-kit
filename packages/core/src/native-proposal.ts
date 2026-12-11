@@ -3,8 +3,13 @@
 
 import type { EvaluationBasis, Finding } from './types.ts';
 import { canon, sameBasis } from './state.ts';
-import { isParsedNativeSourceMarkingViewV3 } from './native-wire.ts';
-import type { NativeSourceMarkingViewV3 } from './native-wire.ts';
+import { isParsedNativePageBannerView, isParsedNativeSourceMarkingViewV3 } from './native-wire.ts';
+import type {
+  NativePageBannerTarget,
+  NativePageBannerView,
+  NativeSourceMarkingBasis,
+  NativeSourceMarkingViewV3,
+} from './native-wire.ts';
 
 /** A basis field this read did not consume. It still has to match: a host cannot leave it out. */
 export const NOT_CONSUMED = 'not_consumed';
@@ -14,9 +19,14 @@ export const NOT_CONSUMED = 'not_consumed';
  * read are `not_consumed`, never empty. A partial or unavailable projection has no basis: it cannot be current.
  */
 export function sourceMarkingEvaluationBasis(view: NativeSourceMarkingViewV3): EvaluationBasis | null {
-  if (!isParsedNativeSourceMarkingViewV3(view) || view.basis.completeness !== 'complete') return null;
+  if (!isParsedNativeSourceMarkingViewV3(view)) return null;
+  return evaluationBasis(view.basis, 'canonical_portion');
+}
+
+function evaluationBasis(basis: NativeSourceMarkingBasis, targetProfile: string): EvaluationBasis | null {
+  if (basis.completeness !== 'complete') return null;
   const sourceRevisions: Record<string, string> = {};
-  for (const row of view.basis.source_revisions) {
+  for (const row of basis.source_revisions) {
     const known = sourceRevisions[row.source_id];
     if (known !== undefined && known !== row.revision_id) return null;
     sourceRevisions[row.source_id] = row.revision_id;
@@ -26,12 +36,12 @@ export function sourceMarkingEvaluationBasis(view: NativeSourceMarkingViewV3): E
     selectionRevision: NOT_CONSUMED,
     relationshipRevision: NOT_CONSUMED,
     contextRevision: NOT_CONSUMED,
-    policyRevision: canon(view.basis.policy),
-    declarationsRevision: canon(view.basis.declarations),
-    scope: `${view.basis.scope.contribution_id}#${view.basis.scope.scope_id}`,
-    operation: view.basis.operation,
+    policyRevision: canon(basis.policy),
+    declarationsRevision: canon(basis.declarations),
+    scope: `${basis.scope.contribution_id}#${basis.scope.scope_id}`,
+    operation: basis.operation,
     evaluationContextRevision: NOT_CONSUMED,
-    targetProfile: 'canonical_portion',
+    targetProfile,
     questionRevisions: {},
     artifactRevisions: {},
     replacements: {},
@@ -58,6 +68,49 @@ export function readSourceMarkingProposal(
     marking: { as_written: view.marking, shape: 'recognized' },
     says: { text: 'Marque proposes the complete marking for this portion.' },
     outcome: { kind: 'generated', result: { text: view.proposed.text } },
+    needs_person: 'optional',
+    blocks: 'never',
+    evaluationBasis: basis,
+  };
+}
+
+/**
+ * Map a page banner view's basis onto `EvaluationBasis`, as for a source view, with the target profile
+ * `canonical_banner`. A partial or unavailable roll-up has no basis.
+ */
+export function pageBannerEvaluationBasis(view: NativePageBannerView): EvaluationBasis | null {
+  if (!isParsedNativePageBannerView(view)) return null;
+  return evaluationBasis(view.basis, 'canonical_banner');
+}
+
+/** The banner line a page or document's portions roll up to, for the host to compare with the line it shows. */
+export interface PageBannerProposal {
+  id: string;
+  target: NativePageBannerTarget;
+  text: string;
+  needs_person: 'optional';
+  blocks: 'never';
+  evaluationBasis: EvaluationBasis;
+}
+
+/**
+ * The engine's banner line for one page or the whole document, when the view's basis is the host's current
+ * basis. A stale, partial or missing basis, or no roll-up, gives `null`. The view carries no banner as written,
+ * so the host compares this line with its own and decides whether to offer it. It never blocks and is not a
+ * document readiness verdict.
+ */
+export function readPageBannerProposal(
+  view: NativePageBannerView,
+  currentBasis: EvaluationBasis | null | undefined,
+): PageBannerProposal | null {
+  const basis = pageBannerEvaluationBasis(view);
+  if (!basis || !sameBasis(basis, currentBasis) || view.proposed.outcome !== 'generated') return null;
+  const { binding } = view;
+  const where = binding.target.level === 'page' ? `page-${binding.target.page}` : 'document';
+  return {
+    id: `banner:${binding.chain_id}:${binding.source_id}:${binding.contribution_id}:${where}`,
+    target: binding.target,
+    text: view.proposed.text,
     needs_person: 'optional',
     blocks: 'never',
     evaluationBasis: basis,
