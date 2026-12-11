@@ -250,6 +250,7 @@ const PROPOSAL_SUPPORT_KINDS = [
   'eyes_five_eyes_bound',
   'foreign_release_default',
   'us_release_default',
+  'release_list_from_banner',
   'examined_absence',
   'preview_answer',
   'cab_proof',

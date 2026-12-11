@@ -133,6 +133,25 @@ void test('the decoder refuses a v3 view without its basis, with a foreign scope
   assert.throws(() => parseNativeSourceMarkingJson(raw(2005), 65_536), 'the v2 reader does not take v3');
 });
 
+void test('a support taken from the page banner list is read by name; an unknown support kind is refused', () => {
+  const taken = read(
+    edited(2011, (w) => {
+      w.proposed.supports.push({ kind: 'release_list_from_banner', index: '0' });
+    }),
+  );
+  assert.ok(
+    taken.proposed.outcome === 'generated' &&
+      taken.proposed.supports.some((s) => s.kind === 'release_list_from_banner'),
+  );
+  assert.throws(() =>
+    read(
+      edited(2011, (w) => {
+        w.proposed.supports.push({ kind: 'release_list_from_footer', index: '0' });
+      }),
+    ),
+  );
+});
+
 void test('an unaccepted proposal does not block readiness; an applied one waits for a confirmed write', () => {
   const finding = readSourceMarkingProposal(dated2005, current)!;
   // The engine does not yet send whole-document completion or a snapshot verdict for this population: supplied here.
