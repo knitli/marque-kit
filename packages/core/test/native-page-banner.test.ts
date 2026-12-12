@@ -11,7 +11,13 @@ import {
   sourceMarkingEvaluationBasis,
 } from '../src/native-proposal.ts';
 
-type Fixture = 'd328' | '2005' | 'decision';
+type Fixture =
+  | 'd328'
+  | '2005'
+  | 'decision'
+  | 'decision-none-set-aside'
+  | 'decision-one-set-aside'
+  | 'decision-many-set-aside';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-page-banner-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativePageBannerJson(text, 65_536);
@@ -197,4 +203,33 @@ void test('a banner that rests on a conflict inside a portion carries the reason
     },
   ];
   for (const edit of refused) assert.throws(() => read(edited('decision', edit)));
+});
+
+void test('a reason may set aside no support, one or many, and each reaches the host', () => {
+  const cases: [Fixture, number[]][] = [
+    ['decision-none-set-aside', [0]],
+    ['decision-one-set-aside', [1]],
+    ['decision-many-set-aside', [3, 2]],
+  ];
+  for (const [name, counts] of cases) {
+    const view = read(raw(name));
+    assert.equal(view.proposed.outcome === 'generated' && view.proposed.text, 'SECRET//NOFORN', name);
+    assert.deepEqual(
+      view.reasons.map((reason) => reason.set_aside.length),
+      counts,
+      name,
+    );
+    for (const reason of view.reasons) assert.equal(reason.kept.length, 1, name);
+    const proposal = readPageBannerProposal(view, pageBannerEvaluationBasis(view)!);
+    assert.deepEqual(proposal!.reasons, view.reasons, name);
+  }
+  assert.throws(
+    () =>
+      read(
+        edited('decision-none-set-aside', (w) => {
+          w.reasons[0].kept = [];
+        }),
+      ),
+    'kept is never empty',
+  );
 });
