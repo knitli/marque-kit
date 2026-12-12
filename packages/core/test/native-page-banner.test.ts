@@ -11,7 +11,7 @@ import {
   sourceMarkingEvaluationBasis,
 } from '../src/native-proposal.ts';
 
-type Fixture = 'd328' | '2005';
+type Fixture = 'd328' | '2005' | 'decision';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-page-banner-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativePageBannerJson(text, 65_536);
@@ -23,6 +23,7 @@ const edited = (name: Fixture, edit: (wire: Record<string, any>) => void): strin
 
 const d328 = read(raw('d328'));
 const dated2005 = read(raw('2005'));
+const decision = read(raw('decision'));
 const current = pageBannerEvaluationBasis(d328)!;
 
 void test('the engine bytes for a page under a disagreeing banner carry the SECRET//NOFORN the portions roll up to', () => {
@@ -150,4 +151,50 @@ void test('the decoder refuses a bad target, a foreign scope, a missing basis or
   for (const edit of refused) assert.throws(() => read(edited('d328', edit)));
   assert.throws(() => parseNativeSourceMarkingV3Json(raw('d328'), 65_536), 'the portion reader does not take a banner');
   assert.ok(Object.isFrozen(d328) && Object.isFrozen(d328.binding.target));
+});
+
+void test('a banner that rests on a conflict inside a portion carries the reason with it', () => {
+  assert.deepEqual(d328.reasons, []);
+  assert.equal(decision.proposed.outcome === 'generated' && decision.proposed.text, 'SECRET//NOFORN');
+  assert.equal(decision.reasons.length, 1);
+  const [reason] = decision.reasons;
+  assert.equal(reason!.rule, 'no_foreign_over_foreign_audience');
+  assert.equal(reason!.scope_id, '0');
+  assert.deepEqual(reason!.kept, [{ kind: 'authored', index: '1' }]);
+  assert.deepEqual(reason!.set_aside, [
+    { kind: 'authored', index: '3' },
+    { kind: 'rel_receive_implies_show_scope', index: '0' },
+  ]);
+  assert.ok(reason!.citation.includes('p145'));
+  const basis = pageBannerEvaluationBasis(decision)!;
+  assert.deepEqual(readPageBannerProposal(decision, basis)!.reasons, decision.reasons);
+  assert.ok(Object.isFrozen(reason));
+
+  const refused: ((w: Record<string, any>) => void)[] = [
+    (w) => {
+      delete w.reasons;
+    },
+    (w) => {
+      w.reasons[0].rule = 'noforn_wins';
+    },
+    (w) => {
+      w.reasons[0].kept = [];
+    },
+    (w) => {
+      w.reasons[0].set_aside[0].kind = 'decision';
+    },
+    (w) => {
+      w.reasons[0].citation = ' ';
+    },
+    (w) => {
+      w.reasons[0].scope_id = 0;
+    },
+    (w) => {
+      w.reasons[0].extra = true;
+    },
+    (w) => {
+      w.proposed = { outcome: 'unavailable' };
+    },
+  ];
+  for (const edit of refused) assert.throws(() => read(edited('decision', edit)));
 });

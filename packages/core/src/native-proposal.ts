@@ -5,6 +5,7 @@ import type { EvaluationBasis, Finding } from './types.ts';
 import { canon, sameBasis } from './state.ts';
 import { isParsedNativePageBannerView, isParsedNativeSourceMarkingViewV3 } from './native-wire.ts';
 import type {
+  NativeBannerReason,
   NativePageBannerTarget,
   NativePageBannerView,
   NativeSourceMarkingBasis,
@@ -93,6 +94,8 @@ export interface PageBannerProposal {
   id: string;
   target: NativePageBannerTarget;
   text: string;
+  /** Why the line differs from what a portion wrote, for the host to explain; empty when nothing was set aside. */
+  reasons: NativeBannerReason[];
   needs_person: 'optional';
   blocks: 'never';
   evaluationBasis: EvaluationBasis;
@@ -116,6 +119,7 @@ export function readPageBannerProposal(
     id: `banner:${binding.chain_id}:${binding.source_id}:${binding.contribution_id}:${where}`,
     target: binding.target,
     text: view.proposed.text,
+    reasons: view.reasons,
     needs_person: 'optional',
     blocks: 'never',
     evaluationBasis: basis,

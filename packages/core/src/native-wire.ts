@@ -324,7 +324,22 @@ export type NativePageBannerView = {
   schema: 'knitli.native-page-banner.v1';
   binding: NativePageBannerBinding;
   proposed: NativeSourceMarkingProposal;
+  /** Why the banner differs from what a portion wrote. Empty when nothing was set aside, or with no proposal. */
+  reasons: NativeBannerReason[];
   basis: NativeSourceMarkingBasis;
+};
+const BANNER_REASON_RULES = ['no_foreign_over_foreign_audience'] as const;
+/**
+ * A conflict the engine resolved inside one portion on the way to the banner. `no_foreign_over_foreign_audience`:
+ * the portion wrote NOFORN and a foreign audience, NOFORN was kept and the audience set aside, so the banner carries
+ * NOFORN. `kept` and `set_aside` name the supports of each side; `citation` is the manual's text for the rule.
+ */
+export type NativeBannerReason = {
+  rule: (typeof BANNER_REASON_RULES)[number];
+  scope_id: string;
+  kept: NativeProposalSupport[];
+  set_aside: NativeProposalSupport[];
+  citation: string;
 };
 
 const fail = (where: string): never => {
@@ -1081,6 +1096,30 @@ export function parseNativeSourceMarkingJson(text: string, maxBytes: number): Na
   return result;
 }
 
+function proposalSupports(x: unknown, where: string): NativeProposalSupport[] {
+  const supports = arr(x, where).map((raw) => {
+    const support = keys(raw, ['kind', 'index'], `${where}.support`);
+    return {
+      kind: oneOf(support.kind, PROPOSAL_SUPPORT_KINDS, `${where}.support.kind`),
+      index: safeDecimal(support.index, `${where}.support.index`),
+    };
+  });
+  if (supports.length === 0) fail(where);
+  return supports;
+}
+function bannerReason(x: unknown): NativeBannerReason {
+  const where = 'page banner reason';
+  const o = keys(x, ['rule', 'scope_id', 'kept', 'set_aside', 'citation'], where);
+  const citation = str(o.citation, `${where}.citation`);
+  if (!citation.trim()) fail(`${where}.citation`);
+  return {
+    rule: oneOf(o.rule, BANNER_REASON_RULES, `${where}.rule`),
+    scope_id: safeDecimal(o.scope_id, `${where}.scope_id`),
+    kept: proposalSupports(o.kept, `${where}.kept`),
+    set_aside: proposalSupports(o.set_aside, `${where}.set_aside`),
+    citation,
+  };
+}
 function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
   const where = 'source marking proposal';
   const outcome = oneOf(object(x, where).outcome, ['generated', 'unavailable'] as const, `${where}.outcome`);
@@ -1091,14 +1130,7 @@ function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
   const o = keys(x, ['outcome', 'text', 'supports', 'chosen_over', 'proposal'], where);
   const text = str(o.text, `${where}.text`);
   if (!text.trim()) fail(`${where}.text`);
-  const supports = arr(o.supports, `${where}.supports`).map((raw) => {
-    const support = keys(raw, ['kind', 'index'], `${where}.support`);
-    return {
-      kind: oneOf(support.kind, PROPOSAL_SUPPORT_KINDS, `${where}.support.kind`),
-      index: safeDecimal(support.index, `${where}.support.index`),
-    };
-  });
-  if (supports.length === 0) fail(`${where}.supports`);
+  const supports = proposalSupports(o.supports, `${where}.supports`);
   let proposal: NativeProposalRef | null = null;
   if (o.proposal !== null) {
     const p = keys(o.proposal, ['subject_chain', 'subject_serial', 'serial'], `${where}.proposal`);
@@ -1230,7 +1262,11 @@ export function isParsedNativePageBannerView(value: unknown): value is NativePag
 }
 /** Parse a page or document banner view: the banner line the engine rolled up, and the basis it read. */
 export function parseNativePageBannerJson(text: string, maxBytes: number): NativePageBannerView {
-  const o = keys(parseJson(text, maxBytes), ['schema', 'binding', 'proposed', 'basis'], 'page banner envelope');
+  const o = keys(
+    parseJson(text, maxBytes),
+    ['schema', 'binding', 'proposed', 'reasons', 'basis'],
+    'page banner envelope',
+  );
   if (o.schema !== 'knitli.native-page-banner.v1') fail('page banner scope');
   const b = keys(
     o.binding,
@@ -1240,6 +1276,8 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
   const { target: rawTarget, ...rest } = b;
   const binding: NativePageBannerBinding = { ...sourceMarkingBinding(rest), target: pageBannerTarget(rawTarget) };
   const proposed = sourceMarkingProposal(o.proposed);
+  const reasons = arr(o.reasons, 'page banner reasons').map(bannerReason);
+  if (proposed.outcome === 'unavailable' && reasons.length > 0) fail('page banner reasons without a proposal');
   const basis = sourceMarkingBasis(o.basis);
   if (basis.scope.contribution_id !== binding.contribution_id || basis.scope.scope_id !== binding.scope_id)
     fail('page banner basis scope');
@@ -1252,7 +1290,7 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
     )
   )
     fail('page banner basis source');
-  const result: NativePageBannerView = { schema: 'knitli.native-page-banner.v1', binding, proposed, basis };
+  const result: NativePageBannerView = { schema: 'knitli.native-page-banner.v1', binding, proposed, reasons, basis };
   freezeTree(result);
   acceptedPageBannerViews.add(result);
   return result;
