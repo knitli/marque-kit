@@ -35,7 +35,7 @@ void test('the engine bytes for a page under a disagreeing banner carry the SECR
       { kind: 'authored', index: '1' },
       { kind: 'implied_usa', index: '0' },
     ],
-    chosen_over: { status: 'unavailable' },
+    chosen_over: { status: 'available', dimension: 'icd710_source_era', items: [] },
     proposal: null,
   });
   assert.equal(dated2005.proposed.outcome === 'generated' && dated2005.proposed.text, 'SECRET//NOFORN');
@@ -43,6 +43,15 @@ void test('the engine bytes for a page under a disagreeing banner carry the SECR
     dated2005.proposed.outcome === 'generated' &&
       dated2005.proposed.supports.some((s) => s.kind === 'us_release_default'),
     'a dated 2005 page owes its NOFORN to the ICD 710 default',
+  );
+  assert.deepEqual(
+    dated2005.proposed.outcome === 'generated' && dated2005.proposed.chosen_over,
+    {
+      status: 'available',
+      dimension: 'icd710_source_era',
+      items: [{ condition: 'production_date_on_or_after_icd710_change', release: 'relido' }],
+    },
+    'on or after the ICD 710 change the same page would be SECRET//RELIDO',
   );
   assert.ok(!raw('2005').includes('2005'), 'the production date itself is not on the wire');
 });
