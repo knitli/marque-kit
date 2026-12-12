@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/knitli/marque-kit/compare/kit-v0.3.0...kit-v0.4.0) (2026-12-12)
+
+
+### Features
+
+* **core:** read a generated portion proposal and its basis from the engine ([#60](https://github.com/knitli/marque-kit/issues/60)) ([8370edd](https://github.com/knitli/marque-kit/commit/8370eddfd23712c0bf0d81ada2109a00196c09f4))
+
 ## [0.3.0](https://github.com/knitli/marque-kit/compare/kit-v0.2.1...kit-v0.3.0) (2026-11-23)
 
 

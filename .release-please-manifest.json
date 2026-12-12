@@ -1,6 +1,6 @@
 {
-  "packages/core": "0.3.0",
-  "packages/kit": "0.3.0",
+  "packages/core": "0.4.0",
+  "packages/kit": "0.4.0",
   "packages/web": "0.2.0",
   "packages/word": "0.2.0",
   "packages/outlook": "0.2.0"
