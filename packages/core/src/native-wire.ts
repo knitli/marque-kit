@@ -333,6 +333,8 @@ const BANNER_REASON_RULES = ['no_foreign_over_foreign_audience'] as const;
  * A conflict the engine resolved inside one portion on the way to the banner. `no_foreign_over_foreign_audience`:
  * the portion wrote NOFORN and a foreign audience, NOFORN was kept and the audience set aside, so the banner carries
  * NOFORN. `kept` and `set_aside` name the supports of each side; `citation` is the manual's text for the rule.
+ * `kept` is never empty. `set_aside` is empty when the portion wrote NOFORN beside a REL with no list, such as
+ * `(S//NF/REL TO)`: there was no named audience to set aside.
  */
 export type NativeBannerReason = {
   rule: (typeof BANNER_REASON_RULES)[number];
@@ -1096,7 +1098,7 @@ export function parseNativeSourceMarkingJson(text: string, maxBytes: number): Na
   return result;
 }
 
-function proposalSupports(x: unknown, where: string): NativeProposalSupport[] {
+function proposalSupports(x: unknown, where: string, empty = false): NativeProposalSupport[] {
   const supports = arr(x, where).map((raw) => {
     const support = keys(raw, ['kind', 'index'], `${where}.support`);
     return {
@@ -1104,7 +1106,7 @@ function proposalSupports(x: unknown, where: string): NativeProposalSupport[] {
       index: safeDecimal(support.index, `${where}.support.index`),
     };
   });
-  if (supports.length === 0) fail(where);
+  if (supports.length === 0 && !empty) fail(where);
   return supports;
 }
 function bannerReason(x: unknown): NativeBannerReason {
@@ -1116,7 +1118,7 @@ function bannerReason(x: unknown): NativeBannerReason {
     rule: oneOf(o.rule, BANNER_REASON_RULES, `${where}.rule`),
     scope_id: safeDecimal(o.scope_id, `${where}.scope_id`),
     kept: proposalSupports(o.kept, `${where}.kept`),
-    set_aside: proposalSupports(o.set_aside, `${where}.set_aside`),
+    set_aside: proposalSupports(o.set_aside, `${where}.set_aside`, true),
     citation,
   };
 }
