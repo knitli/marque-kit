@@ -13,7 +13,9 @@ import type { NativeSemanticResultsRequest } from './native-results.ts';
  */
 
 /* ── markings ────────────────────────────────────────────────────────── */
-/** A typed region the engine couldn't identify, or a source concealed. Never characters. */
+/** A typed region the engine couldn't identify, or a source concealed. A concealed region never
+ *  carries characters. An unidentified token from the engine carries the letters as written in its
+ *  `t` (MD-0051 in the engine: a marking that passes the gate is carried whole). */
 export interface Mask {
   kind: 'concealed' | 'unidentified';
   /** [start, end) in UTF-8 bytes of the marking's text, as every span is. */

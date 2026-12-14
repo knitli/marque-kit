@@ -45,7 +45,7 @@ These are not style preferences. Each is a binding maintainer decision, recorded
 - Never truncate, scroll or shrink below 13px (`--mq-size-sm`). `.xs` is 12px for the receipt only.
 - Four forms: **full** (reference; copy, audit, print; the only one that may scroll, inside a popover), **folded** (`.mq-fold`: heading + first three codes + "+N more", act-ink), **summary** (`.mq-count` first…last · n), **diff** (`.differs` gold tint on the layer that differs between readings).
 - A marking over 4096 bytes is never inline, and anything past ~1000 bytes goes to the full form in a popover.
-- Masks are typed regions, not characters: `.mq-mask` (unidentified, `_`), `.mq-conceal` (source concealed, `█`). Concealed owner codes are masked everywhere, including before-images and offered alternatives.
+- Masks are typed regions: `.mq-mask` (unidentified: the letters as written when the engine sends them, else `_`), `.mq-conceal` (source concealed, `█`, never characters). Concealed owner codes are masked everywhere, including before-images and offered alternatives.
 - Until the engine emits `layers`, `parse()` derives layers from the string. That is a fallback; don't extend it into a grammar. When the engine emits `layers`, they are used as-is.
 
 ## Copy rules

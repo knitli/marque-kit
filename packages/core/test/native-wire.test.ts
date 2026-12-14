@@ -62,6 +62,38 @@ void test('source marking wire is read-only, offset-free and keeps mask kinds di
   assert.throws(() => parseNativeSourceMarkingJson(JSON.stringify(source), 16), TypeError);
 });
 
+void test('an unidentified source token carries its letters as written; a concealed one never does', () => {
+  const source = {
+    schema: 'knitli.native-source-marking.v2',
+    binding: {
+      chain_id: 'review-chain',
+      source_id: 'doc-1',
+      revision_id: 'r-2',
+      contribution_id: 'portion-1',
+      scope_id: '0',
+      viewer_id: 'authorized-reviewer',
+    },
+    marking: {
+      text: '(S//REL TO USA, XYZ-CANARY)',
+      layers: [
+        {
+          tokens: [{ t: '(S//REL TO USA, ' }, { t: 'XYZ-CANARY', mask: { kind: 'unidentified' } }, { t: ')' }],
+        },
+      ],
+      masks: [],
+    },
+  };
+  const parsed = parseNativeSourceMarkingJson(JSON.stringify(source), 4096);
+  assert.equal(parsed.marking.text, '(S//REL TO USA, XYZ-CANARY)');
+  assert.deepEqual(parsed.marking.layers[0]?.tokens, source.marking.layers[0]?.tokens);
+  const concealed = structuredClone(source);
+  concealed.marking.layers[0]!.tokens[1]!.mask = { kind: 'concealed' };
+  assert.throws(() => parseNativeSourceMarkingJson(JSON.stringify(concealed), 4096), TypeError);
+  const short = structuredClone(source);
+  short.marking.text = '(S//REL TO USA, )';
+  assert.throws(() => parseNativeSourceMarkingJson(JSON.stringify(short), 4096), TypeError);
+});
+
 void test('trusted source marking envelope carries no synthetic authorization claim', () => {
   const trustedText = readFileSync(new URL('./fixtures/native-source-marking-v2.fixture', import.meta.url), 'utf8');
   const trusted = parseNativeSourceMarkingJson(trustedText, 4096);

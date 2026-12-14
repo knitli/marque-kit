@@ -137,13 +137,20 @@ function matchesText(layers: Layer[], text: string): boolean {
   let at = 0;
   for (const layer of layers) {
     for (const token of layer.tokens) {
-      if (hasUnpairedSurrogate(token.t) || !text.startsWith(token.t, at) || (token.mask && token.t !== ''))
+      if (
+        hasUnpairedSurrogate(token.t) ||
+        !text.startsWith(token.t, at) ||
+        (token.mask && token.t !== '' && !lettered(token))
+      )
         return false;
       at += token.t.length;
     }
   }
   return at === text.length;
 }
+
+/** An unidentified token that carries its letters as written. A concealed token never does. */
+const lettered = (token: Token): boolean => token.mask?.kind === 'unidentified' && token.t !== '';
 
 function placeholder(mask: Mask, length = mask.len): Token {
   const len = length !== undefined && Number.isSafeInteger(length) && length >= 0 ? length : undefined;
@@ -212,6 +219,13 @@ export function disclosedMarking(m: MarkingInput): MarkingInput {
   const visible = layers.map((layer, index): Layer => {
     const tokens: Token[] = [];
     for (const token of layer.tokens) {
+      if (token.mask && lettered(token)) {
+        const end = offset + utf8.encode(token.t).length;
+        const covered = spans.some((span) => span.start < end && span.end > offset);
+        tokens.push(covered ? placeholder(token.mask) : { t: token.t, mask: placeholder(token.mask).mask! });
+        offset = end;
+        continue;
+      }
       if (token.mask) {
         tokens.push(placeholder(token.mask));
         continue;
@@ -253,7 +267,7 @@ export function masked(marking: MarkingLike): string {
   return m.layers
     .map(
       (l, i) =>
-        l.tokens.map((t) => (t.mask ? glyphs(t.mask) : t.t)).join('') +
+        l.tokens.map(shown).join('') +
         m.masks
           .filter((k) => layerOf(m, k) === i)
           .map(glyphs)
@@ -263,6 +277,7 @@ export function masked(marking: MarkingLike): string {
 }
 /** The layer a mask without a span is drawn at the end of: its own, else the last. */
 const layerOf = (m: Marking, mask: Mask): number => mask.layer ?? m.layers.length - 1;
+const shown = (t: Token): string => (t.mask && !lettered(t) ? glyphs(t.mask) : t.t);
 const glyphs = (mask: Mask): string => {
   const glyph = mask.kind === 'concealed' ? '█' : '_';
   // A long withheld region is represented by a single mark, with its count in the accessible label.
@@ -289,17 +304,19 @@ const addClass = (n: MarkNode, cls: string): void => {
   if (c) c[1] += ` ${cls}`;
   else n.attrs.unshift(['class', cls]);
 };
-const maskNode = (mask: Mask): MarkNode => {
-  const s = node('span', mask.kind === 'concealed' ? 'mq-conceal' : 'mq-mask', glyphs(mask));
+const maskNode = (mask: Mask, letters = ''): MarkNode => {
+  const s = node('span', mask.kind === 'concealed' ? 'mq-conceal' : 'mq-mask', letters || glyphs(mask));
   s.attrs.push(
     ['tabindex', '0'],
     [
       'title',
       mask.kind === 'concealed'
         ? 'Source concealed.'
-        : mask.len === undefined
-          ? 'Marque could not identify this marking token.'
-          : `${chars(mask.len)} Marque could not identify.`,
+        : letters
+          ? 'Marque could not identify this part of the marking.'
+          : mask.len === undefined
+            ? 'Marque could not identify this marking token.'
+            : `${chars(mask.len)} Marque could not identify.`,
     ],
   );
   return s;
@@ -346,7 +363,7 @@ export function tree(marking: MarkingLike, o: MarkOptions = {}): MarkNode {
     shown.forEach((t, i) => {
       if (i > 0) L.kids.push(wbr());
       if (t.mask) {
-        L.kids.push(maskNode(t.mask));
+        L.kids.push(maskNode(t.mask, lettered(t) ? t.t : ''));
         return;
       }
       const text = hidden.length && i === shown.length - 1 ? t.t.replace(/[, ]+$/, '') : t.t;
@@ -393,7 +410,7 @@ function summary(m: Marking, root: MarkNode): MarkNode {
   addClass(root, 'summary');
   m.layers.forEach((layer, li) => {
     if (li > 0) root.kids.push(wbr());
-    const toks = layer.tokens.map((t) => (t.mask ? glyphs(t.mask) : t.t));
+    const toks = layer.tokens.map(shown);
     const codes = toks.filter(isCode);
     const L = node('span', 'mq-l');
     if (codes.length > 5) {
@@ -467,7 +484,12 @@ export function spoken(marking: MarkingLike, vocab: SpokenVocab = {}): string {
         ? 'not identified'
         : `${chars(mask.len)} not identified`;
   for (const layer of m.layers)
-    for (const { t, mask } of layer.tokens) {
+    for (const token of layer.tokens) {
+      const { t, mask } = token;
+      if (mask && lettered(token)) {
+        words.push(`${t.trim()}, not identified`);
+        continue;
+      }
       if (mask) {
         words.push(said(mask));
         continue;

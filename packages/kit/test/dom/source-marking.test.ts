@@ -49,6 +49,32 @@ describe('read-only source marking session', () => {
     expect(mark.querySelectorAll('button')).toHaveLength(0);
   });
 
+  test('shows an unidentified part with its letters, marked as not identified', async () => {
+    const lettered = JSON.stringify({
+      ...view,
+      marking: {
+        text: '(S//REL TO USA, XYZ-CANARY)',
+        layers: [
+          {
+            tokens: [{ t: '(S//REL TO USA, ' }, { t: 'XYZ-CANARY', mask: { kind: 'unidentified' } }, { t: ')' }],
+          },
+        ],
+        masks: [],
+      },
+    });
+    const session = installSourceMarkingSession(
+      binding,
+      4096,
+      provider(async () => lettered),
+    );
+    const mark = await renderSourceMarkingView(session);
+    expect(mark.textContent).toBe('(S//REL TO USA, XYZ-CANARY)');
+    const unread = mark.querySelector('.mq-mask');
+    expect(unread?.textContent).toBe('XYZ-CANARY');
+    expect(unread?.getAttribute('title')).toBe('Marque could not identify this part of the marking.');
+    expect(mark.getAttribute('aria-label')).toContain('XYZ-CANARY, not identified');
+  });
+
   test('rejects mismatched bindings and caller-supplied same-binding JSON', async () => {
     for (const expected of [
       { ...binding, revision_id: 'r-3' },
