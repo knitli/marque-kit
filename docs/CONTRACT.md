@@ -44,7 +44,7 @@ _M · I_
 The recognized marking, in full; a masked shape where parts are unrecognized. Marque says it, so every surface shows the same thing. Not yet emitted: today the host reads the span itself.
 _M · U_
 
-The host supplies concealment as typed masks. A span covers UTF-8 bytes in the supplied marking text. An inline mask occupies a position among already disclosed tokens and carries no source characters. The renderer and action snapshots use the same disclosure projection. If inline masks cannot be bound to the supplied text, the kit displays the supplied mask types and withholds the ambiguous text.
+The host supplies concealment as typed masks. A span covers UTF-8 bytes in the supplied marking text. An inline mask occupies a position among already disclosed tokens. A concealed inline mask carries no source characters. An unidentified inline mask from the engine carries the letters as written in its `t`, because a marking that passes Marque's gate is carried whole (engine MD-0051); the kit shows those letters marked as not identified, and draws underscores only for an unidentified mask with no letters or one a host span covers. The renderer and action snapshots use the same disclosure projection. If inline masks cannot be bound to the supplied text, the kit displays the supplied mask types and withholds the ambiguous text.
 
 ### B · What Marque says
 **says.text**

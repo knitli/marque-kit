@@ -1070,10 +1070,12 @@ function sourceMarking(x: unknown): Marking {
     const tokenObject = object(raw, `source marking.tokens[${index}]`);
     if (Object.hasOwn(tokenObject, 'mask')) {
       const token = keys(raw, ['t', 'mask'], `source marking.tokens[${index}]`);
-      if (str(token.t, `source marking.tokens[${index}].t`) !== '') fail('source marking mask token');
+      const letters = str(token.t, `source marking.tokens[${index}].t`);
       const maskObject = keys(token.mask, ['kind'], `source marking.tokens[${index}].mask`);
       const mask: Mask = { kind: oneOf(maskObject.kind, ['concealed', 'unidentified'] as const, 'mask.kind') };
-      tokens.push({ t: '', mask });
+      if (letters !== '' && mask.kind !== 'unidentified') fail('source marking mask token');
+      visiblePieces.push(letters);
+      tokens.push({ t: letters, mask });
     } else {
       const token = keys(raw, ['t'], `source marking.tokens[${index}]`);
       const value = str(token.t, `source marking.tokens[${index}].t`);

@@ -987,7 +987,8 @@
   color: var(--mq-text-muted);
 }
 /* Two masks, deliberately different. Unidentified bytes: Marque could not
-   read them, so it shows their place and length as underscores. Concealed
+   read them, so it shows them as written, dotted and muted (or, with no
+   letters, their place and length as underscores). Concealed
    codes: Marque read them and must not show them (FGI source concealment),
    so it shows their place and length as blocks. Both carry a tooltip; both
    copy as what is shown, never as the hidden bytes.                         */
