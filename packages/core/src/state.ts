@@ -585,7 +585,20 @@ function writeIntent(state: State, id: string): LogEntry | null {
 
 /** A token is unique within the host-persisted append-only state. */
 export const writeToken = (e: LogEntry): string => `${e.id}@${e.sequence}`;
-/** Bind host acknowledgement to the exact evaluated source/context/policy basis. */
+/**
+ * Basis fields that only change how the facts are shown: the display form and the preservation posture. Switching
+ * one to look at a document never makes it ready and never takes readiness away, so confirmation and readiness
+ * leave them out. Every other field decides what a marking must say.
+ */
+export const VIEWING_BASIS_FIELDS = ['targetProfile'] as const;
+/** The basis without its viewing fields: what a confirmation and readiness are judged under. */
+export function operativeBasis(basis: unknown): unknown {
+  if (!basis || typeof basis !== 'object' || Array.isArray(basis)) return basis;
+  const operative: Record<string, unknown> = { ...(basis as Record<string, unknown>) };
+  for (const field of VIEWING_BASIS_FIELDS) delete operative[field];
+  return operative;
+}
+/** Bind host acknowledgement to the exact evaluated source/context/policy basis, whatever viewing setting is on. */
 export function writeConfirmationToken(token: string, basis: unknown): string | null {
   // A masked reading has no content-independent confirmation identity in this contract.
   if (basis && typeof basis === 'object' && 'replacements' in basis) {
@@ -616,7 +629,7 @@ export function writeConfirmationToken(token: string, basis: unknown): string | 
       }
     }
   }
-  return `${token}#${canon(basis)}`;
+  return `${token}#${canon(operativeBasis(basis))}`;
 }
 
 /** The written answer or override a null `changed` since the lint takes back, if any. */
@@ -646,6 +659,8 @@ export const canon = (v: unknown): string =>
 
 /** A basis equality check for question, artifact and host-currentness bindings. */
 export const sameBasis = (a: unknown, b: unknown): boolean => a != null && b != null && canon(a) === canon(b);
+/** The same basis once viewing fields are left out: a display-form switch does not make a result stale for readiness. */
+export const sameOperativeBasis = (a: unknown, b: unknown): boolean => sameBasis(operativeBasis(a), operativeBasis(b));
 
 /** Effective readiness is affirmative engine evidence plus host-confirmed current work. */
 export function effectiveReady(doc: Doc, host: Host = {}): boolean {
@@ -654,11 +669,13 @@ export function effectiveReady(doc: Doc, host: Host = {}): boolean {
   if (
     !evaluation ||
     evaluation.completion !== 'complete' ||
+    // A preview is a hypothetical answer: it never makes a document ready.
+    evaluation.basis.operation === 'preview' ||
     !evaluation.snapshotReady ||
     evaluation.requirements.some((r) => r.mandatory && r.status !== 'satisfied' && r.status !== 'permitted') ||
     doc.document.blocking.length > 0 ||
     (doc.document.pending?.length ?? 0) > 0 ||
-    !sameBasis(evaluation.basis, host.currentBasis)
+    !sameOperativeBasis(evaluation.basis, host.currentBasis)
   )
     return false;
   const writeTokens = [...(doc.document.awaitingWrites ?? []), ...(host.requiredWrites ?? [])].map((token) =>
