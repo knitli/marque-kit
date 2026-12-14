@@ -122,6 +122,34 @@ assert.ok(
 assert.ok(hostile[1]!.includes('data-help="&quot;&gt;&lt;img onerror=1&gt;"'), 'help escaped');
 assert.equal(escape(`<&>"'`), '&lt;&amp;&gt;&quot;&#39;');
 
+// An unidentified part keeps its letters, but a host span inside it still masks what it covers, as its own kind.
+const split: Marking = {
+  text: '(S//ABCDEF)',
+  layers: [{ tokens: [{ t: '(S//' }, { t: 'ABCDEF', mask: { kind: 'unidentified' } }, { t: ')' }] }],
+  masks: [{ kind: 'concealed', span: [5, 7] }],
+};
+const splitOut = html(split);
+assert.ok(splitOut.includes('>A</span>'), 'the letter before the span stays, unidentified');
+assert.ok(splitOut.includes('class="mq-conceal"') && splitOut.includes('>██</span>'), 'the span is concealed');
+assert.ok(splitOut.includes('>DEF</span>'), 'the letters after the span stay, unidentified');
+assert.ok(!splitOut.includes('BC'), 'the concealed letters never appear');
+assert.equal((splitOut.match(/class="mq-mask"/g) ?? []).length, 2, 'both unidentified pieces are marked');
+assert.ok(
+  splitOut.includes('<span class="mq-i">)</span>') && !splitOut.includes('>F)'),
+  'the closing token does not rewind',
+);
+
+// The summary form draws an unidentified part as a mask too, so it never reads as recognized.
+const summed = html(
+  {
+    text: '(S//REL TO USA, XYZ-CANARY)',
+    layers: [{ tokens: [{ t: '(S//REL TO USA, ' }, { t: 'XYZ-CANARY', mask: { kind: 'unidentified' } }, { t: ')' }] }],
+    masks: [],
+  },
+  { form: 'summary' },
+);
+assert.ok(summed.includes('class="mq-mask"') && summed.includes('>XYZ-CANARY</span>'), summed);
+
 // tree() is the structure html() writes: same root, same children.
 const t = tree('(S//REL TO USA, GBR)');
 assert.equal(t.tag, 'span');

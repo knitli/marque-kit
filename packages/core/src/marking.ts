@@ -219,22 +219,18 @@ export function disclosedMarking(m: MarkingInput): MarkingInput {
   const visible = layers.map((layer, index): Layer => {
     const tokens: Token[] = [];
     for (const token of layer.tokens) {
-      if (token.mask && lettered(token)) {
-        const end = offset + utf8.encode(token.t).length;
-        const covered = spans.some((span) => span.start < end && span.end > offset);
-        tokens.push(covered ? placeholder(token.mask) : { t: token.t, mask: placeholder(token.mask).mask! });
-        offset = end;
-        continue;
-      }
-      if (token.mask) {
+      if (token.mask && !lettered(token)) {
         tokens.push(placeholder(token.mask));
         continue;
       }
+      // Letters of an unidentified part keep its mask kind; a host span inside it still masks what it covers.
+      const kind = token.mask && placeholder(token.mask).mask!;
+      const piece = (t: string): Token => (kind ? { t, mask: kind } : { t });
       const end = offset + utf8.encode(token.t).length;
       while (next < spans.length && spans[next]!.start < end) {
         const span = spans[next]!;
         if (offset <= span.start) {
-          if (offset < span.start) tokens.push({ t: decode.decode(bytes.subarray(offset, span.start)) });
+          if (offset < span.start) tokens.push(piece(decode.decode(bytes.subarray(offset, span.start))));
           // An existing spanned mask without an explicit length represents the covered characters.
           const length = span.mask.len ?? Array.from(decode.decode(bytes.subarray(span.start, span.end))).length;
           tokens.push(placeholder(span.mask, length));
@@ -243,7 +239,7 @@ export function disclosedMarking(m: MarkingInput): MarkingInput {
         if (offset < span.end) break;
         next++;
       }
-      if (offset < end) tokens.push({ t: decode.decode(bytes.subarray(offset, end)) });
+      if (offset < end) tokens.push(piece(decode.decode(bytes.subarray(offset, end))));
       offset = end;
     }
     for (const mask of endMasks.get(index) ?? []) tokens.push(mask);
@@ -410,7 +406,7 @@ function summary(m: Marking, root: MarkNode): MarkNode {
   addClass(root, 'summary');
   m.layers.forEach((layer, li) => {
     if (li > 0) root.kids.push(wbr());
-    const toks = layer.tokens.map(shown);
+    const toks = layer.tokens.map((t) => (t.mask ? glyphs(t.mask) : t.t));
     const codes = toks.filter(isCode);
     const L = node('span', 'mq-l');
     if (codes.length > 5) {
@@ -424,8 +420,18 @@ function summary(m: Marking, root: MarkNode): MarkNode {
       L.kids.push(node('span', 'mq-count', `${strip(codes[0]!)}…${strip(codes[codes.length - 1]!)} · ${codes.length}`));
       if (closing) L.kids.push(closing);
     } else {
-      const text = toks.join('');
-      if (text) L.kids.push(text);
+      // An unidentified or concealed part keeps its mask node, so it never reads as a recognized marking.
+      let run = '';
+      for (const t of layer.tokens) {
+        if (!t.mask) {
+          run += t.t;
+          continue;
+        }
+        if (run) L.kids.push(run);
+        run = '';
+        L.kids.push(maskNode(t.mask, lettered(t) ? t.t : ''));
+      }
+      if (run) L.kids.push(run);
     }
     root.kids.push(L);
   });
