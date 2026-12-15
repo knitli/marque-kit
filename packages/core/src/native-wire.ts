@@ -1124,6 +1124,42 @@ function bannerReason(x: unknown): NativeBannerReason {
     citation,
   };
 }
+/**
+ * The decisions must agree with each other and with the banner's own supports. One rule decides a portion once, so a
+ * second decision for the same rule and scope is refused. An authored claim belongs to one portion, so it is kept or
+ * set aside by at most one decision. No support is both kept and set aside. What a decision kept supports the banner,
+ * and what it set aside does not. For example, a decision moved onto its sibling portion's scope repeats that scope,
+ * and a winner copied from the sibling decision names one authored claim twice: both are refused.
+ */
+function bannerReasonsAgree(reasons: NativeBannerReason[], supports: NativeProposalSupport[]): void {
+  const where = 'page banner reasons';
+  const key = (s: NativeProposalSupport): string => `${s.kind}#${s.index}`;
+  const banner = new Set(supports.map(key));
+  const decided = new Set<string>();
+  const authored = new Set<string>();
+  for (const reason of reasons) {
+    const decision = `${reason.rule}@${reason.scope_id}`;
+    if (decided.has(decision)) fail(`${where}: two decisions for one portion`);
+    decided.add(decision);
+    const sides = new Set<string>();
+    for (const [side, list] of [
+      ['kept', reason.kept],
+      ['set_aside', reason.set_aside],
+    ] as const) {
+      for (const support of list) {
+        const k = key(support);
+        if (sides.has(k)) fail(`${where}: a support named twice in one decision`);
+        sides.add(k);
+        if (support.kind === 'authored') {
+          if (authored.has(k)) fail(`${where}: an authored claim in two decisions`);
+          authored.add(k);
+        }
+        if (side === 'kept' && !banner.has(k)) fail(`${where}: a kept support the banner does not rest on`);
+        if (side === 'set_aside' && banner.has(k)) fail(`${where}: a set-aside support the banner rests on`);
+      }
+    }
+  }
+}
 function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
   const where = 'source marking proposal';
   const outcome = oneOf(object(x, where).outcome, ['generated', 'unavailable'] as const, `${where}.outcome`);
@@ -1282,6 +1318,7 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
   const proposed = sourceMarkingProposal(o.proposed);
   const reasons = arr(o.reasons, 'page banner reasons').map(bannerReason);
   if (proposed.outcome === 'unavailable' && reasons.length > 0) fail('page banner reasons without a proposal');
+  if (proposed.outcome === 'generated') bannerReasonsAgree(reasons, proposed.supports);
   const basis = sourceMarkingBasis(o.basis);
   if (basis.scope.contribution_id !== binding.contribution_id || basis.scope.scope_id !== binding.scope_id)
     fail('page banner basis scope');
