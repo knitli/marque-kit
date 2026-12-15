@@ -59,7 +59,7 @@ void test('the engine bytes for a page under a disagreeing banner carry the SECR
   assert.equal(dated2005.proposed.outcome === 'generated' && dated2005.proposed.text, 'SECRET//NOFORN');
   assert.ok(
     dated2005.proposed.outcome === 'generated' &&
-      dated2005.proposed.supports.some((s) => s.kind === 'us_release_default'),
+      dated2005.proposed.supports.some((s) => s.kind === 'icd710_release_default'),
     'a dated 2005 page owes its NOFORN to the ICD 710 default',
   );
   assert.deepEqual(
