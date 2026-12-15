@@ -5,7 +5,7 @@
 // html(): a marking as a string, under plain node, with no DOM at all.
 // `node --conditions=source --test test/marking.test.ts`
 import assert from 'node:assert/strict';
-import { escape, html, tree } from '../src/marking.ts';
+import { escape, html, parse, tree } from '../src/marking.ts';
 import type { Marking } from '../src/types.ts';
 
 assert.equal(typeof (globalThis as { document?: unknown }).document, 'undefined', 'no DOM here');
@@ -23,6 +23,22 @@ assert.equal(
 );
 // Never inside a token: REL TO is one span.
 assert.ok(!/>\/REL <|>TO </.test(p5), 'REL TO not split');
+
+// The engine writes the same tokens: its layout test holds the same cases to this split.
+const engineTokens = (text: string) => parse(text).layers.map((l) => l.tokens.map((t) => t.t));
+assert.deepEqual(engineTokens('SECRET//NOFORN/DEA SENSITIVE/FISA'), [
+  ['SECRET'],
+  ['//NOFORN', '/DEA SENSITIVE', '/FISA'],
+]);
+assert.deepEqual(engineTokens('//DEU NATO SECRET//NOFORN'), [['//DEU ', 'NATO SECRET'], ['//NOFORN']]);
+assert.deepEqual(engineTokens('//JOINT SECRET CAN GBR USA//REL TO USA, CAN, GBR'), [
+  ['//JOINT ', 'SECRET ', 'CAN ', 'GBR ', 'USA'],
+  ['//REL TO ', 'USA, ', 'CAN, ', 'GBR'],
+]);
+assert.deepEqual(engineTokens('//JOINT TOP SECRET CAN GBR USA//REL TO USA, CAN, GBR'), [
+  ['//JOINT TOP SECRET ', 'CAN ', 'GBR ', 'USA'],
+  ['//REL TO ', 'USA, ', 'CAN, ', 'GBR'],
+]);
 
 // States and sizes are classes; stacked is fixed so a later measure doesn't undo it.
 assert.match(html('(U)', { state: 'derived', size: 'lg' }), /^<span class="mq-mark derived lg" dir="ltr"/);

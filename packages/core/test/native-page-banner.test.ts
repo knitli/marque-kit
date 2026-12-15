@@ -48,6 +48,7 @@ void test('the engine bytes for a page under a disagreeing banner carry the SECR
   assert.deepEqual(d328.proposed, {
     outcome: 'generated',
     text: 'SECRET//NOFORN',
+    layers: [{ tokens: [{ t: 'SECRET' }] }, { tokens: [{ t: '//NOFORN' }] }],
     supports: [
       { kind: 'authored', index: '0' },
       { kind: 'authored', index: '1' },
@@ -90,6 +91,11 @@ void test('the banner basis has all thirteen fields and is not interchangeable w
 void test('a current basis gives a non-blocking banner line; a stale, partial or missing one gives none', () => {
   const proposal = readPageBannerProposal(d328, current, [])!;
   assert.equal(proposal.text, 'SECRET//NOFORN');
+  assert.deepEqual(proposal.marking, {
+    text: 'SECRET//NOFORN',
+    layers: [{ tokens: [{ t: 'SECRET' }] }, { tokens: [{ t: '//NOFORN' }] }],
+    masks: [],
+  });
   assert.equal(proposal.blocks, 'never');
   assert.equal(proposal.needs_person, 'optional');
   assert.equal(proposal.id, 'banner:chain-1:doc-source-17:portion-2:document');

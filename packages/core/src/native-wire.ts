@@ -269,6 +269,8 @@ export type NativeSourceMarkingProposal =
   | {
       outcome: 'generated';
       text: string;
+      /** The proposal as the engine wrote it: its `//` layers and the tokens a line may break between. */
+      layers: Layer[];
       supports: NativeProposalSupport[];
       chosen_over: NativeChosenOver;
       /**
@@ -1174,9 +1176,10 @@ function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
     keys(x, ['outcome'], where);
     return { outcome };
   }
-  const o = keys(x, ['outcome', 'text', 'supports', 'chosen_over', 'proposal'], where);
+  const o = keys(x, ['outcome', 'text', 'layers', 'supports', 'chosen_over', 'proposal'], where);
   const text = str(o.text, `${where}.text`);
   if (!text.trim()) fail(`${where}.text`);
+  const layers = proposalLayers(o.layers, text, `${where}.layers`);
   const supports = proposalSupports(o.supports, `${where}.supports`);
   let proposal: NativeProposalRef | null = null;
   if (o.proposal !== null) {
@@ -1187,7 +1190,32 @@ function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
       serial: safeDecimal(p.serial, `${where}.proposal`),
     };
   }
-  return { outcome, text, supports, chosen_over: chosenOver(o.chosen_over, `${where}.chosen_over`), proposal };
+  return {
+    outcome,
+    text,
+    layers,
+    supports,
+    chosen_over: chosenOver(o.chosen_over, `${where}.chosen_over`),
+    proposal,
+  };
+}
+/** Engine-written layers: nonempty plain tokens that spell the text, each layer after the first opening with `//`. */
+function proposalLayers(x: unknown, text: string, where: string): Layer[] {
+  const layers = arr(x, where).map((raw, index) => {
+    const layer = keys(raw, ['tokens'], `${where}[${index}]`);
+    const tokens = arr(layer.tokens, `${where}[${index}].tokens`).map((rawToken, at) => {
+      const token = keys(rawToken, ['t'], `${where}[${index}].tokens[${at}]`);
+      const t = str(token.t, `${where}[${index}].tokens[${at}].t`);
+      if (!t) fail(`${where} empty token`);
+      return { t };
+    });
+    if (tokens.length === 0) fail(`${where} empty layer`);
+    if (index > 0 && !tokens[0]!.t.startsWith('//')) fail(`${where} layer start`);
+    return { tokens } as Layer;
+  });
+  if (layers.length === 0) fail(`${where} empty`);
+  if (layers.map((l) => l.tokens.map((t) => t.t).join('')).join('') !== text) fail(`${where} text`);
+  return layers;
 }
 function chosenOver(x: unknown, where: string): NativeChosenOver {
   const status = oneOf(object(x, where).status, ['available', 'unavailable'] as const, `${where}.status`);

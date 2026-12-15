@@ -55,6 +55,7 @@ const MULTI = [
   'NATO UNCLASSIFIED',
   'REL TO',
   'DISPLAY ONLY',
+  'DEA SENSITIVE',
 ];
 const GLUE = '\u0001';
 
