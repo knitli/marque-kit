@@ -29,7 +29,7 @@ void test('the engine bytes for a 2005 (S) carry the marking as written and a ge
     layers: [{ tokens: [{ t: '(S' }] }, { tokens: [{ t: '//NF)' }] }],
     supports: [
       { kind: 'authored', index: '0' },
-      { kind: 'us_release_default', index: '0' },
+      { kind: 'icd710_release_default', index: '0' },
       { kind: 'implied_usa', index: '0' },
     ],
     chosen_over: {
