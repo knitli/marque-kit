@@ -16,7 +16,7 @@ Until these land, the kit renders from a hand-written oracle in the contract's s
 
 | Need | Why the kit needs it |
 |---|---|
-| Markings as layered tokens with typed mask regions | So a marking never breaks inside a token and the unidentified parts are regions, not characters. `packages/kit/src/marking.ts` derives layers from the string until then. |
+| Markings as layered tokens with typed mask regions | So a marking never breaks inside a token and the unidentified parts are regions, not characters. A proposed portion marking and a proposed banner line now come with the layers and tokens the engine wrote (`knitli.native-source-marking.v3`, `knitli.native-page-banner.v1`). Findings and readings still send a string, and `packages/kit/src/marking.ts` derives their layers from it. |
 | One `asks` field for everything that needs a person | The decision prompt renders one shape. A free answer is always allowed. |
 | Readings carry their rendered marking and the layer they change | The diff form tints the layer that differs; the kit can't compute that from a string. |
 | Finding and artifact/field dependencies, plus `document.evaluation` | `depends_on[]` connects a finding to values its readings can change. Track artifact and field dependencies separately, even when every reading leaves the banner unchanged. A complete evaluation carries its basis, completeness, requirements and snapshot readiness; the kit/host then establishes effective readiness from currentness and confirmed work. |

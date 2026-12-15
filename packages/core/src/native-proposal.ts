@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Knitli Inc.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { EvaluationBasis, Finding } from './types.ts';
+import type { EvaluationBasis, Finding, Marking } from './types.ts';
 import { canon, sameBasis } from './state.ts';
 import {
   bannerReasonsMatchPortions,
@@ -77,7 +77,7 @@ export function readSourceMarkingProposal(
     rule: { scheme: 'capco', predicate: 'proposed_portion_marking' },
     marking: { as_written: view.marking, shape: 'recognized' },
     says: { text: 'Marque proposes the complete marking for this portion.' },
-    outcome: { kind: 'generated', result: { text: view.proposed.text } },
+    outcome: { kind: 'generated', result: { text: view.proposed.text, layers: view.proposed.layers, masks: [] } },
     needs_person: 'optional',
     blocks: 'never',
     evaluationBasis: basis,
@@ -98,6 +98,8 @@ export interface PageBannerProposal {
   id: string;
   target: NativePageBannerTarget;
   text: string;
+  /** The line as the engine wrote it, in layers and tokens, for `render()` and `html()`. */
+  marking: Marking;
   /** Why the line differs from what a portion wrote, for the host to explain; empty when nothing was set aside. */
   reasons: NativeBannerReason[];
   needs_person: 'optional';
@@ -130,6 +132,7 @@ export function readPageBannerProposal(
     id: `banner:${binding.chain_id}:${binding.source_id}:${binding.contribution_id}:${where}`,
     target: binding.target,
     text: view.proposed.text,
+    marking: { text: view.proposed.text, layers: view.proposed.layers, masks: [] },
     reasons: view.reasons,
     needs_person: 'optional',
     blocks: 'never',
