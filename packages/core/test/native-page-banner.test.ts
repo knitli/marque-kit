@@ -233,3 +233,72 @@ void test('a reason may set aside no support, one or many, and each reaches the 
     'kept is never empty',
   );
 });
+
+void test('decisions that disagree with each other or with the banner are refused', () => {
+  const many = (edit: (w: Record<string, any>) => void) => edited('decision-many-set-aside', edit);
+  const support = (kind: string, index: string) => ({ kind, index });
+  const refused: [string, (w: Record<string, any>) => void][] = [
+    [
+      'a decision moved to its sibling portion',
+      (w) => {
+        w.reasons[0].scope_id = w.reasons[1].scope_id;
+      },
+    ],
+    [
+      'a winner replaced by the sibling decision’s winner',
+      (w) => {
+        w.reasons[0].kept = w.reasons[1].kept;
+      },
+    ],
+    [
+      'a loser copied into the sibling decision',
+      (w) => {
+        w.reasons[1].set_aside.push(w.reasons[0].set_aside[0]);
+      },
+    ],
+    [
+      'a support both kept and set aside',
+      (w) => {
+        w.reasons[0].set_aside.push(w.reasons[0].kept[0]);
+      },
+    ],
+    [
+      'a loser promoted to winner',
+      (w) => {
+        w.reasons[0].kept = [w.reasons[0].set_aside[0]];
+      },
+    ],
+    [
+      'a set-aside support the banner rests on',
+      (w) => {
+        w.reasons[0].set_aside.push(support('authored', '0'));
+      },
+    ],
+    [
+      'a kept support the banner does not rest on',
+      (w) => {
+        w.reasons[0].kept = [support('authored', '9')];
+      },
+    ],
+  ];
+  for (const [name, edit] of refused) {
+    assert.throws(() => read(many(edit)), /invalid native evaluation wire: page banner reasons/, name);
+  }
+  assert.equal(read(raw('decision-many-set-aside')).reasons.length, 2, 'the engine bytes themselves agree');
+});
+
+void test('an omitted decision or loser still decodes: the v1 banner does not say which the page requires', () => {
+  const dropped = [
+    read(
+      edited('decision-many-set-aside', (w) => {
+        w.reasons.shift();
+      }),
+    ),
+    read(
+      edited('decision-many-set-aside', (w) => {
+        w.reasons[0].set_aside.shift();
+      }),
+    ),
+  ];
+  for (const view of dropped) assert.equal(view.proposed.outcome, 'generated');
+});
