@@ -26,6 +26,7 @@ void test('the engine bytes for a 2005 (S) carry the marking as written and a ge
   assert.deepEqual(dated2005.proposed, {
     outcome: 'generated',
     text: '(S//NF)',
+    layers: [{ tokens: [{ t: '(S' }] }, { tokens: [{ t: '//NF)' }] }],
     supports: [
       { kind: 'authored', index: '0' },
       { kind: 'us_release_default', index: '0' },
@@ -59,7 +60,11 @@ void test('an undated (S) is proposed under the current era, chosen over NOFORN 
   assert.ok(basis);
   const finding = readSourceMarkingProposal(undated, basis)!;
   assert.equal(finding.outcome.kind, 'generated');
-  assert.deepEqual(finding.outcome.result, { text: '(S//RELIDO)' });
+  assert.deepEqual(finding.outcome.result, {
+    text: '(S//RELIDO)',
+    layers: [{ tokens: [{ t: '(S' }] }, { tokens: [{ t: '//RELIDO)' }] }],
+    masks: [],
+  });
   assert.equal(finding.blocks, 'never');
   assert.equal(finding.id, 'proposal:chain-1:1');
 });
@@ -102,7 +107,11 @@ void test('the native basis maps onto all thirteen EvaluationBasis fields, unrea
 void test('a current basis gives a non-blocking generated finding; stale, partial or missing ones give none', () => {
   const finding = readSourceMarkingProposal(dated2005, current)!;
   assert.equal(finding.outcome.kind, 'generated');
-  assert.deepEqual(finding.outcome.result, { text: '(S//NF)' });
+  assert.deepEqual(finding.outcome.result, {
+    text: '(S//NF)',
+    layers: [{ tokens: [{ t: '(S' }] }, { tokens: [{ t: '//NF)' }] }],
+    masks: [],
+  });
   assert.equal(finding.blocks, 'never');
 
   const otherDate = sourceMarkingEvaluationBasis(dated2011)!;
@@ -236,7 +245,26 @@ void test('a proposal equal to the marking as written is no finding', () => {
   const same = read(
     edited(2005, (w) => {
       w.proposed.text = '(S)';
+      w.proposed.layers = [{ tokens: [{ t: '(S)' }] }];
     }),
   );
   assert.equal(readSourceMarkingProposal(same, sourceMarkingEvaluationBasis(same)), null);
+});
+
+void test('the proposal comes in the layers and tokens the engine wrote, and the decoder holds them to its text', () => {
+  const refused: [string, (w: Record<string, any>) => void][] = [
+    ['missing', (w) => delete w.proposed.layers],
+    ['empty', (w) => (w.proposed.layers = [])],
+    ['an empty layer', (w) => w.proposed.layers.push({ tokens: [] })],
+    ['an empty token', (w) => w.proposed.layers[1].tokens.push({ t: '' })],
+    ['a masked token', (w) => (w.proposed.layers[1].tokens[0].mask = { kind: 'unidentified' })],
+    ['tokens that spell other text', (w) => (w.proposed.layers[1].tokens[0].t = '//RELIDO)')],
+    [
+      'a layer that opens without //',
+      (w) => (w.proposed.layers = [{ tokens: [{ t: '(S' }] }, { tokens: [{ t: '/NF)' }] }]),
+    ],
+  ];
+  for (const [name, edit] of refused) {
+    assert.throws(() => read(edited(2005, edit)), /invalid native evaluation wire: source marking proposal/, name);
+  }
 });
