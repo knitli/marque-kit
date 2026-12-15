@@ -3,7 +3,11 @@
 
 import type { EvaluationBasis, Finding } from './types.ts';
 import { canon, sameBasis } from './state.ts';
-import { isParsedNativePageBannerView, isParsedNativeSourceMarkingViewV3 } from './native-wire.ts';
+import {
+  bannerReasonsMatchPortions,
+  isParsedNativePageBannerView,
+  isParsedNativeSourceMarkingViewV3,
+} from './native-wire.ts';
 import type {
   NativeBannerReason,
   NativePageBannerTarget,
@@ -106,13 +110,20 @@ export interface PageBannerProposal {
  * basis. A stale, partial or missing basis, or no roll-up, gives `null`. The view carries no banner as written,
  * so the host compares this line with its own and decides whether to offer it. It never blocks and is not a
  * document readiness verdict.
+ *
+ * `portions` are the v3 views of every portion under the banner: those on its page, or all of them for the
+ * document. Each conflict a portion resolved must come back as one of the banner's reasons, unchanged, and the
+ * banner may give no other reason; a mismatch throws (`bannerReasonsMatchPortions`). For example, a banner over
+ * `(S//NF/REL TO USA, GBR)` and `(S//NF/REL TO USA, CAN)` must give both portions' decisions.
  */
 export function readPageBannerProposal(
   view: NativePageBannerView,
   currentBasis: EvaluationBasis | null | undefined,
+  portions: readonly NativeSourceMarkingViewV3[],
 ): PageBannerProposal | null {
   const basis = pageBannerEvaluationBasis(view);
   if (!basis || !sameBasis(basis, currentBasis) || view.proposed.outcome !== 'generated') return null;
+  bannerReasonsMatchPortions(view, portions);
   const { binding } = view;
   const where = binding.target.level === 'page' ? `page-${binding.target.page}` : 'document';
   return {

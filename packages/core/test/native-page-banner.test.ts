@@ -27,6 +27,17 @@ const edited = (name: Fixture, edit: (wire: Record<string, any>) => void): strin
   return JSON.stringify(wire);
 };
 
+const portionText = (name: string): string =>
+  readFileSync(new URL(`./fixtures/native-source-marking-v3-${name}.fixture`, import.meta.url), 'utf8');
+const portion = (name: string) => parseNativeSourceMarkingV3Json(portionText(name), 65_536);
+const PORTIONS: Partial<Record<Fixture, string[]>> = {
+  decision: ['decision-0'],
+  'decision-none-set-aside': ['decision-none-set-aside-0'],
+  'decision-one-set-aside': ['decision-one-set-aside-0'],
+  'decision-many-set-aside': ['decision-many-set-aside-0', 'decision-many-set-aside-1'],
+};
+const portionsOf = (name: Fixture) => (PORTIONS[name] ?? []).map(portion);
+
 const d328 = read(raw('d328'));
 const dated2005 = read(raw('2005'));
 const decision = read(raw('decision'));
@@ -73,21 +84,21 @@ void test('the banner basis has all thirteen fields and is not interchangeable w
     65_536,
   );
   const portionBasis = sourceMarkingEvaluationBasis(portion)!;
-  assert.equal(readPageBannerProposal(d328, { ...portionBasis, scope: current.scope }), null);
+  assert.equal(readPageBannerProposal(d328, { ...portionBasis, scope: current.scope }, []), null);
 });
 
 void test('a current basis gives a non-blocking banner line; a stale, partial or missing one gives none', () => {
-  const proposal = readPageBannerProposal(d328, current)!;
+  const proposal = readPageBannerProposal(d328, current, [])!;
   assert.equal(proposal.text, 'SECRET//NOFORN');
   assert.equal(proposal.blocks, 'never');
   assert.equal(proposal.needs_person, 'optional');
   assert.equal(proposal.id, 'banner:chain-1:doc-source-17:portion-2:document');
 
-  assert.equal(readPageBannerProposal(d328, pageBannerEvaluationBasis(dated2005)), null, 'another scope is stale');
+  assert.equal(readPageBannerProposal(d328, pageBannerEvaluationBasis(dated2005), []), null, 'another scope is stale');
   const policyOff = { ...current, policyRevision: JSON.stringify({ icd710_default: false }) };
-  assert.equal(readPageBannerProposal(d328, policyOff), null, 'a changed ICD 710 setting is stale');
-  assert.equal(readPageBannerProposal(d328, { ...current, sourceRevisions: { 'doc-source-17': 'rev-5' } }), null);
-  assert.equal(readPageBannerProposal(d328, null), null);
+  assert.equal(readPageBannerProposal(d328, policyOff, []), null, 'a changed ICD 710 setting is stale');
+  assert.equal(readPageBannerProposal(d328, { ...current, sourceRevisions: { 'doc-source-17': 'rev-5' } }, []), null);
+  assert.equal(readPageBannerProposal(d328, null, []), null);
 
   const partial = read(
     edited('d328', (w) => {
@@ -95,14 +106,14 @@ void test('a current basis gives a non-blocking banner line; a stale, partial or
     }),
   );
   assert.equal(pageBannerEvaluationBasis(partial), null);
-  assert.equal(readPageBannerProposal(partial, current), null);
+  assert.equal(readPageBannerProposal(partial, current, []), null);
 
   const none = read(
     edited('d328', (w) => {
       w.proposed = { outcome: 'unavailable' };
     }),
   );
-  assert.equal(readPageBannerProposal(none, current), null, 'an unsupported roll-up proposes nothing');
+  assert.equal(readPageBannerProposal(none, current, []), null, 'an unsupported roll-up proposes nothing');
 });
 
 void test('a page target names its page; the proposal id keeps pages apart', () => {
@@ -113,7 +124,7 @@ void test('a page target names its page; the proposal id keeps pages apart', () 
   );
   assert.deepEqual(page2.binding.target, { level: 'page', page: '2' });
   assert.equal(
-    readPageBannerProposal(page2, pageBannerEvaluationBasis(page2))!.id,
+    readPageBannerProposal(page2, pageBannerEvaluationBasis(page2), [])!.id,
     'banner:chain-1:doc-source-17:portion-2:page-2',
   );
 });
@@ -173,7 +184,7 @@ void test('a banner that rests on a conflict inside a portion carries the reason
   ]);
   assert.ok(reason!.citation.includes('p145'));
   const basis = pageBannerEvaluationBasis(decision)!;
-  assert.deepEqual(readPageBannerProposal(decision, basis)!.reasons, decision.reasons);
+  assert.deepEqual(readPageBannerProposal(decision, basis, portionsOf('decision'))!.reasons, decision.reasons);
   assert.ok(Object.isFrozen(reason));
 
   const refused: ((w: Record<string, any>) => void)[] = [
@@ -220,7 +231,7 @@ void test('a reason may set aside no support, one or many, and each reaches the 
       name,
     );
     for (const reason of view.reasons) assert.equal(reason.kept.length, 1, name);
-    const proposal = readPageBannerProposal(view, pageBannerEvaluationBasis(view)!);
+    const proposal = readPageBannerProposal(view, pageBannerEvaluationBasis(view)!, portionsOf(name));
     assert.deepEqual(proposal!.reasons, view.reasons, name);
   }
   assert.throws(
@@ -287,18 +298,60 @@ void test('decisions that disagree with each other or with the banner are refuse
   assert.equal(read(raw('decision-many-set-aside')).reasons.length, 2, 'the engine bytes themselves agree');
 });
 
-void test('an omitted decision or loser still decodes: the v1 banner does not say which the page requires', () => {
-  const dropped = [
-    read(
-      edited('decision-many-set-aside', (w) => {
-        w.reasons.shift();
-      }),
-    ),
-    read(
-      edited('decision-many-set-aside', (w) => {
-        w.reasons[0].set_aside.shift();
-      }),
-    ),
+void test('each portion view carries its own decisions, and the reader refuses one on another scope', () => {
+  const [a, b] = portionsOf('decision-many-set-aside');
+  assert.equal(a!.proposed.outcome, 'unavailable');
+  assert.deepEqual(
+    [...a!.decisions, ...b!.decisions],
+    read(raw('decision-many-set-aside')).reasons,
+    'the banner repeats its portions’ decisions',
+  );
+  assert.deepEqual(portion('undated').decisions, [], 'a portion with no conflict has none');
+  const edit = (change: (w: Record<string, any>) => void) => {
+    const wire = JSON.parse(portionText('decision-many-set-aside-0'));
+    change(wire);
+    return () => parseNativeSourceMarkingV3Json(JSON.stringify(wire), 65_536);
+  };
+  for (const [name, change] of [
+    ['no decisions list', (w) => delete w.decisions],
+    ['a decision on another scope', (w) => (w.decisions[0].scope_id = '1')],
+    ['a decision with no winner', (w) => (w.decisions[0].kept = [])],
+    ['one decision twice', (w) => w.decisions.push(w.decisions[0])],
+  ] as [string, (w: Record<string, any>) => void][])
+    assert.throws(edit(change), /invalid native evaluation wire: source marking (envelope|decision)/, name);
+});
+
+void test('a banner whose reasons differ from its portions’ decisions is refused', () => {
+  const many = (edit?: (w: Record<string, any>) => void) =>
+    read(edit ? edited('decision-many-set-aside', edit) : raw('decision-many-set-aside'));
+  const portions = portionsOf('decision-many-set-aside');
+  const propose = (view: ReturnType<typeof many>, given = portions) =>
+    readPageBannerProposal(view, pageBannerEvaluationBasis(view), given);
+  assert.equal(propose(many())!.reasons.length, 2, 'the engine bytes match');
+  const refused: [string, () => unknown][] = [
+    ['an omitted decision', () => propose(many((w) => w.reasons.shift()))],
+    ['an omitted loser', () => propose(many((w) => w.reasons[0].set_aside.shift()))],
+    ['a portion the host left out', () => propose(many(), portions.slice(1))],
+    ['a portion named twice', () => propose(many(), [...portions, portions[0]!])],
+    ['an unparsed portion', () => propose(many(), [JSON.parse(portionText('decision-many-set-aside-0'))])],
+    [
+      'a portion from another revision',
+      () =>
+        propose(many(), [
+          portions[0]!,
+          parseNativeSourceMarkingV3Json(
+            portionText('decision-many-set-aside-1').replaceAll('"rev-4"', '"rev-5"'),
+            65_536,
+          ),
+        ]),
+    ],
   ];
-  for (const view of dropped) assert.equal(view.proposed.outcome, 'generated');
+  for (const [name, run] of refused) {
+    assert.throws(run, /invalid native evaluation wire: page banner portions/, name);
+  }
+  assert.equal(
+    readPageBannerProposal(many(), null, []),
+    null,
+    'a stale banner proposes nothing before its portions are compared',
+  );
 });

@@ -310,6 +310,11 @@ export type NativeSourceMarkingViewV3 = SourceMarkingBody & {
   schema: 'knitli.native-source-marking.v3';
   binding: NativeSourceMarkingBinding;
   proposed: NativeSourceMarkingProposal;
+  /**
+   * The conflicts the engine resolved inside this portion, each with this view's own `scope_id`. Empty when the
+   * portion wrote nothing in conflict. A banner over this portion repeats each one as a reason.
+   */
+  decisions: NativeBannerReason[];
   basis: NativeSourceMarkingBasis;
 };
 
@@ -1111,8 +1116,7 @@ function proposalSupports(x: unknown, where: string, empty = false): NativePropo
   if (supports.length === 0 && !empty) fail(where);
   return supports;
 }
-function bannerReason(x: unknown): NativeBannerReason {
-  const where = 'page banner reason';
+function bannerReason(x: unknown, where = 'page banner reason'): NativeBannerReason {
   const o = keys(x, ['rule', 'scope_id', 'kept', 'set_aside', 'citation'], where);
   const citation = str(o.citation, `${where}.citation`);
   if (!citation.trim()) fail(`${where}.citation`);
@@ -1124,17 +1128,19 @@ function bannerReason(x: unknown): NativeBannerReason {
     citation,
   };
 }
+const supportKey = (s: NativeProposalSupport): string => `${s.kind}#${s.index}`;
+const reasonKey = (r: NativeBannerReason): string =>
+  JSON.stringify([r.rule, r.scope_id, r.kept.map(supportKey), r.set_aside.map(supportKey), r.citation]);
 /**
- * The decisions must agree with each other and with the banner's own supports. One rule decides a portion once, so a
- * second decision for the same rule and scope is refused. An authored claim belongs to one portion, so it is kept or
- * set aside by at most one decision. No support is both kept and set aside. What a decision kept supports the banner,
- * and what it set aside does not. For example, a decision moved onto its sibling portion's scope repeats that scope,
- * and a winner copied from the sibling decision names one authored claim twice: both are refused.
+ * The decisions must agree with each other and with the proposal's own supports. One rule decides a portion once, so
+ * a second decision for the same rule and scope is refused. An authored claim belongs to one portion, so it is kept
+ * or set aside by at most one decision. No support is both kept and set aside. When there is a proposal, what a
+ * decision kept supports it, and what it set aside does not. For example, a decision moved onto its sibling
+ * portion's scope repeats that scope, and a winner copied from the sibling decision names one authored claim twice:
+ * both are refused.
  */
-function bannerReasonsAgree(reasons: NativeBannerReason[], supports: NativeProposalSupport[]): void {
-  const where = 'page banner reasons';
-  const key = (s: NativeProposalSupport): string => `${s.kind}#${s.index}`;
-  const banner = new Set(supports.map(key));
+function decisionsAgree(reasons: NativeBannerReason[], supports: NativeProposalSupport[] | null, where: string): void {
+  const proposal = supports && new Set(supports.map(supportKey));
   const decided = new Set<string>();
   const authored = new Set<string>();
   for (const reason of reasons) {
@@ -1147,15 +1153,16 @@ function bannerReasonsAgree(reasons: NativeBannerReason[], supports: NativePropo
       ['set_aside', reason.set_aside],
     ] as const) {
       for (const support of list) {
-        const k = key(support);
+        const k = supportKey(support);
         if (sides.has(k)) fail(`${where}: a support named twice in one decision`);
         sides.add(k);
         if (support.kind === 'authored') {
           if (authored.has(k)) fail(`${where}: an authored claim in two decisions`);
           authored.add(k);
         }
-        if (side === 'kept' && !banner.has(k)) fail(`${where}: a kept support the banner does not rest on`);
-        if (side === 'set_aside' && banner.has(k)) fail(`${where}: a set-aside support the banner rests on`);
+        if (!proposal) continue;
+        if (side === 'kept' && !proposal.has(k)) fail(`${where}: a kept support the proposal does not rest on`);
+        if (side === 'set_aside' && proposal.has(k)) fail(`${where}: a set-aside support the proposal rests on`);
       }
     }
   }
@@ -1252,13 +1259,16 @@ export function isParsedNativeSourceMarkingViewV3(value: unknown): value is Nati
 export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): NativeSourceMarkingViewV3 {
   const o = keys(
     parseJson(text, maxBytes),
-    ['schema', 'binding', 'marking', 'proposed', 'basis'],
+    ['schema', 'binding', 'marking', 'proposed', 'decisions', 'basis'],
     'source marking envelope',
   );
   if (o.schema !== 'knitli.native-source-marking.v3') fail('source marking scope');
   const binding = sourceMarkingBinding(o.binding);
   const marking = sourceMarking(o.marking);
   const proposed = sourceMarkingProposal(o.proposed);
+  const decisions = arr(o.decisions, 'source marking decisions').map((d) => bannerReason(d, 'source marking decision'));
+  if (decisions.some((d) => d.scope_id !== binding.scope_id)) fail('source marking decision on another scope');
+  decisionsAgree(decisions, proposed.outcome === 'generated' ? proposed.supports : null, 'source marking decisions');
   const basis = sourceMarkingBasis(o.basis);
   if (basis.scope.contribution_id !== binding.contribution_id || basis.scope.scope_id !== binding.scope_id)
     fail('source marking basis scope');
@@ -1278,6 +1288,7 @@ export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): 
     binding,
     marking,
     proposed,
+    decisions,
     basis,
   };
   freezeTree(result);
@@ -1316,9 +1327,9 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
   const { target: rawTarget, ...rest } = b;
   const binding: NativePageBannerBinding = { ...sourceMarkingBinding(rest), target: pageBannerTarget(rawTarget) };
   const proposed = sourceMarkingProposal(o.proposed);
-  const reasons = arr(o.reasons, 'page banner reasons').map(bannerReason);
+  const reasons = arr(o.reasons, 'page banner reasons').map((r) => bannerReason(r));
   if (proposed.outcome === 'unavailable' && reasons.length > 0) fail('page banner reasons without a proposal');
-  if (proposed.outcome === 'generated') bannerReasonsAgree(reasons, proposed.supports);
+  if (proposed.outcome === 'generated') decisionsAgree(reasons, proposed.supports, 'page banner reasons');
   const basis = sourceMarkingBasis(o.basis);
   if (basis.scope.contribution_id !== binding.contribution_id || basis.scope.scope_id !== binding.scope_id)
     fail('page banner basis scope');
@@ -1335,6 +1346,49 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
   freezeTree(result);
   acceptedPageBannerViews.add(result);
   return result;
+}
+/**
+ * A banner's reasons must be exactly the decisions its portions carry: the host passes the v3 views of every portion
+ * on the banner's page, or in the document for a document banner. Each portion must be parsed, from the banner's own
+ * chain, source, revision, contribution and viewer, and named once. A reason no portion carries, a portion decision
+ * the banner leaves out, or a reason whose kept or set-aside list differs from its portion's decision is refused.
+ * For example, a banner that drops one of two portions' decisions, or drops one set-aside support from a decision,
+ * no longer matches what the portions sent.
+ */
+export function bannerReasonsMatchPortions(
+  banner: NativePageBannerView,
+  portions: readonly NativeSourceMarkingViewV3[],
+): void {
+  const where = 'page banner portions';
+  if (!isParsedNativePageBannerView(banner)) fail(`${where}: banner not parsed`);
+  const b = banner.binding;
+  const scopes = new Set<string>();
+  const carried = new Map<string, number>();
+  for (const portion of portions) {
+    if (!isParsedNativeSourceMarkingViewV3(portion)) fail(`${where}: portion not parsed`);
+    const p = portion.binding;
+    if (
+      p.chain_id !== b.chain_id ||
+      p.source_id !== b.source_id ||
+      p.revision_id !== b.revision_id ||
+      p.contribution_id !== b.contribution_id ||
+      p.viewer_id !== b.viewer_id
+    )
+      fail(`${where}: a portion from another source`);
+    if (scopes.has(p.scope_id)) fail(`${where}: one portion named twice`);
+    scopes.add(p.scope_id);
+    for (const decision of portion.decisions) {
+      const k = reasonKey(decision);
+      carried.set(k, (carried.get(k) ?? 0) + 1);
+    }
+  }
+  for (const reason of banner.reasons) {
+    const k = reasonKey(reason);
+    const left = carried.get(k) ?? 0;
+    if (left === 0) fail(`${where}: a reason no portion carries`);
+    carried.set(k, left - 1);
+  }
+  for (const left of carried.values()) if (left > 0) fail(`${where}: a portion decision the banner leaves out`);
 }
 /** Parse a separately supplied host currentness basis using the same schema. */
 export function parseNativeBasisJson(text: string, maxBytes: number, version: 1 | 2 | 3 = 2): NativeEvaluationBasis {
