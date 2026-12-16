@@ -279,8 +279,23 @@ export type NativeSourceMarkingProposal =
        * marking, or a host anchor.
        */
       proposal: NativeProposalRef | null;
+      /**
+       * What the host must tell the person before it applies the proposal. Empty when there is nothing to say.
+       * `originator_approval_before_release`: the marking was converted from a retired display form, and the
+       * document predates 10 December 2010 or has no known date, so the information is not released without
+       * the originator's approval. `written` names the retired form, `locator` where it was written.
+       */
+      cautions: NativeProjectionCaution[];
     }
   | { outcome: 'unavailable' };
+/** The retired display forms whose conversion carries the originator-approval caution. */
+export const CAUTIONED_RETIRED_FORMS = ['retired_display_only_to', 'retired_display_without_list'] as const;
+/** A caution that travels with a generated proposal. */
+export type NativeProjectionCaution = {
+  caution: 'originator_approval_before_release';
+  written: (typeof CAUTIONED_RETIRED_FORMS)[number];
+  locator: NativeLocator;
+};
 /** An issued result: the subject it belongs to and the result's own serial. */
 export type NativeProposalRef = { subject_chain: string; subject_serial: string; serial: string };
 /** The outcome a proposal was chosen over, labeled with the condition that would select it (D333). */
@@ -1176,7 +1191,7 @@ function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
     keys(x, ['outcome'], where);
     return { outcome };
   }
-  const o = keys(x, ['outcome', 'text', 'layers', 'supports', 'chosen_over', 'proposal'], where);
+  const o = keys(x, ['outcome', 'text', 'layers', 'supports', 'chosen_over', 'proposal', 'cautions'], where);
   const text = str(o.text, `${where}.text`);
   if (!text.trim()) fail(`${where}.text`);
   const layers = proposalLayers(o.layers, text, `${where}.layers`);
@@ -1197,6 +1212,15 @@ function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
     supports,
     chosen_over: chosenOver(o.chosen_over, `${where}.chosen_over`),
     proposal,
+    cautions: arr(o.cautions, `${where}.cautions`).map((raw, index) => {
+      const at = `${where}.cautions[${index}]`;
+      const c = keys(raw, ['caution', 'written', 'locator'], at);
+      return {
+        caution: oneOf(c.caution, ['originator_approval_before_release'] as const, `${at}.caution`),
+        written: oneOf(c.written, CAUTIONED_RETIRED_FORMS, `${at}.written`),
+        locator: locator(c.locator, `${at}.locator`),
+      };
+    }),
   };
 }
 /** Engine-written layers: nonempty plain tokens that spell the text, each layer after the first opening with `//`. */

@@ -17,7 +17,8 @@ type Fixture =
   | 'decision'
   | 'decision-none-set-aside'
   | 'decision-one-set-aside'
-  | 'decision-many-set-aside';
+  | 'decision-many-set-aside'
+  | 'caution';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-page-banner-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativePageBannerJson(text, 65_536);
@@ -56,6 +57,7 @@ void test('the engine bytes for a page under a disagreeing banner carry the SECR
     ],
     chosen_over: { status: 'available', dimension: 'icd710_source_era', items: [] },
     proposal: null,
+    cautions: [],
   });
   assert.equal(dated2005.proposed.outcome === 'generated' && dated2005.proposed.text, 'SECRET//NOFORN');
   assert.ok(
@@ -360,4 +362,19 @@ void test('a banner whose reasons differ from its portions’ decisions is refus
     null,
     'a stale banner proposes nothing before its portions are compared',
   );
+});
+
+void test('a banner rolled up from FDOA in a 2009 document carries the originator-approval caution', () => {
+  const view = read(raw('caution'));
+  assert.ok(view.proposed.outcome === 'generated');
+  assert.equal(view.proposed.text, 'SECRET//NOFORN');
+  const proposal = readPageBannerProposal(view, pageBannerEvaluationBasis(view), [])!;
+  assert.deepEqual(proposal.cautions, [
+    {
+      caution: 'originator_approval_before_release',
+      written: 'retired_display_without_list',
+      locator: { kind: 'text', value: { start: '4', end: '8' } },
+    },
+  ]);
+  assert.deepEqual(readPageBannerProposal(d328, current, [])!.cautions, []);
 });
