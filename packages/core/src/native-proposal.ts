@@ -96,7 +96,7 @@ function proposalSays(cautions: readonly NativeProjectionCaution[]): string {
 }
 
 /** The originator-approval caution, in the words the host shows. */
-export const ORIGINATOR_APPROVAL =
+export const ORIGINATOR_APPROVAL: string =
   'The marking it replaces limited release to people the originator approved, and this document is dated before ' +
   "10 December 2010 or has no date. Do not release the information without the originator's approval.";
 
