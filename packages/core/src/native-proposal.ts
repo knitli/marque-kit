@@ -12,6 +12,7 @@ import type {
   NativeBannerReason,
   NativePageBannerTarget,
   NativePageBannerView,
+  NativeProjectionCaution,
   NativeSourceMarkingBasis,
   NativeSourceMarkingViewV3,
 } from './native-wire.ts';
@@ -76,13 +77,28 @@ export function readSourceMarkingProposal(
       : `proposal:${binding.chain_id}:${binding.source_id}:${binding.contribution_id}:${binding.scope_id}`,
     rule: { scheme: 'capco', predicate: 'proposed_portion_marking' },
     marking: { as_written: view.marking, shape: 'recognized' },
-    says: { text: 'Marque proposes the complete marking for this portion.' },
+    says: { text: proposalSays(view.proposed.cautions) },
     outcome: { kind: 'generated', result: { text: view.proposed.text, layers: view.proposed.layers, masks: [] } },
     needs_person: 'optional',
     blocks: 'never',
     evaluationBasis: basis,
   };
 }
+
+/**
+ * What a portion proposal says. A proposal converted from a retired display form in a document dated before
+ * 10 December 2010, or undated, also says that the information needs the originator's approval before release.
+ */
+function proposalSays(cautions: readonly NativeProjectionCaution[]): string {
+  const says = 'Marque proposes the complete marking for this portion.';
+  if (cautions.length === 0) return says;
+  return `${says} ${ORIGINATOR_APPROVAL}`;
+}
+
+/** The originator-approval caution, in the words the host shows. */
+export const ORIGINATOR_APPROVAL =
+  'The marking it replaces limited release to people the originator approved, and this document is dated before ' +
+  "10 December 2010 or has no date. Do not release the information without the originator's approval.";
 
 /**
  * Map a page banner view's basis onto `EvaluationBasis`, as for a source view, with the target profile
@@ -102,6 +118,8 @@ export interface PageBannerProposal {
   marking: Marking;
   /** Why the line differs from what a portion wrote, for the host to explain; empty when nothing was set aside. */
   reasons: NativeBannerReason[];
+  /** What the host must tell the person before it applies the line; see `NativeProjectionCaution`. */
+  cautions: NativeProjectionCaution[];
   needs_person: 'optional';
   blocks: 'never';
   evaluationBasis: EvaluationBasis;
@@ -134,6 +152,7 @@ export function readPageBannerProposal(
     text: view.proposed.text,
     marking: { text: view.proposed.text, layers: view.proposed.layers, masks: [] },
     reasons: view.reasons,
+    cautions: view.proposed.cautions,
     needs_person: 'optional',
     blocks: 'never',
     evaluationBasis: basis,
