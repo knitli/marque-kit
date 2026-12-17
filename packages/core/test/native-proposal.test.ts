@@ -44,6 +44,17 @@ void test('the engine bytes for a 2005 (S) carry the marking as written and a ge
     },
     proposal: { subject_chain: 'chain-1', subject_serial: '1', serial: '1' },
     cautions: [],
+    forms: {
+      portion: { text: '(S//NF)', layers: [{ tokens: [{ t: '(S' }] }, { tokens: [{ t: '//NF)' }] }] },
+      banner_line: { text: 'SECRET//NOFORN', layers: [{ tokens: [{ t: 'SECRET' }] }, { tokens: [{ t: '//NOFORN' }] }] },
+      banner_title: {
+        text: 'SECRET//NOT RELEASABLE TO FOREIGN NATIONALS',
+        layers: [
+          { tokens: [{ t: 'SECRET' }] },
+          { tokens: ['//NOT ', 'RELEASABLE ', 'TO ', 'FOREIGN ', 'NATIONALS'].map((t) => ({ t })) },
+        ],
+      },
+    },
   });
   assert.equal(dated2011.proposed.outcome === 'generated' && dated2011.proposed.text, '(S//RELIDO)');
   assert.ok(!raw(2005).includes('2005'), 'the production date itself is not on the wire');
@@ -252,9 +263,26 @@ void test('a proposal equal to the marking as written is no finding', () => {
     edited(2005, (w) => {
       w.proposed.text = '(S)';
       w.proposed.layers = [{ tokens: [{ t: '(S)' }] }];
+      w.proposed.forms.portion = { text: '(S)', layers: [{ tokens: [{ t: '(S)' }] }] };
     }),
   );
   assert.equal(readSourceMarkingProposal(same, sourceMarkingEvaluationBasis(same)), null);
+});
+
+void test('every form of the proposal spells its own text, and one of them is the proposal itself', () => {
+  const refused: [string, (w: Record<string, any>) => void][] = [
+    ['no forms', (w) => delete w.proposed.forms],
+    ['a missing form', (w) => delete w.proposed.forms.banner_title],
+    ['an unknown form', (w) => (w.proposed.forms.ism = null)],
+    ['a form whose tokens spell other text', (w) => (w.proposed.forms.banner_line.layers[1].tokens[0].t = '//NF')],
+    ['an empty form', (w) => (w.proposed.forms.banner_line = { text: ' ', layers: [{ tokens: [{ t: ' ' }] }] })],
+    ['no form that is the proposal', (w) => (w.proposed.forms.portion = null)],
+  ];
+  for (const [name, edit] of refused) {
+    assert.throws(() => read(edited(2005, edit)), /invalid native evaluation wire: source marking proposal/, name);
+  }
+  const withheld = read(edited(2005, (w) => (w.proposed.forms.banner_title = null)));
+  assert.equal(withheld.proposed.outcome === 'generated' && withheld.proposed.forms.banner_title, null);
 });
 
 void test('the proposal comes in the layers and tokens the engine wrote, and the decoder holds them to its text', () => {

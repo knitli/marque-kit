@@ -58,6 +58,11 @@ void test('the engine bytes for a page under a disagreeing banner carry the SECR
     chosen_over: { status: 'available', dimension: 'icd710_source_era', items: [] },
     proposal: null,
     cautions: [],
+    forms: {
+      portion: null,
+      banner_line: { text: 'SECRET//NOFORN', layers: [{ tokens: [{ t: 'SECRET' }] }, { tokens: [{ t: '//NOFORN' }] }] },
+      banner_title: null,
+    },
   });
   assert.equal(dated2005.proposed.outcome === 'generated' && dated2005.proposed.text, 'SECRET//NOFORN');
   assert.ok(
