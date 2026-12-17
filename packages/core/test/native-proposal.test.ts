@@ -4,12 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parseNativeSourceMarkingJson, parseNativeSourceMarkingV3Json } from '../src/native-wire.ts';
-import {
-  NOT_CONSUMED,
-  ORIGINATOR_APPROVAL,
-  readSourceMarkingProposal,
-  sourceMarkingEvaluationBasis,
-} from '../src/native-proposal.ts';
+import { NOT_CONSUMED, readSourceMarkingProposal, sourceMarkingEvaluationBasis } from '../src/native-proposal.ts';
 import { docView, effectiveReady, empty, linted, record, writeConfirmationToken } from '../src/state.ts';
 import type { Doc, EvaluationBasis } from '../src/types.ts';
 
@@ -43,7 +38,6 @@ void test('the engine bytes for a 2005 (S) carry the marking as written and a ge
       items: [{ condition: 'production_date_on_or_after_icd710_change', release: 'relido' }],
     },
     proposal: { subject_chain: 'chain-1', subject_serial: '1', serial: '1' },
-    cautions: [],
     forms: {
       portion: { text: '(S//NF)', layers: [{ tokens: [{ t: '(S' }] }, { tokens: [{ t: '//NF)' }] }] },
       banner_line: { text: 'SECRET//NOFORN', layers: [{ tokens: [{ t: 'SECRET' }] }, { tokens: [{ t: '//NOFORN' }] }] },
@@ -307,40 +301,4 @@ void test('the proposal comes in the layers and tokens the engine wrote, and the
   for (const [name, edit] of refused) {
     assert.throws(() => read(edited(2005, edit)), /invalid native evaluation wire: source marking proposal/, name);
   }
-});
-
-const cautioned = (): string =>
-  readFileSync(new URL('./fixtures/native-source-marking-v3-caution.fixture', import.meta.url), 'utf8');
-
-void test('a proposal converted from FDOA in a 2009 document carries the originator-approval caution', () => {
-  const view = read(cautioned());
-  assert.equal(view.marking.text, '(S//FDOA)');
-  assert.ok(view.proposed.outcome === 'generated');
-  assert.equal(view.proposed.text, '(S//NF)');
-  assert.deepEqual(view.proposed.cautions, [
-    {
-      caution: 'originator_approval_before_release',
-      written: 'retired_display_without_list',
-      locator: { kind: 'text', value: { start: '4', end: '8' } },
-    },
-  ]);
-  const finding = readSourceMarkingProposal(view, sourceMarkingEvaluationBasis(view));
-  assert.ok(finding?.says.text.endsWith(ORIGINATOR_APPROVAL));
-  const plain = readSourceMarkingProposal(dated2005, current);
-  assert.equal(plain?.says.text, 'Marque proposes the complete marking for this portion.');
-});
-
-void test('a caution the kit does not know, or one without its keys, is refused', () => {
-  const wire = JSON.parse(cautioned());
-  const refuse = (edit: (caution: Record<string, unknown>) => void) => {
-    const copy = structuredClone(wire);
-    edit(copy.proposed.cautions[0]);
-    assert.throws(() => read(JSON.stringify(copy)));
-  };
-  refuse((c) => (c.caution = 'something_else'));
-  refuse((c) => (c.written = 'retired_sami'));
-  refuse((c) => delete c.locator);
-  const missing = structuredClone(wire);
-  delete missing.proposed.cautions;
-  assert.throws(() => read(JSON.stringify(missing)));
 });
