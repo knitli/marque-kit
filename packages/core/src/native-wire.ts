@@ -286,8 +286,21 @@ export type NativeSourceMarkingProposal =
        * the originator's approval. `written` names the retired form, `locator` where it was written.
        */
       cautions: NativeProjectionCaution[];
+      /**
+       * The same proposal in every form the engine could write, each with its own layers: the portion mark,
+       * the banner line (abbreviations), and the banner title (the spelled-out register titles). `null` when
+       * that form can't be written for this marking. The place's own form equals `text`. The others are
+       * alternatives a host may show or write; the form never changes readiness.
+       */
+      forms: NativeMarkingForms;
     }
   | { outcome: 'unavailable' };
+/** The forms a proposed marking can be written in, in the engine's order. */
+export const MARKING_FORMS = ['portion', 'banner_line', 'banner_title'] as const;
+/** One written form of a proposal: its text and its layers. */
+export type NativeMarkingFormText = { text: string; layers: Layer[] };
+/** Every form of a proposal, by name; `null` when that form can't be written. */
+export type NativeMarkingForms = Record<(typeof MARKING_FORMS)[number], NativeMarkingFormText | null>;
 /** The retired display forms whose conversion carries the originator-approval caution. */
 export const CAUTIONED_RETIRED_FORMS = ['retired_display_only_to', 'retired_display_without_list'] as const;
 /** A caution that travels with a generated proposal. */
@@ -1191,7 +1204,7 @@ function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
     keys(x, ['outcome'], where);
     return { outcome };
   }
-  const o = keys(x, ['outcome', 'text', 'layers', 'supports', 'chosen_over', 'proposal', 'cautions'], where);
+  const o = keys(x, ['outcome', 'text', 'layers', 'supports', 'chosen_over', 'proposal', 'cautions', 'forms'], where);
   const text = str(o.text, `${where}.text`);
   if (!text.trim()) fail(`${where}.text`);
   const layers = proposalLayers(o.layers, text, `${where}.layers`);
@@ -1221,7 +1234,23 @@ function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
         locator: locator(c.locator, `${at}.locator`),
       };
     }),
+    forms: markingForms(o.forms, text, `${where}.forms`),
   };
+}
+/** Every form of a proposal: each one null or text with layers that spell it; at least one form equals the text. */
+function markingForms(x: unknown, text: string, where: string): NativeMarkingForms {
+  const o = keys(x, [...MARKING_FORMS], where);
+  const read = (name: (typeof MARKING_FORMS)[number]): NativeMarkingFormText | null => {
+    const raw = o[name];
+    if (raw === null) return null;
+    const f = keys(raw, ['text', 'layers'], `${where}.${name}`);
+    const t = str(f.text, `${where}.${name}.text`);
+    if (!t.trim()) fail(`${where}.${name}.text`);
+    return { text: t, layers: proposalLayers(f.layers, t, `${where}.${name}.layers`) };
+  };
+  const forms = { portion: read('portion'), banner_line: read('banner_line'), banner_title: read('banner_title') };
+  if (!MARKING_FORMS.some((name) => forms[name]?.text === text)) fail(`${where} place form`);
+  return forms;
 }
 /** Engine-written layers: nonempty plain tokens that spell the text, each layer after the first opening with `//`. */
 function proposalLayers(x: unknown, text: string, where: string): Layer[] {
