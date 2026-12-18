@@ -30,6 +30,10 @@ assert.deepEqual(engineTokens('SECRET//NOFORN/DEA SENSITIVE/FISA'), [
   ['SECRET'],
   ['//NOFORN', '/DEA SENSITIVE', '/FISA'],
 ]);
+assert.deepEqual(engineTokens('UNCLASSIFIED//LES NOFORN'), [['UNCLASSIFIED'], ['//LES NOFORN']]);
+assert.deepEqual(engineTokens('UNCLASSIFIED//SBU NOFORN'), [['UNCLASSIFIED'], ['//SBU NOFORN']]);
+assert.deepEqual(engineTokens('UNCLASSIFIED//DOD UCNI'), [['UNCLASSIFIED'], ['//DOD UCNI']]);
+assert.deepEqual(engineTokens('UNCLASSIFIED//DOE UCNI'), [['UNCLASSIFIED'], ['//DOE UCNI']]);
 assert.deepEqual(engineTokens('//DEU NATO SECRET//NOFORN'), [['//DEU ', 'NATO SECRET'], ['//NOFORN']]);
 assert.deepEqual(engineTokens('//JOINT SECRET CAN GBR USA//REL TO USA, CAN, GBR'), [
   ['//JOINT ', 'SECRET ', 'CAN ', 'GBR ', 'USA'],

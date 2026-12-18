@@ -56,6 +56,10 @@ const MULTI = [
   'REL TO',
   'DISPLAY ONLY',
   'DEA SENSITIVE',
+  'LES NOFORN',
+  'SBU NOFORN',
+  'DOD UCNI',
+  'DOE UCNI',
 ];
 const GLUE = '\u0001';
 
