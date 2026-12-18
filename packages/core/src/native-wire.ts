@@ -299,8 +299,27 @@ export type NativeSourceMarkingProposal =
 export const MARKING_FORMS = ['portion', 'banner_line', 'banner_title'] as const;
 /** One written form of a proposal: its text and its layers. */
 export type NativeMarkingFormText = { text: string; layers: Layer[] };
+/** The ISM security attributes the engine may write, in ISM's SecurityAttributesGroup order. */
+export const ISM_ATTRIBUTES = [
+  'classification',
+  'ownerProducer',
+  'SCIcontrols',
+  'disseminationControls',
+  'displayOnlyTo',
+  'FGIsourceOpen',
+  'FGIsourceProtected',
+  'releasableTo',
+  'nonUSControls',
+] as const;
+/** One proposal as ISM attributes: each value is ISM's space-separated token list. `classification` and `ownerProducer` are always present. */
+export type NativeIsmAttributes = Partial<Record<(typeof ISM_ATTRIBUTES)[number], string>> & {
+  classification: string;
+  ownerProducer: string;
+};
 /** Every form of a proposal, by name; `null` when that form can't be written. */
-export type NativeMarkingForms = Record<(typeof MARKING_FORMS)[number], NativeMarkingFormText | null>;
+export type NativeMarkingForms = Record<(typeof MARKING_FORMS)[number], NativeMarkingFormText | null> & {
+  ism: NativeIsmAttributes | null;
+};
 /** The retired display forms whose conversion carries the originator-approval caution. */
 export const CAUTIONED_RETIRED_FORMS = ['retired_display_only_to', 'retired_display_without_list'] as const;
 /** A caution that travels with a generated proposal. */
@@ -1239,7 +1258,7 @@ function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
 }
 /** Every form of a proposal: each one null or text with layers that spell it; at least one form equals the text. */
 function markingForms(x: unknown, text: string, where: string): NativeMarkingForms {
-  const o = keys(x, [...MARKING_FORMS], where);
+  const o = keys(x, [...MARKING_FORMS, 'ism'], where);
   const read = (name: (typeof MARKING_FORMS)[number]): NativeMarkingFormText | null => {
     const raw = o[name];
     if (raw === null) return null;
@@ -1250,7 +1269,23 @@ function markingForms(x: unknown, text: string, where: string): NativeMarkingFor
   };
   const forms = { portion: read('portion'), banner_line: read('banner_line'), banner_title: read('banner_title') };
   if (!MARKING_FORMS.some((name) => forms[name]?.text === text)) fail(`${where} place form`);
-  return forms;
+  return { ...forms, ism: o.ism === null ? null : ismAttributes(o.ism, `${where}.ism`) };
+}
+/** ISM attributes: known names only, in ISM order, each a nonempty list of single-space-separated tokens. */
+function ismAttributes(x: unknown, where: string): NativeIsmAttributes {
+  const o = object(x, where);
+  const names = Object.keys(o);
+  const known: readonly string[] = ISM_ATTRIBUTES;
+  let last = -1;
+  for (const name of names) {
+    const at = known.indexOf(name);
+    if (at <= last) fail(`${where} attribute order`);
+    last = at;
+    const value = str(o[name], `${where}.${name}`);
+    if (!/^[A-Z0-9-]+( [A-Z0-9-]+)*$/i.test(value)) fail(`${where}.${name}`);
+  }
+  if (typeof o.classification !== 'string' || typeof o.ownerProducer !== 'string') fail(`${where} required`);
+  return { ...o } as NativeIsmAttributes;
 }
 /** Engine-written layers: nonempty plain tokens that spell the text, each layer after the first opening with `//`. */
 function proposalLayers(x: unknown, text: string, where: string): Layer[] {

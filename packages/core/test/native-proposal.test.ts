@@ -54,6 +54,7 @@ void test('the engine bytes for a 2005 (S) carry the marking as written and a ge
           { tokens: ['//NOT ', 'RELEASABLE ', 'TO ', 'FOREIGN ', 'NATIONALS'].map((t) => ({ t })) },
         ],
       },
+      ism: { classification: 'S', ownerProducer: 'USA', disseminationControls: 'NF' },
     },
   });
   assert.equal(dated2011.proposed.outcome === 'generated' && dated2011.proposed.text, '(S//RELIDO)');
@@ -273,7 +274,12 @@ void test('every form of the proposal spells its own text, and one of them is th
   const refused: [string, (w: Record<string, any>) => void][] = [
     ['no forms', (w) => delete w.proposed.forms],
     ['a missing form', (w) => delete w.proposed.forms.banner_title],
-    ['an unknown form', (w) => (w.proposed.forms.ism = null)],
+    ['an unknown form', (w) => (w.proposed.forms.iso = null)],
+    ['no ISM slot', (w) => delete w.proposed.forms.ism],
+    ['an unknown ISM attribute', (w) => (w.proposed.forms.ism.joint = 'true')],
+    ['an ISM attribute out of order', (w) => (w.proposed.forms.ism = { ownerProducer: 'USA', classification: 'S' })],
+    ['an ISM form with no owner', (w) => (w.proposed.forms.ism = { classification: 'S' })],
+    ['an ISM value that is not a token list', (w) => (w.proposed.forms.ism.disseminationControls = 'NF  OC')],
     ['a form whose tokens spell other text', (w) => (w.proposed.forms.banner_line.layers[1].tokens[0].t = '//NF')],
     ['an empty form', (w) => (w.proposed.forms.banner_line = { text: ' ', layers: [{ tokens: [{ t: ' ' }] }] })],
     ['no form that is the proposal', (w) => (w.proposed.forms.portion = null)],
