@@ -59,7 +59,13 @@ void test('the engine bytes for a page under a disagreeing banner carry the SECR
     forms: {
       portion: null,
       banner_line: { text: 'SECRET//NOFORN', layers: [{ tokens: [{ t: 'SECRET' }] }, { tokens: [{ t: '//NOFORN' }] }] },
-      banner_title: null,
+      banner_title: {
+        text: 'SECRET//NOT RELEASABLE TO FOREIGN NATIONALS',
+        layers: [
+          { tokens: [{ t: 'SECRET' }] },
+          { tokens: [{ t: '//NOT ' }, { t: 'RELEASABLE ' }, { t: 'TO ' }, { t: 'FOREIGN ' }, { t: 'NATIONALS' }] },
+        ],
+      },
       ism: null,
     },
   });
