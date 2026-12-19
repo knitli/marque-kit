@@ -429,7 +429,7 @@ TOP SECRET1//SI-G3/TK1//RSEN3/ORCON3/NOFORN
 1Between layers, before a //. The first choice, and when the marking doesn't fit on one line, every layer takes its own line — so the same marking always wraps the same way.
 2Inside a list, after a , . REL TO and DISPLAY ONLY lists. The comma stays on the line above; the continuation gets a one-character hanging indent.
 3Inside a layer, between tokens — the country codes of an owner list, SCI compartments — and before a single / between systems or controls. Only if the layer alone doesn't fit; this is what a twelve-owner JOINT list needs.
-✕Never inside a token — REL TO, TOP SECRET, DISPLAY ONLY, DEA SENSITIVE, SI-G are each one token — never between ( and the first layer, and never by hiding anything. No ellipsis, no scroll, no font below 13px. Long markings get a fold the person can see and open (T5), not a cut. | What the kit renders the engine already knows the layers
+✕Never inside a token — REL TO, TOP SECRET, DISPLAY ONLY, DEA SENSITIVE, LES NOFORN, SBU NOFORN, DOD UCNI, DOE UCNI, RESTRICTED DATA, FORMERLY RESTRICTED DATA, SI-G are each one token — never between ( and the first layer, and never by hiding anything. No ellipsis, no scroll, no font below 13px. Long markings get a fold the person can see and open (T5), not a cut. | What the kit renders the engine already knows the layers
 <span class="mq-mark stacked">
  <span class="mq-l">(//JOINT S AUS GBR USA</span><wbr>
  <span class="mq-l">
