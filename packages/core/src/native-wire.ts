@@ -367,13 +367,15 @@ export type NativePageBannerView = {
   reasons: NativeBannerReason[];
   basis: NativeSourceMarkingBasis;
 };
-const BANNER_REASON_RULES = ['no_foreign_over_foreign_audience'] as const;
+const BANNER_REASON_RULES = ['no_foreign_over_foreign_audience', 'control_supersedes_control'] as const;
 /**
  * A conflict the engine resolved inside one portion on the way to the banner. `no_foreign_over_foreign_audience`:
  * the portion wrote NOFORN and a foreign audience, NOFORN was kept and the audience set aside, so the banner carries
- * NOFORN. `kept` and `set_aside` name the supports of each side; `citation` is the manual's text for the rule.
+ * NOFORN. `control_supersedes_control`: the portion wrote two dissemination controls and the manual says one takes
+ * the other's place, so the one that wins is kept and the other set aside: `(U//FOUO/DSEN)` keeps DSEN and sets FOUO
+ * aside. `kept` and `set_aside` name the supports of each side; `citation` is the manual's text for the rule.
  * `kept` is never empty. `set_aside` is empty when the portion wrote NOFORN beside a REL with no list, such as
- * `(S//NF/REL TO)`: there was no named audience to set aside.
+ * `(S//NF/REL TO)`: there was no named audience to set aside. A superseded control always has something set aside.
  */
 export type NativeBannerReason = {
   rule: (typeof BANNER_REASON_RULES)[number];

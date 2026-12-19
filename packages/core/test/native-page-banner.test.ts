@@ -17,7 +17,8 @@ type Fixture =
   | 'decision'
   | 'decision-none-set-aside'
   | 'decision-one-set-aside'
-  | 'decision-many-set-aside';
+  | 'decision-many-set-aside'
+  | 'decision-superseded';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-page-banner-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativePageBannerJson(text, 65_536);
@@ -35,6 +36,7 @@ const PORTIONS: Partial<Record<Fixture, string[]>> = {
   'decision-none-set-aside': ['decision-none-set-aside-0'],
   'decision-one-set-aside': ['decision-one-set-aside-0'],
   'decision-many-set-aside': ['decision-many-set-aside-0', 'decision-many-set-aside-1'],
+  'decision-superseded': ['decision-superseded-0'],
 };
 const portionsOf = (name: Fixture) => (PORTIONS[name] ?? []).map(portion);
 
@@ -371,5 +373,30 @@ void test('a banner whose reasons differ from its portions’ decisions is refus
     readPageBannerProposal(many(), null, []),
     null,
     'a stale banner proposes nothing before its portions are compared',
+  );
+});
+
+void test('a banner over a control another control supersedes names the one kept and the one set aside', () => {
+  const superseded = read(raw('decision-superseded'));
+  assert.equal(superseded.proposed.outcome === 'generated' && superseded.proposed.text, 'UNCLASSIFIED//DEA SENSITIVE');
+  assert.equal(superseded.reasons.length, 1);
+  const [reason] = superseded.reasons;
+  assert.equal(reason!.rule, 'control_supersedes_control');
+  assert.equal(reason!.scope_id, '0');
+  assert.deepEqual(reason!.kept, [{ kind: 'authored', index: '2' }]);
+  assert.deepEqual(reason!.set_aside, [{ kind: 'authored', index: '1' }]);
+  assert.ok(reason!.citation.includes('DSEN supersedes FOUO'));
+  const basis = pageBannerEvaluationBasis(superseded)!;
+  const portions = portionsOf('decision-superseded');
+  assert.deepEqual(portions[0]!.decisions, superseded.reasons);
+  assert.deepEqual(readPageBannerProposal(superseded, basis, portions)!.reasons, superseded.reasons);
+  assert.throws(
+    () =>
+      read(
+        edited('decision-superseded', (w) => {
+          w.proposed.supports.push({ kind: 'authored', index: '1' });
+        }),
+      ),
+    'a banner may not rest on the control set aside',
   );
 });
