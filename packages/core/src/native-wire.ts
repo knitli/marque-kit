@@ -258,6 +258,7 @@ const PROPOSAL_SUPPORT_KINDS = [
   'default_policy_proof',
   'group_membership',
   'joint_membership',
+  'hold_answer',
 ] as const;
 /** One support of a proposed marking: an authored claim or the rule that derived a fact, by name. */
 export type NativeProposalSupport = { kind: (typeof PROPOSAL_SUPPORT_KINDS)[number]; index: string };
@@ -360,12 +361,17 @@ export type NativePageBannerBinding = NativeSourceMarkingBinding & { target: Nat
  * read the portions, not the line.
  */
 export type NativePageBannerView = {
-  schema: 'knitli.native-page-banner.v1';
+  schema: 'knitli.native-page-banner.v1' | 'knitli.native-page-banner.v2';
   binding: NativePageBannerBinding;
   proposed: NativeSourceMarkingProposal;
   /** Why the banner differs from what a portion wrote. Empty when nothing was set aside, or with no proposal. */
   reasons: NativeBannerReason[];
   basis: NativeSourceMarkingBasis;
+  /**
+   * v2 only: the person's answers the engine took, in order. A `hold_answer` support's index names one of them.
+   * Absent on v1, which takes no answers and never rests on one.
+   */
+  answers?: NativeHoldAnswer[];
 };
 const BANNER_REASON_RULES = ['no_foreign_over_foreign_audience', 'control_supersedes_control'] as const;
 /**
@@ -1360,6 +1366,7 @@ export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): 
   const binding = sourceMarkingBinding(o.binding);
   const marking = sourceMarking(o.marking);
   const proposed = sourceMarkingProposal(o.proposed);
+  holdAnswerSupports(proposed, 0, 'source marking');
   const decisions = arr(o.decisions, 'source marking decisions').map((d) => bannerReason(d, 'source marking decision'));
   if (decisions.some((d) => d.scope_id !== binding.scope_id)) fail('source marking decision on another scope');
   decisionsAgree(decisions, proposed.outcome === 'generated' ? proposed.supports : null, 'source marking decisions');
@@ -1407,12 +1414,14 @@ export function isParsedNativePageBannerView(value: unknown): value is NativePag
 }
 /** Parse a page or document banner view: the banner line the engine rolled up, and the basis it read. */
 export function parseNativePageBannerJson(text: string, maxBytes: number): NativePageBannerView {
+  const parsed = object(parseJson(text, maxBytes), 'page banner envelope');
+  const v2 = parsed.schema === 'knitli.native-page-banner.v2';
+  if (!v2 && parsed.schema !== 'knitli.native-page-banner.v1') fail('page banner scope');
   const o = keys(
-    parseJson(text, maxBytes),
-    ['schema', 'binding', 'proposed', 'reasons', 'basis'],
+    parsed,
+    ['schema', 'binding', 'proposed', 'reasons', 'basis', ...(v2 ? ['answers'] : [])],
     'page banner envelope',
   );
-  if (o.schema !== 'knitli.native-page-banner.v1') fail('page banner scope');
   const b = keys(
     o.binding,
     ['chain_id', 'source_id', 'revision_id', 'contribution_id', 'scope_id', 'viewer_id', 'target'],
@@ -1421,6 +1430,10 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
   const { target: rawTarget, ...rest } = b;
   const binding: NativePageBannerBinding = { ...sourceMarkingBinding(rest), target: pageBannerTarget(rawTarget) };
   const proposed = sourceMarkingProposal(o.proposed);
+  const answers = v2
+    ? arr(o.answers, 'page banner answers').map((a, i) => holdAnswer(a, `page banner answer ${i}`))
+    : [];
+  holdAnswerSupports(proposed, answers.length, 'page banner');
   const reasons = arr(o.reasons, 'page banner reasons').map((r) => bannerReason(r));
   if (proposed.outcome === 'unavailable' && reasons.length > 0) fail('page banner reasons without a proposal');
   if (proposed.outcome === 'generated') decisionsAgree(reasons, proposed.supports, 'page banner reasons');
@@ -1436,7 +1449,9 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
     )
   )
     fail('page banner basis source');
-  const result: NativePageBannerView = { schema: 'knitli.native-page-banner.v1', binding, proposed, reasons, basis };
+  const result: NativePageBannerView = v2
+    ? { schema: 'knitli.native-page-banner.v2', binding, proposed, reasons, basis, answers }
+    : { schema: 'knitli.native-page-banner.v1', binding, proposed, reasons, basis };
   freezeTree(result);
   acceptedPageBannerViews.add(result);
   return result;
@@ -1487,4 +1502,260 @@ export function bannerReasonsMatchPortions(
 /** Parse a separately supplied host currentness basis using the same schema. */
 export function parseNativeBasisJson(text: string, maxBytes: number, version: 1 | 2 | 3 = 2): NativeEvaluationBasis {
   return evaluationBasis(parseJson(text, maxBytes), 'current basis', version === 3);
+}
+
+/** What a question asks about: a foreign owner's code, or a control as the banner line writes it. */
+export type NativeHeldItem = { kind: 'owner' | 'control'; value: string };
+/**
+ * One answer the person gave to a question in `knitli.native-marking-findings.v1`. `holds` says the portion at
+ * `scope_id` holds the item; `drops` says no portion under the banner at `scope_id` holds it. The host sends
+ * answers back to the engine with the next findings and page banner request; answering either side of a paired
+ * question settles both.
+ */
+export type NativeHoldAnswer = { item: NativeHeldItem; answer: 'holds' | 'drops'; scope_id: string };
+/** UTF-8 byte offsets into the bound source text, as decimal strings. */
+export type NativeFindingSpan = { start: string; end: string };
+const MARKING_FINDING_TEMPLATES = [
+  'below_page',
+  'above_portions',
+  'above_page_below_file',
+  'top_and_bottom_differ',
+  'in_middle_of_page',
+  'no_portions',
+  'no_banner',
+  'releases_wider_than_page',
+  'missing_noforn',
+  'relido_wider_than_page',
+  'releases_narrower_than_page',
+  'missing_owner',
+  'missing_fgi',
+  'names_concealed_owners',
+  'names_extra_owners',
+  'portion_may_hold_owners',
+  'portion_holds_owners',
+  'drops_extra_owners',
+  'nato_control_not_on_page',
+  'missing_nato_control',
+  'controls_not_on_page',
+  'portion_may_hold_controls',
+  'portion_holds_controls',
+  'drops_extra_controls',
+  'missing_controls',
+  'controls_kept_out_of_banner',
+  'missing_opening_parenthesis',
+  'joint_owner_without_release',
+  'implied_unclassified',
+  'unread',
+  'not_treated_as_marking',
+  'not_nato_control',
+  'retired_marking',
+  'repeated_token',
+  'us_information_question',
+  'missing_portion_mark',
+  'country_name',
+  'likely_recipient',
+  'portion_level_form',
+  'out_of_order',
+] as const;
+export type NativeMarkingFindingTemplate = (typeof MARKING_FINDING_TEMPLATES)[number];
+const ASKING_TEMPLATES: Readonly<Partial<Record<NativeMarkingFindingTemplate, NativeHoldAnswer['answer']>>> = {
+  names_extra_owners: 'drops',
+  portion_may_hold_owners: 'holds',
+  controls_not_on_page: 'drops',
+  portion_may_hold_controls: 'holds',
+};
+/** The facts a finding rests on, by name: spans, levels, codes, flags. The template says which names appear. */
+export type NativeFindingFact =
+  | string
+  | boolean
+  | null
+  | readonly NativeFindingFact[]
+  | { readonly [name: string]: NativeFindingFact };
+/**
+ * A question a finding asks the person: does the portion hold these items (`holds`), or does no portion under this
+ * banner hold them (`drops`)? `scope_id` is the scope the answer names; it is the finding's own scope.
+ */
+export type NativeFindingAsk = { items: NativeHeldItem[]; answer: NativeHoldAnswer['answer']; scope_id: string };
+/**
+ * One banner or portion finding. `says.text` is the sentence `marque check` prints, without line numbers and without
+ * quoting the source: the host quotes the marking at `anchor.span`. The rung is the kit's to derive from
+ * `attention`, which is null for a finding that needs no attention row.
+ */
+export type NativeMarkingFinding = {
+  lane: 'banner' | 'portion';
+  template: NativeMarkingFindingTemplate;
+  severity: 'error' | 'warning' | 'info';
+  attention: {
+    outcome: 'available' | 'choices' | 'needs_fact' | 'withheld' | 'generated' | 'covered_by';
+    needs_person: 'none' | 'optional' | 'required';
+    blocks: 'never' | 'finalize' | 'now';
+  } | null;
+  anchor: { scope_id: string | null; span: NativeFindingSpan };
+  says: { text: string };
+  /** For a banner classification finding, the level the banner line should say. */
+  proposed_level: string | null;
+  facts: { readonly [name: string]: NativeFindingFact };
+  asks: NativeFindingAsk | null;
+};
+export type NativeMarkingFindingsBinding = Omit<NativeSourceMarkingBinding, 'scope_id'>;
+/**
+ * The banner and portion findings of one bound source, in source order. A lane is `partial` when the engine stopped
+ * or did not read the source in full, so a missing finding there is not a passed check.
+ */
+export type NativeMarkingFindingsView = {
+  schema: 'knitli.native-marking-findings.v1';
+  binding: NativeMarkingFindingsBinding;
+  lanes: { banner: 'complete' | 'partial'; portion: 'complete' | 'partial' };
+  answers: NativeHoldAnswer[];
+  items: NativeMarkingFinding[];
+};
+
+function heldItem(x: unknown, where: string): NativeHeldItem {
+  const o = keys(x, ['kind', 'value'], where);
+  const value = str(o.value, `${where}.value`);
+  if (!value.trim()) fail(`${where}.value`);
+  return { kind: oneOf(o.kind, ['owner', 'control'] as const, `${where}.kind`), value };
+}
+function holdAnswer(x: unknown, where: string): NativeHoldAnswer {
+  const o = keys(x, ['item', 'answer', 'scope_id'], where);
+  return {
+    item: heldItem(o.item, `${where}.item`),
+    answer: oneOf(o.answer, ['holds', 'drops'] as const, `${where}.answer`),
+    scope_id: safeDecimal(o.scope_id, `${where}.scope_id`),
+  };
+}
+function holdAnswerSupports(proposed: NativeSourceMarkingProposal, answers: number, where: string): void {
+  if (proposed.outcome !== 'generated') return;
+  for (const support of proposed.supports)
+    if (support.kind === 'hold_answer' && BigInt(support.index) >= BigInt(answers))
+      fail(`${where}: a hold_answer support names no answer`);
+}
+function findingSpan(x: unknown, where: string): NativeFindingSpan {
+  const o = keys(x, ['start', 'end'], where);
+  const start = safeDecimal(o.start, `${where}.start`);
+  const end = safeDecimal(o.end, `${where}.end`);
+  if (BigInt(start) > BigInt(end)) fail(`${where} order`);
+  return { start, end };
+}
+function findingFact(x: unknown, where: string, depth = 0): NativeFindingFact {
+  if (depth > 4) fail(`${where} depth`);
+  if (x === null || typeof x === 'boolean') return x;
+  if (typeof x === 'string') return str(x, where);
+  if (Array.isArray(x)) return x.map((item, i) => findingFact(item, `${where}[${i}]`, depth + 1));
+  const o = object(x, where);
+  const out: Record<string, NativeFindingFact> = {};
+  for (const name of Object.keys(o)) out[name] = findingFact(o[name], `${where}.${name}`, depth + 1);
+  return out;
+}
+function markingFinding(x: unknown, where: string): NativeMarkingFinding {
+  const o = keys(
+    x,
+    ['lane', 'template', 'severity', 'attention', 'anchor', 'says', 'proposed_level', 'facts', 'asks'],
+    where,
+  );
+  const template = oneOf(o.template, MARKING_FINDING_TEMPLATES, `${where}.template`);
+  const lane = oneOf(o.lane, ['banner', 'portion'] as const, `${where}.lane`);
+  if (MARKING_FINDING_TEMPLATES.indexOf(template) < 26 !== (lane === 'banner')) fail(`${where}.lane`);
+  let attention: NativeMarkingFinding['attention'] = null;
+  if (o.attention !== null) {
+    const a = keys(o.attention, ['outcome', 'needs_person', 'blocks'], `${where}.attention`);
+    attention = {
+      outcome: oneOf(
+        a.outcome,
+        ['available', 'choices', 'needs_fact', 'withheld', 'generated', 'covered_by'] as const,
+        `${where}.attention.outcome`,
+      ),
+      needs_person: oneOf(a.needs_person, ['none', 'optional', 'required'] as const, `${where}.attention.needs_person`),
+      blocks: oneOf(a.blocks, ['never', 'finalize', 'now'] as const, `${where}.attention.blocks`),
+    };
+  }
+  const anchor = keys(o.anchor, ['scope_id', 'span'], `${where}.anchor`);
+  const scopeId = anchor.scope_id === null ? null : safeDecimal(anchor.scope_id, `${where}.anchor.scope_id`);
+  const says = keys(o.says, ['text'], `${where}.says`);
+  const text = str(says.text, `${where}.says.text`);
+  if (!text.trim()) fail(`${where}.says.text`);
+  const facts = findingFact(o.facts, `${where}.facts`);
+  if (facts === null || typeof facts !== 'object' || Array.isArray(facts)) fail(`${where}.facts`);
+  let asks: NativeFindingAsk | null = null;
+  const expected = ASKING_TEMPLATES[template];
+  if (o.asks !== null) {
+    const q = keys(o.asks, ['items', 'answer', 'scope_id'], `${where}.asks`);
+    const items = arr(q.items, `${where}.asks.items`).map((item, i) => heldItem(item, `${where}.asks.items[${i}]`));
+    if (items.length === 0) fail(`${where}.asks.items`);
+    asks = {
+      items,
+      answer: oneOf(q.answer, ['holds', 'drops'] as const, `${where}.asks.answer`),
+      scope_id: safeDecimal(q.scope_id, `${where}.asks.scope_id`),
+    };
+    if (asks.answer !== expected || asks.scope_id !== scopeId) fail(`${where}.asks`);
+    if (attention?.needs_person !== 'required') fail(`${where}.asks without a person`);
+  } else if (expected && scopeId !== null) fail(`${where}: a question with no asks`);
+  return {
+    lane,
+    template,
+    severity: oneOf(o.severity, ['error', 'warning', 'info'] as const, `${where}.severity`),
+    attention,
+    anchor: { scope_id: scopeId, span: findingSpan(anchor.span, `${where}.anchor.span`) },
+    says: { text },
+    proposed_level: nullableString(o.proposed_level, `${where}.proposed_level`),
+    facts: facts as { readonly [name: string]: NativeFindingFact },
+    asks,
+  };
+}
+const acceptedFindingViews = new WeakSet<object>();
+export function isParsedNativeMarkingFindingsView(value: unknown): value is NativeMarkingFindingsView {
+  return value !== null && typeof value === 'object' && acceptedFindingViews.has(value);
+}
+/**
+ * Parse the banner and portion findings of one source. The view refuses a question on a finding that asks none, a
+ * question whose answer side or scope disagrees with its finding, rows out of source order, and a binding value
+ * left empty.
+ */
+export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): NativeMarkingFindingsView {
+  const o = keys(
+    parseJson(text, maxBytes),
+    ['schema', 'binding', 'lanes', 'answers', 'items'],
+    'marking findings envelope',
+  );
+  if (o.schema !== 'knitli.native-marking-findings.v1') fail('marking findings scope');
+  const b = keys(
+    o.binding,
+    ['chain_id', 'source_id', 'revision_id', 'contribution_id', 'viewer_id'],
+    'marking findings binding',
+  );
+  const { scope_id: _scope, ...binding } = sourceMarkingBinding({ ...b, scope_id: '0' });
+  const lanes = keys(o.lanes, ['banner', 'portion'], 'marking findings lanes');
+  const lane = (x: unknown, where: string) => oneOf(x, ['complete', 'partial'] as const, where);
+  const answers = arr(o.answers, 'marking findings answers').map((a, i) =>
+    holdAnswer(a, `marking findings answer ${i}`),
+  );
+  const items = arr(o.items, 'marking findings items').map((item, i) => markingFinding(item, `marking finding ${i}`));
+  items.reduce((before, item) => {
+    const start = BigInt(item.anchor.span.start);
+    if (start < before) fail('marking findings out of source order');
+    return start;
+  }, 0n);
+  const result: NativeMarkingFindingsView = {
+    schema: 'knitli.native-marking-findings.v1',
+    binding,
+    lanes: { banner: lane(lanes.banner, 'lanes.banner'), portion: lane(lanes.portion, 'lanes.portion') },
+    answers,
+    items,
+  };
+  freezeTree(result);
+  acceptedFindingViews.add(result);
+  return result;
+}
+/**
+ * The answers that record the disposition a finding's question names in `asks.answer`, one per item, at the
+ * row's own scope. Call it only when the person confirms that disposition, never as a plain yes to `says.text`.
+ * On a portion row (`holds`), yes to "Does this portion hold ORCON information?" is `answersFor(row)`. On a
+ * banner row (`drops`), the sentence asks "Does a portion on this page hold ORCON information?": `answersFor(row)`
+ * records the person's no, that no portion holds it. A yes there names no portion, so ask it on the portion that
+ * holds the item and send that row's answers instead.
+ */
+export function answersFor(finding: NativeMarkingFinding): NativeHoldAnswer[] {
+  const asks = finding.asks;
+  if (!asks) return fail('marking finding asks nothing');
+  return asks.items.map((item) => ({ item: { ...item }, answer: asks.answer, scope_id: asks.scope_id }));
 }
