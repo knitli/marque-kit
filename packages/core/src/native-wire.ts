@@ -351,7 +351,20 @@ export type NativeSourceMarkingViewV3 = SourceMarkingBody & {
    */
   decisions: NativeBannerReason[];
   basis: NativeSourceMarkingBasis;
+  /**
+   * The person's answers the engine took for this view, in order, when the host sent any. A `hold_answer` support's
+   * index names one of them. Absent when none were sent, and never empty.
+   */
+  answers?: NativeHoldAnswer[];
+  /**
+   * The person's answer to whether this portion holds unilaterally produced U.S. information, when the host sent
+   * one. Absent when none was sent: the engine then takes the portion to hold it.
+   */
+  us_information?: NativeUsInformation;
 };
+
+/** Whether a foreign portion holds unilaterally produced U.S. information, as the person answered. */
+export type NativeUsInformation = 'present' | 'absent';
 
 /** The page or document whose banner line the engine rolled up. Pages count from 1, in source order. */
 export type NativePageBannerTarget = { level: 'document' } | { level: 'page'; page: string };
@@ -410,6 +423,10 @@ const str = (x: unknown, where: string): string =>
   typeof x === 'string' && !hasUnpairedSurrogate(x) ? x : fail(where);
 const nullableString = (x: unknown, where: string): string | null => (x === null ? null : str(x, where));
 const arr = (x: unknown, where: string): unknown[] => (Array.isArray(x) ? x : fail(where));
+const filled = (x: unknown, where: string): unknown[] => {
+  const a = arr(x, where);
+  return a.length ? a : fail(`${where} empty`);
+};
 const oneOf = <T extends string>(x: unknown, choices: readonly T[], where: string): T =>
   choices.includes(x as T) ? (x as T) : fail(`${where} tag`);
 const resource = (x: unknown, where: string): NativeResource =>
@@ -1357,16 +1374,24 @@ export function isParsedNativeSourceMarkingViewV3(value: unknown): value is Nati
 }
 /** Parse a v3 source view: the marking as written, the engine's proposal for its scope, and the basis read. */
 export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): NativeSourceMarkingViewV3 {
+  const parsed = object(parseJson(text, maxBytes), 'source marking envelope');
+  const optional = ['answers', 'us_information'].filter((key) => Object.hasOwn(parsed, key));
   const o = keys(
-    parseJson(text, maxBytes),
-    ['schema', 'binding', 'marking', 'proposed', 'decisions', 'basis'],
+    parsed,
+    ['schema', 'binding', 'marking', 'proposed', 'decisions', 'basis', ...optional],
     'source marking envelope',
   );
   if (o.schema !== 'knitli.native-source-marking.v3') fail('source marking scope');
   const binding = sourceMarkingBinding(o.binding);
   const marking = sourceMarking(o.marking);
   const proposed = sourceMarkingProposal(o.proposed);
-  holdAnswerSupports(proposed, 0, 'source marking');
+  const answers = Object.hasOwn(o, 'answers')
+    ? filled(o.answers, 'source marking answers').map((a, i) => holdAnswer(a, `source marking answer ${i}`))
+    : undefined;
+  const usInformation = Object.hasOwn(o, 'us_information')
+    ? oneOf(o.us_information, US_INFORMATION, 'source marking us_information')
+    : undefined;
+  holdAnswerSupports(proposed, answers?.length ?? 0, 'source marking');
   const decisions = arr(o.decisions, 'source marking decisions').map((d) => bannerReason(d, 'source marking decision'));
   if (decisions.some((d) => d.scope_id !== binding.scope_id)) fail('source marking decision on another scope');
   decisionsAgree(decisions, proposed.outcome === 'generated' ? proposed.supports : null, 'source marking decisions');
@@ -1391,6 +1416,8 @@ export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): 
     proposed,
     decisions,
     basis,
+    ...(answers ? { answers } : {}),
+    ...(usInformation ? { us_information: usInformation } : {}),
   };
   freezeTree(result);
   acceptedSourceViewsV3.add(result);
@@ -1513,6 +1540,12 @@ export type NativeHeldItem = { kind: 'owner' | 'control'; value: string };
  * question settles both.
  */
 export type NativeHoldAnswer = { item: NativeHeldItem; answer: 'holds' | 'drops'; scope_id: string };
+/**
+ * One answer the person gave to a `us_information_question` row: whether the portion at `scope_id` holds
+ * unilaterally produced U.S. information. Build it with `usInformationAnswerFor`.
+ */
+export type NativeUsInformationAnswer = { scope_id: string; answer: NativeUsInformation };
+const US_INFORMATION = ['present', 'absent'] as const;
 /** UTF-8 byte offsets into the bound source text, as decimal strings. */
 export type NativeFindingSpan = { start: string; end: string };
 const MARKING_FINDING_TEMPLATES = [
@@ -1607,6 +1640,11 @@ export type NativeMarkingFindingsView = {
   binding: NativeMarkingFindingsBinding;
   lanes: { banner: 'complete' | 'partial'; portion: 'complete' | 'partial' };
   answers: NativeHoldAnswer[];
+  /**
+   * The U.S. information answers the engine took, in order. Absent when the host sent none, and never empty. An
+   * answered scope's `us_information_question` row leaves `items`.
+   */
+  us_information?: NativeUsInformationAnswer[];
   items: NativeMarkingFinding[];
 };
 
@@ -1712,11 +1750,9 @@ export function isParsedNativeMarkingFindingsView(value: unknown): value is Nati
  * left empty.
  */
 export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): NativeMarkingFindingsView {
-  const o = keys(
-    parseJson(text, maxBytes),
-    ['schema', 'binding', 'lanes', 'answers', 'items'],
-    'marking findings envelope',
-  );
+  const parsed = object(parseJson(text, maxBytes), 'marking findings envelope');
+  const optional = Object.hasOwn(parsed, 'us_information') ? ['us_information'] : [];
+  const o = keys(parsed, ['schema', 'binding', 'lanes', 'answers', ...optional, 'items'], 'marking findings envelope');
   if (o.schema !== 'knitli.native-marking-findings.v1') fail('marking findings scope');
   const b = keys(
     o.binding,
@@ -1729,7 +1765,20 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
   const answers = arr(o.answers, 'marking findings answers').map((a, i) =>
     holdAnswer(a, `marking findings answer ${i}`),
   );
+  const usInformation = Object.hasOwn(o, 'us_information')
+    ? filled(o.us_information, 'marking findings us_information').map((a, i) => {
+        const where = `marking findings us_information ${i}`;
+        const x = keys(a, ['scope_id', 'answer'], where);
+        return {
+          scope_id: safeDecimal(x.scope_id, `${where}.scope_id`),
+          answer: oneOf(x.answer, US_INFORMATION, `${where}.answer`),
+        };
+      })
+    : undefined;
   const items = arr(o.items, 'marking findings items').map((item, i) => markingFinding(item, `marking finding ${i}`));
+  const answered = new Set(usInformation?.map((a) => a.scope_id));
+  if (items.some((item) => item.template === 'us_information_question' && answered.has(item.anchor.scope_id ?? '')))
+    fail('marking findings ask a U.S. information question already answered');
   items.reduce((before, item) => {
     const start = BigInt(item.anchor.span.start);
     if (start < before) fail('marking findings out of source order');
@@ -1740,6 +1789,7 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
     binding,
     lanes: { banner: lane(lanes.banner, 'lanes.banner'), portion: lane(lanes.portion, 'lanes.portion') },
     answers,
+    ...(usInformation ? { us_information: usInformation } : {}),
     items,
   };
   freezeTree(result);
@@ -1758,4 +1808,18 @@ export function answersFor(finding: NativeMarkingFinding): NativeHoldAnswer[] {
   const asks = finding.asks;
   if (!asks) return fail('marking finding asks nothing');
   return asks.items.map((item) => ({ item: { ...item }, answer: asks.answer, scope_id: asks.scope_id }));
+}
+/**
+ * The answer to a `us_information_question` row, at the row's own scope: `present` when the person says the
+ * portion holds unilaterally produced U.S. information, `absent` when it does not. The host sends it back with the
+ * next findings and source marking requests. Until it does, the engine takes the portion to hold U.S. information.
+ */
+export function usInformationAnswerFor(
+  finding: NativeMarkingFinding,
+  answer: NativeUsInformation,
+): NativeUsInformationAnswer {
+  if (finding.template !== 'us_information_question') return fail('marking finding asks no U.S. information question');
+  const scope = finding.anchor.scope_id;
+  if (scope === null) return fail('marking finding has no scope to answer at');
+  return { scope_id: scope, answer: oneOf(answer, US_INFORMATION, 'us_information answer') };
 }

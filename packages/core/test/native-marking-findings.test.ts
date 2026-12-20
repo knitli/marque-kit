@@ -3,10 +3,21 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { pageBannerEvaluationBasis, readPageBannerProposal } from '../src/native-proposal.ts';
-import { answersFor, parseNativeMarkingFindingsJson, parseNativePageBannerJson } from '../src/native-wire.ts';
+import {
+  pageBannerEvaluationBasis,
+  readPageBannerProposal,
+  readSourceMarkingProposal,
+  sourceMarkingEvaluationBasis,
+} from '../src/native-proposal.ts';
+import {
+  answersFor,
+  parseNativeMarkingFindingsJson,
+  parseNativePageBannerJson,
+  parseNativeSourceMarkingV3Json,
+  usInformationAnswerFor,
+} from '../src/native-wire.ts';
 
-type Fixture = 'orcon' | 'orcon-answered' | 'portions';
+type Fixture = 'orcon' | 'orcon-answered' | 'portions' | 'us-information' | 'us-information-answered';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -115,4 +126,83 @@ void test('the reader refuses findings that disagree with themselves', () => {
     ['an unknown lane state', (w) => (w.lanes.portion = 'not_carried'), /lanes/],
   ];
   for (const [what, edit, error] of refused) assert.throws(() => read(edited('orcon', edit)), error, what);
+});
+
+const sourceText = (name: 'orcon-answered' | 'us-information-absent'): string =>
+  readFileSync(new URL(`./fixtures/native-source-marking-v3-${name}.fixture`, import.meta.url), 'utf8');
+const source = (text: string) => parseNativeSourceMarkingV3Json(text, 65_536);
+
+void test('an answered U.S. information question leaves the findings and is echoed', () => {
+  const asked = read(raw('us-information'));
+  assert.equal(asked.us_information, undefined);
+  const row = asked.items.find((f) => f.template === 'us_information_question')!;
+  assert.equal(row.asks, null);
+  assert.match(row.says.text, /Does it contain unilaterally produced U\.S\. information\?$/);
+  const answer = usInformationAnswerFor(row, 'absent');
+  assert.deepEqual(answer, { scope_id: row.anchor.scope_id, answer: 'absent' });
+
+  const answered = read(raw('us-information-answered'));
+  assert.deepEqual(answered.us_information, [answer]);
+  assert.ok(!answered.items.some((f) => f.template === 'us_information_question'));
+  assert.throws(() => usInformationAnswerFor(answered.items[0]!, 'present'), /no U\.S\. information question/);
+  assert.throws(() => usInformationAnswerFor(row, 'maybe' as never), /answer/);
+});
+
+void test('the reader refuses U.S. information answers that disagree with the findings', () => {
+  const refused: [string, (wire: Record<string, any>) => void, RegExp][] = [
+    ['an empty answer list', (w) => (w.us_information = []), /empty/],
+    ['an unknown answer', (w) => (w.us_information[0].answer = 'unknown'), /answer/],
+    ['an extra key on an answer', (w) => (w.us_information[0].extra = true), /keys/],
+    [
+      'a question already answered',
+      (w) =>
+        w.items.push(
+          JSON.parse(raw('us-information')).items.find((r: any) => r.template === 'us_information_question'),
+        ),
+      /already answered/,
+    ],
+  ];
+  for (const [what, edit, error] of refused)
+    assert.throws(() => read(edited('us-information-answered', edit)), error, what);
+});
+
+void test('a portion view follows a hold answer, names it, and is stale once it changes', () => {
+  const view = source(sourceText('orcon-answered'));
+  assert.equal(view.proposed.outcome, 'generated');
+  if (view.proposed.outcome !== 'generated') return;
+  assert.equal(view.proposed.text, '(S//OC/NF)');
+  assert.ok(view.proposed.supports.some((s) => s.kind === 'hold_answer' && s.index === '0'));
+  assert.equal(view.answers?.length, 1);
+  assert.equal(view.answers?.[0]?.answer, 'holds');
+  assert.equal(view.us_information, undefined);
+  const current = sourceMarkingEvaluationBasis(view)!;
+  assert.ok(current.questionRevisions.hold_answers);
+  assert.equal(readSourceMarkingProposal(view, current)?.outcome.kind, 'generated');
+  const changed = JSON.parse(sourceText('orcon-answered'));
+  changed.answers[0].answer = 'drops';
+  const afterChange = sourceMarkingEvaluationBasis(source(JSON.stringify(changed)));
+  assert.equal(readSourceMarkingProposal(view, afterChange), null, 'a changed answer is stale');
+
+  const noAnswers = JSON.parse(sourceText('orcon-answered'));
+  delete noAnswers.answers;
+  assert.throws(() => source(JSON.stringify(noAnswers)), /names no answer/);
+  noAnswers.answers = [];
+  assert.throws(() => source(JSON.stringify(noAnswers)), /empty/);
+});
+
+void test('a portion view follows the U.S. information answer and is stale once it changes', () => {
+  const view = source(sourceText('us-information-absent'));
+  assert.equal(view.us_information, 'absent');
+  assert.equal(view.answers, undefined);
+  assert.equal(view.proposed.outcome === 'generated' && view.proposed.text, '(//GBR S//TK//NF)');
+  const current = sourceMarkingEvaluationBasis(view)!;
+  assert.equal(current.questionRevisions.us_information, 'absent');
+  const unanswered = JSON.parse(sourceText('us-information-absent'));
+  delete unanswered.us_information;
+  const before = sourceMarkingEvaluationBasis(source(JSON.stringify(unanswered)));
+  assert.deepEqual(before?.questionRevisions, {});
+  assert.equal(readSourceMarkingProposal(view, before), null, 'a withdrawn answer is stale');
+  const wrong = JSON.parse(sourceText('us-information-absent'));
+  wrong.us_information = 'unknown';
+  assert.throws(() => source(JSON.stringify(wrong)), /us_information/);
 });

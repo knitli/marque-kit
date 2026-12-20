@@ -22,10 +22,20 @@ export const NOT_CONSUMED = 'not_consumed';
 /**
  * Map a v3 source view's basis onto the kit's thirteen-field `EvaluationBasis`. Fields the projection did not
  * read are `not_consumed`, never empty. A partial or unavailable projection has no basis: it cannot be current.
+ * The answers the view took are question revisions (`hold_answers`, in order, and `us_information`), so a
+ * proposal that rests on an answer the person changed or withdrew is not current.
  */
 export function sourceMarkingEvaluationBasis(view: NativeSourceMarkingViewV3): EvaluationBasis | null {
   if (!isParsedNativeSourceMarkingViewV3(view)) return null;
-  return evaluationBasis(view.basis, 'canonical_portion');
+  const basis = evaluationBasis(view.basis, 'canonical_portion');
+  if (!basis || (!view.answers && !view.us_information)) return basis;
+  return {
+    ...basis,
+    questionRevisions: {
+      ...(view.answers ? { hold_answers: canon(view.answers) } : {}),
+      ...(view.us_information ? { us_information: view.us_information } : {}),
+    },
+  };
 }
 
 function evaluationBasis(basis: NativeSourceMarkingBasis, targetProfile: string): EvaluationBasis | null {
