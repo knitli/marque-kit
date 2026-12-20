@@ -136,7 +136,9 @@ void test('an answered U.S. information question leaves the findings and is echo
   const asked = read(raw('us-information'));
   assert.equal(asked.us_information, undefined);
   const row = asked.items.find((f) => f.template === 'us_information_question')!;
-  assert.equal(row.asks, null);
+  assert.deepEqual(row.asks, { items: [], answer: 'present_or_absent', scope_id: row.anchor.scope_id });
+  assert.equal(row.attention?.needs_person, 'optional');
+  assert.throws(() => answersFor(row), /usInformationAnswerFor/);
   assert.match(row.says.text, /Does it contain unilaterally produced U\.S\. information\?$/);
   const answer = usInformationAnswerFor(row, 'absent');
   assert.deepEqual(answer, { scope_id: row.anchor.scope_id, answer: 'absent' });
@@ -146,6 +148,18 @@ void test('an answered U.S. information question leaves the findings and is echo
   assert.ok(!answered.items.some((f) => f.template === 'us_information_question'));
   assert.throws(() => usInformationAnswerFor(answered.items[0]!, 'present'), /no U\.S\. information question/);
   assert.throws(() => usInformationAnswerFor(row, 'maybe' as never), /answer/);
+});
+
+void test('the reader refuses a U.S. information question in the wrong shape', () => {
+  const question = (w: Record<string, any>) => w.items.find((r: any) => r.template === 'us_information_question');
+  const refused: [string, (wire: Record<string, any>) => void, RegExp][] = [
+    ['its asks removed', (w) => (question(w).asks = null), /no asks/],
+    ['an item named', (w) => question(w).asks.items.push({ kind: 'owner', value: 'GBR' }), /asks\.items/],
+    ['a hold answer', (w) => (question(w).asks.answer = 'holds'), /asks/],
+    ['another scope', (w) => (question(w).asks.scope_id = '99'), /asks/],
+    ['no person needed', (w) => (question(w).attention.needs_person = 'none'), /without a person/],
+  ];
+  for (const [what, edit, error] of refused) assert.throws(() => read(edited('us-information', edit)), error, what);
 });
 
 void test('the reader refuses U.S. information answers that disagree with the findings', () => {
