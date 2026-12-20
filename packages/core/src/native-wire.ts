@@ -1646,7 +1646,59 @@ export type NativeMarkingFindingsView = {
    */
   us_information?: NativeUsInformationAnswer[];
   items: NativeMarkingFinding[];
+  /**
+   * The processing limits the engine reached, when it reached any. Absent otherwise, and never empty. A lane a
+   * limit cut short also says `partial`.
+   */
+  limits?: NativeLimitFinding[];
 };
+const LIMIT_REACHES = [
+  'here',
+  'before_end',
+  'authority_block',
+  'banner_comparison',
+  'text_blocks',
+  'text_blocks_also',
+  'listing',
+  'banner_listing',
+] as const;
+/**
+ * A processing limit the engine reached. `reach` says where: `here` at `span`, `before_end` of the file,
+ * `authority_block` while checking for one (`banner_lines_not_compared` says whether banner lines were compared),
+ * `banner_comparison`, `text_blocks` or `text_blocks_also` (text with no portion marking not looked for), and
+ * `listing` or `banner_listing` while listing problems, at `span` when it names a place. `says.text` is the
+ * sentence `marque check` prints, without line numbers.
+ */
+export type NativeLimitFinding = {
+  reach: (typeof LIMIT_REACHES)[number];
+  severity: 'error';
+  span: NativeFindingSpan | null;
+  banner_lines_not_compared: boolean | null;
+  says: { text: string };
+};
+function limitFinding(x: unknown, where: string): NativeLimitFinding {
+  const o = keys(x, ['reach', 'severity', 'span', 'banner_lines_not_compared', 'says'], where);
+  const reach = oneOf(o.reach, LIMIT_REACHES, `${where}.reach`);
+  const compared = o.banner_lines_not_compared;
+  if (
+    (reach === 'authority_block') !== (typeof compared === 'boolean') ||
+    (compared !== null && typeof compared !== 'boolean')
+  )
+    fail(`${where}.banner_lines_not_compared`);
+  const span = o.span === null ? null : findingSpan(o.span, `${where}.span`);
+  if (span && !['here', 'listing', 'banner_listing'].includes(reach)) fail(`${where}.span`);
+  if (reach === 'here' && !span) fail(`${where}.span`);
+  const says = keys(o.says, ['text'], `${where}.says`);
+  const text = str(says.text, `${where}.says.text`);
+  if (!text.trim()) fail(`${where}.says.text`);
+  return {
+    reach,
+    severity: oneOf(o.severity, ['error'] as const, `${where}.severity`),
+    span,
+    banner_lines_not_compared: compared as boolean | null,
+    says: { text },
+  };
+}
 
 function heldItem(x: unknown, where: string): NativeHeldItem {
   const o = keys(x, ['kind', 'value'], where);
@@ -1751,8 +1803,8 @@ export function isParsedNativeMarkingFindingsView(value: unknown): value is Nati
  */
 export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): NativeMarkingFindingsView {
   const parsed = object(parseJson(text, maxBytes), 'marking findings envelope');
-  const optional = Object.hasOwn(parsed, 'us_information') ? ['us_information'] : [];
-  const o = keys(parsed, ['schema', 'binding', 'lanes', 'answers', ...optional, 'items'], 'marking findings envelope');
+  const optional = ['us_information', 'limits'].filter((key) => Object.hasOwn(parsed, key));
+  const o = keys(parsed, ['schema', 'binding', 'lanes', 'answers', 'items', ...optional], 'marking findings envelope');
   if (o.schema !== 'knitli.native-marking-findings.v1') fail('marking findings scope');
   const b = keys(
     o.binding,
@@ -1776,6 +1828,9 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
       })
     : undefined;
   const items = arr(o.items, 'marking findings items').map((item, i) => markingFinding(item, `marking finding ${i}`));
+  const limits = Object.hasOwn(o, 'limits')
+    ? filled(o.limits, 'marking findings limits').map((l, i) => limitFinding(l, `marking findings limit ${i}`))
+    : undefined;
   const answered = new Set(usInformation?.map((a) => a.scope_id));
   if (items.some((item) => item.template === 'us_information_question' && answered.has(item.anchor.scope_id ?? '')))
     fail('marking findings ask a U.S. information question already answered');
@@ -1791,7 +1846,10 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
     answers,
     ...(usInformation ? { us_information: usInformation } : {}),
     items,
+    ...(limits ? { limits } : {}),
   };
+  if (limits && result.lanes.banner === 'complete' && result.lanes.portion === 'complete')
+    fail('marking findings reached a limit with every lane complete');
   freezeTree(result);
   acceptedFindingViews.add(result);
   return result;
