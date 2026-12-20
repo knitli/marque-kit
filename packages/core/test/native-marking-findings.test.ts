@@ -17,7 +17,7 @@ import {
   usInformationAnswerFor,
 } from '../src/native-wire.ts';
 
-type Fixture = 'orcon' | 'orcon-answered' | 'portions' | 'us-information' | 'us-information-answered';
+type Fixture = 'orcon' | 'orcon-answered' | 'portions' | 'us-information' | 'us-information-answered' | 'limit';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -205,4 +205,30 @@ void test('a portion view follows the U.S. information answer and is stale once 
   const wrong = JSON.parse(sourceText('us-information-absent'));
   wrong.us_information = 'unknown';
   assert.throws(() => source(JSON.stringify(wrong)), /us_information/);
+});
+
+void test('a processing limit rides the findings wire with the sentence marque check prints', () => {
+  const view = read(raw('limit'));
+  assert.equal(view.lanes.portion, 'partial');
+  const here = view.limits?.find((l) => l.reach === 'here');
+  assert.ok(here?.span);
+  assert.equal(
+    here.says.text,
+    'marque reached a processing limit here, so markings from this point on were not checked.',
+  );
+  assert.equal(here.banner_lines_not_compared, null);
+  assert.equal(read(raw('orcon')).limits, undefined);
+});
+
+void test('the reader refuses limits that disagree with themselves', () => {
+  const refused: [string, (wire: Record<string, any>) => void, RegExp][] = [
+    ['an empty limit list', (w) => (w.limits = []), /empty/],
+    ['an unknown reach', (w) => (w.limits[0].reach = 'made_up'), /reach/],
+    ['a limit here with no place', (w) => (w.limits[0].span = null), /span/],
+    ['a place on a limit with none', (w) => (w.limits[1].span = { start: '0', end: '1' }), /span/],
+    ['a comparison flag off the authority block', (w) => (w.limits[0].banner_lines_not_compared = true), /compared/],
+    ['every lane complete', (w) => (w.lanes = { banner: 'complete', portion: 'complete' }), /every lane complete/],
+    ['an extra key', (w) => (w.limits[0].extra = true), /keys/],
+  ];
+  for (const [what, edit, error] of refused) assert.throws(() => read(edited('limit', edit)), error, what);
 });
