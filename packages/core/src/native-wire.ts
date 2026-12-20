@@ -1591,11 +1591,12 @@ const MARKING_FINDING_TEMPLATES = [
   'out_of_order',
 ] as const;
 export type NativeMarkingFindingTemplate = (typeof MARKING_FINDING_TEMPLATES)[number];
-const ASKING_TEMPLATES: Readonly<Partial<Record<NativeMarkingFindingTemplate, NativeHoldAnswer['answer']>>> = {
+const ASKING_TEMPLATES: Readonly<Partial<Record<NativeMarkingFindingTemplate, NativeFindingAsk['answer']>>> = {
   names_extra_owners: 'drops',
   portion_may_hold_owners: 'holds',
   controls_not_on_page: 'drops',
   portion_may_hold_controls: 'holds',
+  us_information_question: 'present_or_absent',
 };
 /** The facts a finding rests on, by name: spans, levels, codes, flags. The template says which names appear. */
 export type NativeFindingFact =
@@ -1606,9 +1607,13 @@ export type NativeFindingFact =
   | { readonly [name: string]: NativeFindingFact };
 /**
  * A question a finding asks the person: does the portion hold these items (`holds`), or does no portion under this
- * banner hold them (`drops`)? `scope_id` is the scope the answer names; it is the finding's own scope.
+ * banner hold them (`drops`)? `scope_id` is the scope the answer names; it is the finding's own scope. The U.S.
+ * information question names no items and takes `present` or `absent` (`present_or_absent`); answer it with
+ * `usInformationAnswerFor`.
  */
-export type NativeFindingAsk = { items: NativeHeldItem[]; answer: NativeHoldAnswer['answer']; scope_id: string };
+export type NativeFindingAsk =
+  | { items: NativeHeldItem[]; answer: NativeHoldAnswer['answer']; scope_id: string }
+  | { items: []; answer: 'present_or_absent'; scope_id: string };
 /**
  * One banner or portion finding. `says.text` is the sentence `marque check` prints, without line numbers and without
  * quoting the source: the host quotes the marking at `anchor.span`. The rung is the kit's to derive from
@@ -1771,14 +1776,19 @@ function markingFinding(x: unknown, where: string): NativeMarkingFinding {
   if (o.asks !== null) {
     const q = keys(o.asks, ['items', 'answer', 'scope_id'], `${where}.asks`);
     const items = arr(q.items, `${where}.asks.items`).map((item, i) => heldItem(item, `${where}.asks.items[${i}]`));
-    if (items.length === 0) fail(`${where}.asks.items`);
-    asks = {
-      items,
-      answer: oneOf(q.answer, ['holds', 'drops'] as const, `${where}.asks.answer`),
-      scope_id: safeDecimal(q.scope_id, `${where}.asks.scope_id`),
-    };
+    const answer = oneOf(q.answer, ['holds', 'drops', 'present_or_absent'] as const, `${where}.asks.answer`);
+    const scope = safeDecimal(q.scope_id, `${where}.asks.scope_id`);
+    if (answer === 'present_or_absent') {
+      if (items.length !== 0) fail(`${where}.asks.items`);
+      asks = { items: [], answer, scope_id: scope };
+    } else {
+      if (items.length === 0) fail(`${where}.asks.items`);
+      asks = { items, answer, scope_id: scope };
+    }
     if (asks.answer !== expected || asks.scope_id !== scopeId) fail(`${where}.asks`);
-    if (attention?.needs_person !== 'required') fail(`${where}.asks without a person`);
+    const person = attention?.needs_person;
+    if (answer === 'present_or_absent' ? person !== 'optional' && person !== 'required' : person !== 'required')
+      fail(`${where}.asks without a person`);
   } else if (expected && scopeId !== null) fail(`${where}: a question with no asks`);
   return {
     lane,
@@ -1865,6 +1875,7 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
 export function answersFor(finding: NativeMarkingFinding): NativeHoldAnswer[] {
   const asks = finding.asks;
   if (!asks) return fail('marking finding asks nothing');
+  if (asks.answer === 'present_or_absent') return fail('a U.S. information question: use usInformationAnswerFor');
   return asks.items.map((item) => ({ item: { ...item }, answer: asks.answer, scope_id: asks.scope_id }));
 }
 /**
@@ -1876,8 +1887,8 @@ export function usInformationAnswerFor(
   finding: NativeMarkingFinding,
   answer: NativeUsInformation,
 ): NativeUsInformationAnswer {
-  if (finding.template !== 'us_information_question') return fail('marking finding asks no U.S. information question');
-  const scope = finding.anchor.scope_id;
-  if (scope === null) return fail('marking finding has no scope to answer at');
-  return { scope_id: scope, answer: oneOf(answer, US_INFORMATION, 'us_information answer') };
+  const asks = finding.asks;
+  if (finding.template !== 'us_information_question' || asks?.answer !== 'present_or_absent')
+    return fail('marking finding asks no U.S. information question');
+  return { scope_id: asks.scope_id, answer: oneOf(answer, US_INFORMATION, 'us_information answer') };
 }
