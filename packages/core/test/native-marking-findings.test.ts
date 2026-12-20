@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { pageBannerEvaluationBasis, readPageBannerProposal } from '../src/native-proposal.ts';
 import { answersFor, parseNativeMarkingFindingsJson, parseNativePageBannerJson } from '../src/native-wire.ts';
 
 type Fixture = 'orcon' | 'orcon-answered' | 'portions';
@@ -63,6 +64,31 @@ void test('the page banner v2 follows the answer and names it in its supports', 
   assert.throws(() => parseNativePageBannerJson(JSON.stringify(asV1), 65_536), /keys/);
   delete asV1.answers;
   assert.throws(() => parseNativePageBannerJson(JSON.stringify(asV1), 65_536), /names no answer/);
+});
+
+void test('a banner built on an answer is stale once the answer changes or is withdrawn', () => {
+  const banner = parseNativePageBannerJson(bannerText, 65_536);
+  const current = pageBannerEvaluationBasis(banner)!;
+  assert.ok(current.questionRevisions.hold_answers);
+  assert.equal(readPageBannerProposal(banner, current, [])?.text, 'SECRET//ORCON/NOFORN');
+  const withdrawn = JSON.parse(bannerText);
+  withdrawn.answers = [];
+  withdrawn.proposed.supports = withdrawn.proposed.supports.filter((s: { kind: string }) => s.kind !== 'hold_answer');
+  const afterWithdrawal = pageBannerEvaluationBasis(parseNativePageBannerJson(JSON.stringify(withdrawn), 65_536));
+  assert.deepEqual(afterWithdrawal?.questionRevisions, {});
+  assert.equal(readPageBannerProposal(banner, afterWithdrawal, []), null, 'a withdrawn answer is stale');
+  const changed = JSON.parse(bannerText);
+  changed.answers[0].answer = 'drops';
+  const afterChange = pageBannerEvaluationBasis(parseNativePageBannerJson(JSON.stringify(changed), 65_536));
+  assert.equal(readPageBannerProposal(banner, afterChange, []), null, 'a changed answer is stale');
+});
+
+void test('the banner row records that no portion holds the item', () => {
+  const banner = read(raw('orcon')).items.find((f) => f.template === 'controls_not_on_page')!;
+  assert.match(banner.says.text, /Does a portion on this page hold ORCON information\?/);
+  assert.deepEqual(answersFor(banner), [
+    { item: { kind: 'control', value: 'ORCON' }, answer: 'drops', scope_id: banner.anchor.scope_id },
+  ]);
 });
 
 void test('portion findings ride the same wire in source order and quote no source text', () => {

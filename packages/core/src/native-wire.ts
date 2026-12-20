@@ -1747,9 +1747,12 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
   return result;
 }
 /**
- * The answers to send back for a finding's question, one per item it asks about. A person who answers yes to
- * "Does this portion hold ORCON information?" gives `answersFor(finding)`; answering yes to the banner's question
- * ("no portion holds it") gives the same call on the banner's row.
+ * The answers that record the disposition a finding's question names in `asks.answer`, one per item, at the
+ * row's own scope. Call it only when the person confirms that disposition, never as a plain yes to `says.text`.
+ * On a portion row (`holds`), yes to "Does this portion hold ORCON information?" is `answersFor(row)`. On a
+ * banner row (`drops`), the sentence asks "Does a portion on this page hold ORCON information?": `answersFor(row)`
+ * records the person's no, that no portion holds it. A yes there names no portion, so ask it on the portion that
+ * holds the item and send that row's answers instead.
  */
 export function answersFor(finding: NativeMarkingFinding): NativeHoldAnswer[] {
   const asks = finding.asks;

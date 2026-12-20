@@ -86,11 +86,15 @@ export function readSourceMarkingProposal(
 
 /**
  * Map a page banner view's basis onto `EvaluationBasis`, as for a source view, with the target profile
- * `canonical_banner`. A partial or unavailable roll-up has no basis.
+ * `canonical_banner`. A partial or unavailable roll-up has no basis. A v2 view's answers, in order, are the
+ * `hold_answers` question revision, so a banner that rests on an answer the person changed or withdrew is not
+ * current, even when every source revision is the same.
  */
 export function pageBannerEvaluationBasis(view: NativePageBannerView): EvaluationBasis | null {
   if (!isParsedNativePageBannerView(view)) return null;
-  return evaluationBasis(view.basis, 'canonical_banner');
+  const basis = evaluationBasis(view.basis, 'canonical_banner');
+  if (!basis || !view.answers?.length) return basis;
+  return { ...basis, questionRevisions: { hold_answers: canon(view.answers) } };
 }
 
 /** The banner line a page or document's portions roll up to, for the host to compare with the line it shows. */
