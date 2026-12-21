@@ -61,6 +61,8 @@ import type {
   Subject,
 } from './types.ts';
 import { disclosedMarking } from './marking.ts';
+import { isParsedNativeDocumentReadiness } from './native-wire.ts';
+import type { NativeDocumentReadiness } from './native-wire.ts';
 
 export const ACTS: readonly Act[] = Object.freeze([
   'answered',
@@ -662,9 +664,75 @@ export const sameBasis = (a: unknown, b: unknown): boolean => a != null && b != 
 /** The same basis once viewing fields are left out: a display-form switch does not make a result stale for readiness. */
 export const sameOperativeBasis = (a: unknown, b: unknown): boolean => sameBasis(operativeBasis(a), operativeBasis(b));
 
-/** Effective readiness is affirmative engine evidence plus host-confirmed current work. */
+/**
+ * Map the engine's document verdict basis onto `EvaluationBasis`. The scope is `document` and the target profile
+ * `document_readiness`; the selection, ICD 710 setting and production-date declarations are their own fields; the
+ * answers and the sign-offs the verdict took are in `questionRevisions`, so a withdrawn sign-off makes the verdict
+ * stale. A field the verdict does not read is `not_consumed`. No basis, or one naming a source at two revisions,
+ * gives `null`.
+ */
+export function documentReadinessEvaluationBasis(view: NativeDocumentReadiness): EvaluationBasis | null {
+  if (!isParsedNativeDocumentReadiness(view) || !view.basis) return null;
+  const basis = view.basis;
+  const sourceRevisions: Record<string, string> = {};
+  for (const row of basis.source_revisions) {
+    const known = sourceRevisions[row.source_id];
+    if (known !== undefined && known !== row.revision_id) return null;
+    sourceRevisions[row.source_id] = row.revision_id;
+  }
+  return {
+    sourceRevisions,
+    selectionRevision: canon({ contributions: basis.contributions, scopes: basis.scopes }),
+    relationshipRevision: 'not_consumed',
+    contextRevision: 'not_consumed',
+    policyRevision: canon(basis.policy),
+    declarationsRevision: canon(basis.declarations),
+    scope: 'document',
+    operation: basis.operation,
+    evaluationContextRevision: 'not_consumed',
+    targetProfile: 'document_readiness',
+    questionRevisions: {
+      ...(basis.answers.length ? { hold_answers: canon(basis.answers) } : {}),
+      ...(basis.us_information ? { us_information: basis.us_information } : {}),
+      ...(view.signed_off_unread.length ? { sign_offs: canon(view.signed_off_unread) } : {}),
+    },
+    artifactRevisions: {},
+    replacements: {},
+  };
+}
+
+/** The host's own checks: current basis, no accepted work waiting, required writes and acceptance checks confirmed. */
+function hostConfirmed(doc: Doc, host: Host, basis: EvaluationBasis): boolean {
+  if (
+    doc.document.blocking.length > 0 ||
+    (doc.document.pending?.length ?? 0) > 0 ||
+    !sameOperativeBasis(basis, host.currentBasis)
+  )
+    return false;
+  const writeTokens = [...(doc.document.awaitingWrites ?? []), ...(host.requiredWrites ?? [])].map((token) =>
+    writeConfirmationToken(token, basis),
+  );
+  if (writeTokens.some((token) => token === null || !(host.confirmedWrites ?? []).includes(token))) return false;
+  return !(host.requiredAcceptanceChecks ?? []).some((id) => {
+    const token = writeConfirmationToken(id, basis);
+    return token === null || host.acceptanceChecks?.[id] !== token;
+  });
+}
+
+/**
+ * Effective readiness is affirmative engine evidence plus host-confirmed current work. With the engine's document
+ * verdict (`native_document_readiness`) the kit reads its status in place of working out snapshot readiness itself,
+ * and keeps its own currentness and confirmed-write checks against the verdict's basis.
+ */
 export function effectiveReady(doc: Doc, host: Host = {}): boolean {
-  if ('native_evaluation' in doc.document || 'native_semantic_results' in doc.document) return false;
+  if ('native_semantic_results' in doc.document) return false;
+  const verdict = doc.document.native_document_readiness;
+  if (verdict !== undefined) {
+    if (!isParsedNativeDocumentReadiness(verdict) || verdict.status !== 'ready') return false;
+    const basis = documentReadinessEvaluationBasis(verdict);
+    return basis !== null && hostConfirmed(doc, host, basis);
+  }
+  if ('native_evaluation' in doc.document) return false;
   const evaluation = doc.document.evaluation;
   if (
     !evaluation ||
@@ -672,24 +740,10 @@ export function effectiveReady(doc: Doc, host: Host = {}): boolean {
     // A preview is a hypothetical answer: it never makes a document ready.
     evaluation.basis.operation === 'preview' ||
     !evaluation.snapshotReady ||
-    evaluation.requirements.some((r) => r.mandatory && r.status !== 'satisfied' && r.status !== 'permitted') ||
-    doc.document.blocking.length > 0 ||
-    (doc.document.pending?.length ?? 0) > 0 ||
-    !sameOperativeBasis(evaluation.basis, host.currentBasis)
+    evaluation.requirements.some((r) => r.mandatory && r.status !== 'satisfied' && r.status !== 'permitted')
   )
     return false;
-  const writeTokens = [...(doc.document.awaitingWrites ?? []), ...(host.requiredWrites ?? [])].map((token) =>
-    writeConfirmationToken(token, evaluation.basis),
-  );
-  if (writeTokens.some((token) => token === null || !(host.confirmedWrites ?? []).includes(token))) return false;
-  if (
-    (host.requiredAcceptanceChecks ?? []).some((id) => {
-      const token = writeConfirmationToken(id, evaluation.basis);
-      return token === null || host.acceptanceChecks?.[id] !== token;
-    })
-  )
-    return false;
-  return true;
+  return hostConfirmed(doc, host, evaluation.basis);
 }
 /** A content-free, unambiguous source/evaluation binding for a masked disposition. */
 export const hasDefinitiveSourceBasis = (

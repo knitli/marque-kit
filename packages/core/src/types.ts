@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { NativeEnvelope, NativeSemanticResultsEnvelope } from './native-wire.ts';
+import type { NativeDocumentReadiness, NativeEnvelope, NativeSemanticResultsEnvelope } from './native-wire.ts';
 import type { NativeCabRequest } from './native-cab.ts';
 import type { NativeSemanticResultsRequest } from './native-results.ts';
 
@@ -446,6 +446,11 @@ export interface DocumentState {
   native_evaluation?: NativeEnvelope | undefined;
   /** Source-free native result rows disclosed for one host grant only. */
   native_semantic_results?: NativeSemanticResultsEnvelope | undefined;
+  /**
+   * The engine's verdict for the whole document (`parseNativeDocumentReadinessJson`). When present,
+   * `effectiveReady` reads its status in place of `evaluation` and checks currentness against its basis.
+   */
+  native_document_readiness?: NativeDocumentReadiness | undefined;
   artifacts: ArtifactView[];
   pending?: string[];
   /** Accepted physical changes remain host-confirmation obligations after a re-lint. */
