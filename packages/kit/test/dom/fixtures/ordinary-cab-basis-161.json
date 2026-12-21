@@ -100,7 +100,7 @@
           ],
           "source_revisions": [
             {
-              "answer_id": null,
+              "answer_ids": [],
               "contribution_id": "body",
               "profile_id": null,
               "revision_id": "r1",
@@ -209,7 +209,7 @@
               ],
               "source_revisions": [
                 {
-                  "answer_id": null,
+                  "answer_ids": [],
                   "contribution_id": "body",
                   "profile_id": null,
                   "revision_id": "r1",
@@ -333,7 +333,7 @@
               ],
               "source_revisions": [
                 {
-                  "answer_id": null,
+                  "answer_ids": [],
                   "contribution_id": "body",
                   "profile_id": null,
                   "revision_id": "r1",
@@ -457,7 +457,7 @@
               ],
               "source_revisions": [
                 {
-                  "answer_id": null,
+                  "answer_ids": [],
                   "contribution_id": "body",
                   "profile_id": null,
                   "revision_id": "r1",
@@ -581,7 +581,7 @@
               ],
               "source_revisions": [
                 {
-                  "answer_id": null,
+                  "answer_ids": [],
                   "contribution_id": "body",
                   "profile_id": null,
                   "revision_id": "r1",
@@ -720,7 +720,7 @@
         ],
         "source_revisions": [
           {
-            "answer_id": null,
+            "answer_ids": [],
             "contribution_id": "body",
             "profile_id": null,
             "revision_id": "r1",
@@ -850,7 +850,7 @@
               ],
               "source_revisions": [
                 {
-                  "answer_id": null,
+                  "answer_ids": [],
                   "contribution_id": "body",
                   "profile_id": null,
                   "revision_id": "r1",
@@ -1005,7 +1005,7 @@
               ],
               "source_revisions": [
                 {
-                  "answer_id": null,
+                  "answer_ids": [],
                   "contribution_id": "body",
                   "profile_id": null,
                   "revision_id": "r1",
