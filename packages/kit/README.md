@@ -18,7 +18,7 @@ pnpm add @knitli/marque-kit
 
 | Import | What it gives you |
 |---|---|
-| `@knitli/marque-kit` | `mount()`: the pane wired to the kit's state, the one call most hosts need. Also each component on its own: `card`, `row`, `pane`, `status`, `artifact`, `gate`, `derivation`, `receipt`; and `rung`, `markClass`, `sections` from core. |
+| `@knitli/marque-kit` | `mount()`: the pane wired to the kit's state, the one call most hosts need. Also each component on its own: `card`, `row`, `pane`, `status`, `artifact`, `gate`, `derivation`, `receipt`, and `sourceList` (the source list a native authority block finding generated); and `rung`, `markClass`, `sections` from core. |
 | `@knitli/marque-kit/marking` | `render()` a marking as DOM, `settle()` to stack one that wraps, `enhance()` for markings a server wrote with core's `html()`, `unfold()`, `relabel()`; core's pure marking functions, re-exported. |
 | `@knitli/marque-kit/help` | Help in three tiers (`tip`, `explain`, `why`, `passage`), the vocabulary `lookup`, `tips()` for tier-1 help on server markup, and `float()` for popovers. Renders the engine's help text; writes none of its own. |
 | `@knitli/marque-kit/theme` | The theme gate: `check()` measures a root's `--mq-*` tokens against the contrast and size floors (`PAIRS`, `SIZES`); `watch()` re-checks. |
