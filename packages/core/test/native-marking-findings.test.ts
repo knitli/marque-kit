@@ -26,7 +26,8 @@ type Fixture =
   | 'us-information'
   | 'us-information-answered'
   | 'limit'
-  | 'authority';
+  | 'authority'
+  | 'repeated';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -449,4 +450,20 @@ void test('the source list is quoted from the source text by byte span, and an e
   };
   assert.throws(() => sourceListFor(split as typeof row, text), /splits a character/);
   assert.throws(() => sourceListFor({ ...row, template: 'declassify_on_shorter' }, text), /source_list_needed/);
+});
+
+void test('the engine sends a repeated Declassify On line with the value to keep, or asks when it cannot settle it', () => {
+  const view = read(raw('repeated'));
+  assert.equal(view.lanes.authority, 'complete');
+  const rows = view.items.filter((row) => row.template === 'declassify_on_repeated');
+  assert.equal(rows.length, 2);
+  assert.deepEqual(
+    rows.map((row) => [row.attention, row.facts.same_value, row.facts.longest === null]),
+    [
+      [{ outcome: 'available', needs_person: 'none', blocks: 'never' }, false, false],
+      [{ outcome: 'needs_fact', needs_person: 'required', blocks: 'never' }, false, true],
+    ],
+  );
+  assert.match(rows[0]!.says.text, /longest protection/);
+  assert.match(rows[1]!.says.text, /check this source/);
 });
