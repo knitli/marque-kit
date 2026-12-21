@@ -270,7 +270,7 @@ void test('every form of the proposal spells its own text, and one of them is th
     ['a missing form', (w) => delete w.proposed.forms.banner_title],
     ['an unknown form', (w) => (w.proposed.forms.iso = null)],
     ['no ISM slot', (w) => delete w.proposed.forms.ism],
-    ['an unknown ISM attribute', (w) => (w.proposed.forms.ism.joint = 'true')],
+    ['an unknown ISM attribute', (w) => (w.proposed.forms.ism.compliesWith = 'USGov')],
     ['an ISM attribute out of order', (w) => (w.proposed.forms.ism = { ownerProducer: 'USA', classification: 'S' })],
     ['an ISM form with no owner', (w) => (w.proposed.forms.ism = { classification: 'S' })],
     ['an ISM value that is not a token list', (w) => (w.proposed.forms.ism.disseminationControls = 'NF  OC')],
@@ -281,6 +281,19 @@ void test('every form of the proposal spells its own text, and one of them is th
   for (const [name, edit] of refused) {
     assert.throws(() => read(edited(2005, edit)), /invalid native evaluation wire: source marking proposal/, name);
   }
+  const joint = read(
+    edited(2005, (w) => {
+      w.proposed.forms.ism = {
+        classification: 'S',
+        ownerProducer: 'AUS USA',
+        joint: 'true',
+        disseminationControls: 'REL',
+        nonICmarkings: 'XD',
+        releasableTo: 'USA AUS',
+      };
+    }),
+  );
+  assert.equal(joint.proposed.outcome === 'generated' && joint.proposed.forms.ism?.joint, 'true');
   const withheld = read(edited(2005, (w) => (w.proposed.forms.banner_title = null)));
   assert.equal(withheld.proposed.outcome === 'generated' && withheld.proposed.forms.banner_title, null);
 });

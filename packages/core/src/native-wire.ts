@@ -297,8 +297,11 @@ export type NativeMarkingFormText = { text: string; layers: Layer[] };
 export const ISM_ATTRIBUTES = [
   'classification',
   'ownerProducer',
+  'joint',
   'SCIcontrols',
+  'atomicEnergyMarkings',
   'disseminationControls',
+  'nonICmarkings',
   'displayOnlyTo',
   'FGIsourceOpen',
   'FGIsourceProtected',
