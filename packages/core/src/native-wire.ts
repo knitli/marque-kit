@@ -1589,7 +1589,16 @@ const MARKING_FINDING_TEMPLATES = [
   'likely_recipient',
   'portion_level_form',
   'out_of_order',
+  'declassify_on_shorter',
+  'source_list_needed',
 ] as const;
+const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = ['declassify_on_shorter', 'source_list_needed'];
+const findingLane = (template: NativeMarkingFindingTemplate): NativeMarkingFinding['lane'] =>
+  AUTHORITY_TEMPLATES.includes(template)
+    ? 'authority'
+    : MARKING_FINDING_TEMPLATES.indexOf(template) < 26
+      ? 'banner'
+      : 'portion';
 export type NativeMarkingFindingTemplate = (typeof MARKING_FINDING_TEMPLATES)[number];
 const ASKING_TEMPLATES: Readonly<Partial<Record<NativeMarkingFindingTemplate, NativeFindingAsk['answer']>>> = {
   names_extra_owners: 'drops',
@@ -1615,12 +1624,14 @@ export type NativeFindingAsk =
   | { items: NativeHeldItem[]; answer: NativeHoldAnswer['answer']; scope_id: string }
   | { items: []; answer: 'present_or_absent'; scope_id: string };
 /**
- * One banner or portion finding. `says.text` is the sentence `marque check` prints, without line numbers and without
- * quoting the source: the host quotes the marking at `anchor.span`. The rung is the kit's to derive from
- * `attention`, which is null for a finding that needs no attention row.
+ * One banner, portion or authority block finding. `says.text` is the sentence `marque check` prints, without line
+ * numbers and without quoting the source: the host quotes the marking at `anchor.span`. The rung is the kit's to
+ * derive from `attention`, which is null for a finding that needs no attention row. An authority block row
+ * (`declassify_on_shorter`, `source_list_needed`) sits on the document's first authority block; its `facts` are
+ * `NativeAuthorityFacts`.
  */
 export type NativeMarkingFinding = {
-  lane: 'banner' | 'portion';
+  lane: 'banner' | 'portion' | 'authority';
   template: NativeMarkingFindingTemplate;
   severity: 'error' | 'warning' | 'info';
   attention: {
@@ -1635,15 +1646,41 @@ export type NativeMarkingFinding = {
   facts: { readonly [name: string]: NativeFindingFact };
   asks: NativeFindingAsk | null;
 };
+/**
+ * How a source list line's Declassify On is written: `written` at `declassify_on`, an `event` (the span is not
+ * sent and the host never quotes it: its words are content), or `unwritten` when the source's block has none.
+ */
+export type NativeListedInstruction = 'written' | 'event' | 'unwritten';
+/** One source of a generated source list: where its Derived From is written, and its own Declassify On. */
+export type NativeSourceListLine = {
+  derived_from: NativeFindingSpan;
+  declassify_on: NativeFindingSpan | null;
+  declassify_on_kind: NativeListedInstruction;
+};
+/**
+ * The facts of an authority block row. `declassify_on_shorter`: the first block's Declassify On at `written` gives
+ * less protection than the value at `longest`, which it should carry; `written_is_event` says the written value
+ * carries an event, which the host must not quote. `source_list_needed`: the first block names one source but the
+ * document draws on every source in `sources`, in order; the host shows the list, quoting each span, and does not
+ * ask the author to write `Multiple Sources`.
+ */
+export type NativeAuthorityFacts =
+  | { written: NativeFindingSpan; written_is_event: boolean; longest: NativeFindingSpan }
+  | { sources: NativeSourceListLine[] };
 export type NativeMarkingFindingsBinding = Omit<NativeSourceMarkingBinding, 'scope_id'>;
 /**
- * The banner and portion findings of one bound source, in source order. A lane is `partial` when the engine stopped
- * or did not read the source in full, so a missing finding there is not a passed check.
+ * The banner, portion and authority block findings of one bound source, in source order. A lane is `partial` when
+ * the engine stopped or did not read the source in full, so a missing finding there is not a passed check.
+ * `lanes.authority` is absent from an engine that does not check the authority block.
  */
 export type NativeMarkingFindingsView = {
   schema: 'knitli.native-marking-findings.v1';
   binding: NativeMarkingFindingsBinding;
-  lanes: { banner: 'complete' | 'partial'; portion: 'complete' | 'partial' };
+  lanes: {
+    banner: 'complete' | 'partial';
+    portion: 'complete' | 'partial';
+    authority?: 'complete' | 'partial';
+  };
   answers: NativeHoldAnswer[];
   /**
    * The U.S. information answers the engine took, in order. Absent when the host sent none, and never empty. An
@@ -1742,6 +1779,26 @@ function findingFact(x: unknown, where: string, depth = 0): NativeFindingFact {
   for (const name of Object.keys(o)) out[name] = findingFact(o[name], `${where}.${name}`, depth + 1);
   return out;
 }
+function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, where: string): void {
+  if (template === 'declassify_on_shorter') {
+    const o = keys(x, ['written', 'written_is_event', 'longest'], where);
+    findingSpan(o.written, `${where}.written`);
+    findingSpan(o.longest, `${where}.longest`);
+    if (typeof o.written_is_event !== 'boolean') fail(`${where}.written_is_event`);
+    return;
+  }
+  const o = keys(x, ['sources'], where);
+  const sources = arr(o.sources, `${where}.sources`);
+  if (sources.length < 2) fail(`${where}.sources`);
+  sources.forEach((line, i) => {
+    const at = `${where}.sources[${i}]`;
+    const l = keys(line, ['derived_from', 'declassify_on', 'declassify_on_kind'], at);
+    findingSpan(l.derived_from, `${at}.derived_from`);
+    const kind = oneOf(l.declassify_on_kind, ['written', 'event', 'unwritten'] as const, `${at}.declassify_on_kind`);
+    if ((kind === 'written') !== (l.declassify_on !== null)) fail(`${at}.declassify_on`);
+    if (l.declassify_on !== null) findingSpan(l.declassify_on, `${at}.declassify_on`);
+  });
+}
 function markingFinding(x: unknown, where: string): NativeMarkingFinding {
   const o = keys(
     x,
@@ -1749,8 +1806,8 @@ function markingFinding(x: unknown, where: string): NativeMarkingFinding {
     where,
   );
   const template = oneOf(o.template, MARKING_FINDING_TEMPLATES, `${where}.template`);
-  const lane = oneOf(o.lane, ['banner', 'portion'] as const, `${where}.lane`);
-  if (MARKING_FINDING_TEMPLATES.indexOf(template) < 26 !== (lane === 'banner')) fail(`${where}.lane`);
+  const lane = oneOf(o.lane, ['banner', 'portion', 'authority'] as const, `${where}.lane`);
+  if (findingLane(template) !== lane) fail(`${where}.lane`);
   let attention: NativeMarkingFinding['attention'] = null;
   if (o.attention !== null) {
     const a = keys(o.attention, ['outcome', 'needs_person', 'blocks'], `${where}.attention`);
@@ -1771,6 +1828,7 @@ function markingFinding(x: unknown, where: string): NativeMarkingFinding {
   if (!text.trim()) fail(`${where}.says.text`);
   const facts = findingFact(o.facts, `${where}.facts`);
   if (facts === null || typeof facts !== 'object' || Array.isArray(facts)) fail(`${where}.facts`);
+  if (lane === 'authority') authorityFacts(template, o.facts, `${where}.facts`);
   let asks: NativeFindingAsk | null = null;
   const expected = ASKING_TEMPLATES[template];
   if (o.asks !== null) {
@@ -1822,7 +1880,12 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
     'marking findings binding',
   );
   const { scope_id: _scope, ...binding } = sourceMarkingBinding({ ...b, scope_id: '0' });
-  const lanes = keys(o.lanes, ['banner', 'portion'], 'marking findings lanes');
+  const laneNames = [
+    'banner',
+    'portion',
+    ...(Object.hasOwn(object(o.lanes, 'marking findings lanes'), 'authority') ? ['authority'] : []),
+  ];
+  const lanes = keys(o.lanes, laneNames, 'marking findings lanes');
   const lane = (x: unknown, where: string) => oneOf(x, ['complete', 'partial'] as const, where);
   const answers = arr(o.answers, 'marking findings answers').map((a, i) =>
     holdAnswer(a, `marking findings answer ${i}`),
@@ -1852,14 +1915,20 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
   const result: NativeMarkingFindingsView = {
     schema: 'knitli.native-marking-findings.v1',
     binding,
-    lanes: { banner: lane(lanes.banner, 'lanes.banner'), portion: lane(lanes.portion, 'lanes.portion') },
+    lanes: {
+      banner: lane(lanes.banner, 'lanes.banner'),
+      portion: lane(lanes.portion, 'lanes.portion'),
+      ...(Object.hasOwn(lanes, 'authority') ? { authority: lane(lanes.authority, 'lanes.authority') } : {}),
+    },
     answers,
     ...(usInformation ? { us_information: usInformation } : {}),
     items,
     ...(limits ? { limits } : {}),
   };
-  if (limits && result.lanes.banner === 'complete' && result.lanes.portion === 'complete')
+  if (limits && Object.values(result.lanes).every((state) => state === 'complete'))
     fail('marking findings reached a limit with every lane complete');
+  if (!result.lanes.authority && items.some((item) => item.lane === 'authority'))
+    fail('marking findings carry an authority block row with no authority lane');
   freezeTree(result);
   acceptedFindingViews.add(result);
   return result;

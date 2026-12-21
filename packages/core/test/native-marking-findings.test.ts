@@ -246,3 +246,91 @@ void test('the reader refuses limits that disagree with themselves', () => {
   ];
   for (const [what, edit, error] of refused) assert.throws(() => read(edited('limit', edit)), error, what);
 });
+
+const sourceListRow = () => ({
+  lane: 'authority',
+  template: 'source_list_needed',
+  severity: 'error',
+  attention: { outcome: 'available', needs_person: 'none', blocks: 'never' },
+  anchor: { scope_id: null, span: { start: '900', end: '918' } },
+  says: {
+    text: 'This Derived From line names one source, but the document draws on 2. Every source must be listed on or with the document, each with its own Declassify On.',
+  },
+  proposed_level: null,
+  facts: {
+    sources: [
+      {
+        derived_from: { start: '900', end: '918' },
+        declassify_on: { start: '933', end: '941' },
+        declassify_on_kind: 'written',
+      },
+      { derived_from: { start: '990', end: '1008' }, declassify_on: null, declassify_on_kind: 'event' },
+    ],
+  },
+  asks: null,
+});
+const withAuthority = (edit: (wire: Record<string, any>) => void = () => {}) =>
+  edited('orcon', (w) => {
+    w.lanes.authority = 'complete';
+    w.items.push(sourceListRow());
+    edit(w);
+  });
+
+void test('an authority block row carries the generated source list and never an event span', () => {
+  const view = read(withAuthority());
+  assert.equal(view.lanes.authority, 'complete');
+  const row = view.items.at(-1)!;
+  assert.equal(row.lane, 'authority');
+  assert.equal(row.template, 'source_list_needed');
+  assert.deepEqual(row.attention, { outcome: 'available', needs_person: 'none', blocks: 'never' });
+  const facts = row.facts as { sources: { declassify_on_kind: string; declassify_on: unknown }[] };
+  assert.deepEqual(
+    facts.sources.map((line) => [line.declassify_on_kind, line.declassify_on === null]),
+    [
+      ['written', false],
+      ['event', true],
+    ],
+  );
+  assert.equal(read(raw('orcon')).lanes.authority, undefined, 'an engine without the lane still reads');
+});
+
+void test('the reader refuses authority block rows that disagree with themselves', () => {
+  const last = (w: Record<string, any>) => w.items[w.items.length - 1];
+  const refused: [string, (wire: Record<string, any>) => void, RegExp][] = [
+    ['an authority template in the portion lane', (w) => (last(w).lane = 'portion'), /lane/],
+    ['an authority row with no authority lane', (w) => delete w.lanes.authority, /no authority lane/],
+    [
+      'an event that sends its span',
+      (w) => (last(w).facts.sources[1].declassify_on = { start: '1', end: '2' }),
+      /declassify_on/,
+    ],
+    ['a written value with no span', (w) => (last(w).facts.sources[0].declassify_on = null), /declassify_on/],
+    ['a list of one source', (w) => last(w).facts.sources.pop(), /sources/],
+    [
+      'an unknown instruction kind',
+      (w) => (last(w).facts.sources[0].declassify_on_kind = 'guessed'),
+      /declassify_on_kind/,
+    ],
+    [
+      'a shorter value with no event flag',
+      (w) => {
+        last(w).template = 'declassify_on_shorter';
+        last(w).facts = { written: { start: '1', end: '2' }, longest: { start: '3', end: '4' } };
+      },
+      /keys/,
+    ],
+    ['an unknown authority lane state', (w) => (w.lanes.authority = 'skipped'), /lanes/],
+  ];
+  for (const [what, edit, error] of refused) assert.throws(() => read(withAuthority(edit)), error, what);
+  const shorter = read(
+    withAuthority((w) => {
+      last(w).template = 'declassify_on_shorter';
+      last(w).facts = {
+        written: { start: '933', end: '941' },
+        written_is_event: false,
+        longest: { start: '1023', end: '1031' },
+      };
+    }),
+  );
+  assert.equal(shorter.items.at(-1)!.template, 'declassify_on_shorter');
+});
