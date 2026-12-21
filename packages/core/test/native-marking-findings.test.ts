@@ -28,7 +28,8 @@ type Fixture =
   | 'limit'
   | 'authority'
   | 'repeated'
-  | 'required';
+  | 'required'
+  | 'nato-owner';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -130,6 +131,15 @@ void test('a control a portion needs and leaves out is a portion row naming the 
   assert.equal(row.attention, null);
   assert.equal(row.facts.control, 'NOFORN');
   assert.deepEqual(row.facts.cause, row.anchor.span);
+});
+
+void test('a NATO control on a U.S. portion that does not name NATO is a portion row at the control', () => {
+  const row = read(raw('nato-owner')).items.find((f) => f.template === 'nato_owner_missing')!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'error');
+  assert.equal(row.attention, null);
+  assert.deepEqual(row.facts.control, row.anchor.span);
+  assert.match(row.says.text, /must also carry FGI NATO\.$/);
 });
 
 void test('the reader refuses findings that disagree with themselves', () => {
