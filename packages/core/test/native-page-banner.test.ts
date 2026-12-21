@@ -68,7 +68,7 @@ void test('the engine bytes for a page under a disagreeing banner carry the SECR
           { tokens: [{ t: '//NOT ' }, { t: 'RELEASABLE ' }, { t: 'TO ' }, { t: 'FOREIGN ' }, { t: 'NATIONALS' }] },
         ],
       },
-      ism: null,
+      ism: { classification: 'S', ownerProducer: 'USA', disseminationControls: 'NF' },
     },
   });
   assert.equal(dated2005.proposed.outcome === 'generated' && dated2005.proposed.text, 'SECRET//NOFORN');
