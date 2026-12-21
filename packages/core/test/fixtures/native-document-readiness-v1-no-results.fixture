@@ -1,1 +1,1 @@
-{"schema":"knitli.native-document-readiness.v1","version":1,"status":"incomplete","one_snapshot":false,"basis":null,"lanes":[],"marking_findings":null,"signed_off_unread":[],"omitted_lanes":["authority_block","marking_findings"]}
+{"schema":"knitli.native-document-readiness.v1","version":1,"status":"incomplete","one_snapshot":false,"basis":null,"lanes":[],"marking_findings":null,"required_pieces":null,"missing_pieces":[],"signed_off_unread":[],"omitted_lanes":["authority_block","marking_findings","required_pieces"]}

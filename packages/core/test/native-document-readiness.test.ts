@@ -14,7 +14,7 @@ import {
 } from '../src/state.ts';
 import type { Doc, Evaluation } from '../src/types.ts';
 
-type Fixture = 'no-results' | 'not-ready' | 'signed-off';
+type Fixture = 'no-results' | 'not-ready' | 'signed-off' | 'missing-pieces';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-document-readiness-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeDocumentReadinessJson(text, 65_536);
@@ -23,14 +23,8 @@ const edited = (name: Fixture, edit: (wire: Record<string, any>) => void): strin
   edit(wire);
   return JSON.stringify(wire);
 };
-/**
- * No real query gives a Ready authority block lane yet, so the ready verdict is the signed-off engine bytes with
- * that lane not applicable (no authority block to examine) and the status the lanes then give.
- */
-const readyText = edited('signed-off', (w) => {
-  w.lanes[0].readiness = { kind: 'not_applicable' };
-  w.status = 'ready';
-});
+/** The signed-off engine bytes are ready: the engine read the authority block and the banners from the text. */
+const readyText = raw('signed-off');
 const doc = (verdict: ReturnType<typeof read> | undefined, extra: Partial<Doc['document']> = {}): Doc => ({
   findings: [],
   document: { blocking: [], artifacts: [], native_document_readiness: verdict, ...extra },
@@ -45,21 +39,31 @@ void test('the engine bytes parse, and the verdict keeps the sign-offs by place 
   assert.deepEqual(notReady.signed_off_unread, []);
   const signed = read(raw('signed-off'));
   assert.equal(signed.marking_findings, 'ready');
-  assert.equal(signed.status, 'incomplete', 'the authority block lane was not requested');
+  assert.equal(signed.required_pieces, 'ready');
+  assert.equal(signed.status, 'ready', 'an authority block lane that was not requested counts for nothing');
   assert.deepEqual(
     signed.signed_off_unread.map((s) => [s.start, s.end]),
     [
       ['0', '30'],
-      ['61', '91'],
+      ['140', '170'],
     ],
   );
+  const missing = read(raw('missing-pieces'));
+  assert.equal(missing.marking_findings, 'ready');
+  assert.equal(missing.required_pieces, 'not_ready');
+  assert.equal(missing.status, 'not_ready');
+  assert.deepEqual(missing.missing_pieces, [
+    { piece: 'page_banner', contribution_id: 'c1', start: '107', end: '114' },
+    { piece: 'authority_block', source_id: 'memo', lines: ['derived_from_or_reason'] },
+  ]);
+  assert.ok(!raw('missing-pieces').includes('J. Smith'), 'the verdict never quotes the authority block');
   assert.ok(!raw('signed-off').includes('SAR-BP'), 'the verdict never quotes the unread marking');
 });
 
 void test('the reader refuses a verdict that disagrees with itself', () => {
   const refused = (why: string, edit: (wire: Record<string, any>) => void, name: Fixture = 'signed-off') =>
     assert.throws(() => read(edited(name, edit)), TypeError, why);
-  refused('a status better than its lanes', (w) => (w.status = 'ready'));
+  refused('a status better than its lanes', (w) => (w.status = 'ready'), 'not-ready');
   refused('a lane both given and omitted', (w) => w.omitted_lanes.push('authority_block'));
   refused('a basis on a verdict that is not one snapshot', (w) => (w.one_snapshot = false));
   refused('no basis on one snapshot', (w) => (w.basis = null));
@@ -74,7 +78,40 @@ void test('the reader refuses a verdict that disagrees with itself', () => {
   refused('another schema', (w) => (w.schema = 'knitli.native-document-readiness.v2'));
   refused('an unknown field', (w) => (w.extra = true));
   refused('a policy without archival mode', (w) => delete w.basis.policy.archival);
+  refused('a required pieces lane without the marking lane', (w) => {
+    w.marking_findings = null;
+    w.signed_off_unread = [];
+    w.omitted_lanes.push('marking_findings');
+  });
+  refused('a lane not requested that counts once the pieces lane is gone', (w) => {
+    w.required_pieces = null;
+    w.omitted_lanes.push('required_pieces');
+  });
+  refused('missing pieces on a ready pieces lane', (w) =>
+    w.missing_pieces.push({ piece: 'authority_block', source_id: 'memo', lines: ['declassify_on'] }),
+  );
+  refused('a not-ready pieces lane with nothing missing', (w) => (w.missing_pieces = []), 'missing-pieces');
+  refused(
+    'an authority block line repeated',
+    (w) => w.missing_pieces[1].lines.push('derived_from_or_reason'),
+    'missing-pieces',
+  );
+  refused('an unknown authority block line', (w) => (w.missing_pieces[1].lines = ['reason']), 'missing-pieces');
+  refused(
+    'a missing piece on a source it did not read',
+    (w) => (w.missing_pieces[1].source_id = 'other'),
+    'missing-pieces',
+  );
+  refused('a page banner span backwards', (w) => (w.missing_pieces[0].start = '999'), 'missing-pieces');
+  refused('a status better than its pieces', (w) => (w.status = 'ready'), 'missing-pieces');
   assert.doesNotThrow(() => read(readyText));
+  assert.doesNotThrow(() =>
+    read(
+      edited('signed-off', (w) => {
+        w.required_pieces = 'not_applicable';
+      }),
+    ),
+  );
 });
 
 void test('effectiveReady reads the engine verdict and keeps its own currentness and write checks', () => {
@@ -112,7 +149,7 @@ void test('effectiveReady reads the engine verdict and keeps its own currentness
 });
 
 void test('a verdict that is not ready, or incomplete, never makes the document ready', () => {
-  for (const name of ['not-ready', 'signed-off', 'no-results'] as const) {
+  for (const name of ['not-ready', 'missing-pieces', 'no-results'] as const) {
     const verdict = read(raw(name));
     const currentBasis = documentReadinessEvaluationBasis(verdict) ?? undefined;
     assert.equal(effectiveReady(view(doc(verdict)), { currentBasis }), false, name);
