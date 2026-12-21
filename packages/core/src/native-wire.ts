@@ -1678,14 +1678,18 @@ export type NativeAuthorityFacts =
  * The facts of a `declassify_on_repeated` row: one authority block carries a second Declassify On line at `repeat`
  * after the one at `first`. `same_value` says both hold the same value, so the repeat only has to go. When they
  * differ, `longest` is where the value with the longest protection among the document's sources is written, when
- * the engine could settle it; the block keeps that one. `first_is_event` and `repeat_is_event` say a line carries an
- * event, which the host must not quote.
+ * the engine could settle it; the block keeps that one. `first_kind` and `repeat_kind` say what each line holds:
+ * `written`, a value the host may quote; `event`, an event, which the host must not quote; or `unread`, a value the
+ * engine could not read, which the host must not quote either. A block with an unread line never has the same value
+ * or a value to keep: the person checks the source.
  */
+/** What one Declassify On line of a `declassify_on_repeated` row holds. */
+export type NativeInstructionLine = 'written' | 'event' | 'unread';
 export type NativeRepeatedDeclassifyOnFacts = {
   first: NativeFindingSpan;
   repeat: NativeFindingSpan;
-  first_is_event: boolean;
-  repeat_is_event: boolean;
+  first_kind: NativeInstructionLine;
+  repeat_kind: NativeInstructionLine;
   same_value: boolean;
   longest: NativeFindingSpan | null;
 };
@@ -1803,12 +1807,17 @@ function findingFact(x: unknown, where: string, depth = 0): NativeFindingFact {
 }
 function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, where: string): void {
   if (template === 'declassify_on_repeated') {
-    const o = keys(x, ['first', 'repeat', 'first_is_event', 'repeat_is_event', 'same_value', 'longest'], where);
+    const o = keys(x, ['first', 'repeat', 'first_kind', 'repeat_kind', 'same_value', 'longest'], where);
     const first = findingSpan(o.first, `${where}.first`);
     const repeat = findingSpan(o.repeat, `${where}.repeat`);
     if (BigInt(first.end) > BigInt(repeat.start)) fail(`${where}.repeat`);
-    for (const flag of ['first_is_event', 'repeat_is_event', 'same_value'] as const)
-      if (typeof o[flag] !== 'boolean') fail(`${where}.${flag}`);
+    const lines = ['written', 'event', 'unread'] as const;
+    const kinds = [
+      oneOf(o.first_kind, lines, `${where}.first_kind`),
+      oneOf(o.repeat_kind, lines, `${where}.repeat_kind`),
+    ];
+    if (typeof o.same_value !== 'boolean') fail(`${where}.same_value`);
+    if (kinds.includes('unread') && (o.same_value === true || o.longest !== null)) fail(`${where}.same_value`);
     if (o.longest !== null) {
       if (o.same_value === true) fail(`${where}.longest`);
       findingSpan(o.longest, `${where}.longest`);

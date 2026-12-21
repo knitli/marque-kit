@@ -387,7 +387,7 @@ const repeatedRow = (facts: Record<string, unknown>) => ({
 const span = (start: number, end: number) => ({ start: String(start), end: String(end) });
 
 void test('a repeated Declassify On row says where both lines are and whether they agree', () => {
-  const same = { first: span(10, 18), repeat: span(30, 38), first_is_event: false, repeat_is_event: false };
+  const same = { first: span(10, 18), repeat: span(30, 38), first_kind: 'written', repeat_kind: 'written' };
   const row = (facts: Record<string, unknown>) =>
     withAuthority((w) => (w.items[w.items.length - 1] = repeatedRow(facts)));
   assert.equal(
@@ -398,14 +398,28 @@ void test('a repeated Declassify On row says where both lines are and whether th
     read(row({ ...same, same_value: false, longest: span(30, 38) })).items.at(-1)!.facts.longest,
     span(30, 38),
   );
+  assert.deepEqual(
+    read(row({ ...same, repeat_kind: 'unread', same_value: false, longest: null })).items.at(-1)!.facts,
+    { ...same, repeat_kind: 'unread', same_value: false, longest: null },
+  );
   const refused: [string, Record<string, unknown>, RegExp][] = [
     ['a longest value beside the same value', { ...same, same_value: true, longest: span(30, 38) }, /longest/],
     ['a repeat before the first line', { ...same, repeat: span(0, 4), same_value: true, longest: null }, /repeat/],
     ['no same_value flag', { ...same, longest: null }, /keys/],
     [
-      'an event flag that is not a boolean',
-      { ...same, first_is_event: 'no', same_value: true, longest: null },
-      /first_is_event/,
+      'a line kind the kit does not know',
+      { ...same, first_kind: 'date', same_value: true, longest: null },
+      /first_kind/,
+    ],
+    [
+      'an unread line that has the same value',
+      { ...same, repeat_kind: 'unread', same_value: true, longest: null },
+      /same_value/,
+    ],
+    [
+      'an unread line with a value to keep',
+      { ...same, first_kind: 'unread', same_value: false, longest: span(30, 38) },
+      /same_value/,
     ],
   ];
   for (const [what, facts, error] of refused) assert.throws(() => read(row(facts)), error, what);
