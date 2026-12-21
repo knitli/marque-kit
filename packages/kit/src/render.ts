@@ -64,6 +64,8 @@ import {
   answered,
   canon,
   sameBasis,
+  sameOperativeBasis,
+  documentReadinessEvaluationBasis,
   effectiveReady,
   writeConfirmationToken,
   acceptedReplacements,
@@ -1616,9 +1618,12 @@ const AUTHORITY_LINE = {
 } as const;
 /** What the engine's verdict says a classified document still lacks, in plain words: its page banners and its
  *  authority block lines. Places only; the verdict never carries the text. */
-function missingPieces(doc: Doc): string[] {
+function missingPieces(doc: Doc, host: Host): string[] {
   const verdict = doc.document.native_document_readiness;
   if (!isParsedNativeDocumentReadiness(verdict) || verdict.required_pieces !== 'not_ready') return [];
+  // A verdict on another revision may name a piece the person has since written: say nothing it cannot stand behind.
+  const basis = documentReadinessEvaluationBasis(verdict);
+  if (basis === null || !sameOperativeBasis(basis, host.currentBasis)) return [];
   const pages = verdict.missing_pieces.filter((p) => p.piece === 'page_banner').length;
   const lines = verdict.missing_pieces.flatMap((p) => (p.piece === 'authority_block' ? p.lines : []));
   return [
@@ -1650,7 +1655,7 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
     const stuck = unwritable(doc, host);
     const isReady = ready(doc, h);
     const outstanding = holding(doc, host).length;
-    const missing = isReady ? [] : missingPieces(doc);
+    const missing = isReady ? [] : missingPieces(doc, h);
     g.append(
       el(
         'h3',

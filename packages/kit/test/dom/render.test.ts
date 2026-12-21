@@ -16,6 +16,7 @@ import {
   appendAct,
   acceptedReplacements,
   docView,
+  documentReadinessEvaluationBasis,
   empty,
   record,
   snapshot,
@@ -471,7 +472,8 @@ describe('no internal id reaches a person', () => {
         native_document_readiness: verdict('missing-pieces'),
       },
     };
-    const g = gate(lacking, { moment: 'finalize' });
+    const current = documentReadinessEvaluationBasis(lacking.document.native_document_readiness!)!;
+    const g = gate(lacking, { moment: 'finalize', currentBasis: current });
     const text = g.textContent ?? '';
     expect(text).toContain(
       'Not ready. A classified document needs a banner on every page and a complete authority block.',
@@ -482,6 +484,11 @@ describe('no internal id reaches a person', () => {
     ]);
     expect(text).not.toContain('derived_from_or_reason');
     expect(text).not.toContain('page_banner');
+
+    const stale = gate(lacking, { moment: 'finalize', currentBasis: { ...current, contextRevision: 'edited' } });
+    expect(stale.querySelector('.mq-missing')).toBeNull();
+    expect(stale.textContent).toContain('Marque needs to check the current document');
+    expect(gate(lacking, { moment: 'finalize' }).querySelector('.mq-missing')).toBeNull();
 
     const findingsOnly = {
       ...lacking,
