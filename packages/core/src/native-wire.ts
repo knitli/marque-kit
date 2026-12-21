@@ -2070,7 +2070,17 @@ export function usInformationAnswerFor(
 /** One snapshot verdict: `ready`, `not_ready` or `incomplete` (the worst wins, in that order). */
 export type NativeReadinessStatus = (typeof READINESS_STATUS)[number];
 /** A lane of the document verdict the engine reduces on its own. */
-export type NativeReadinessLane = 'authority_block' | 'marking_findings';
+export type NativeReadinessLane = 'authority_block' | 'marking_findings' | 'required_pieces';
+/** An authority block line a classified document must carry: Classified By, Derived From or Reason, Declassify On. */
+export type NativeAuthorityLine = 'classified_by' | 'derived_from_or_reason' | 'declassify_on';
+/**
+ * A required piece a classified document lacks (MD-0056): a page with no banner, at its first portion or, on a page
+ * with none, over the whole page (UTF-8 byte offsets as decimal strings); or the authority block lines a document
+ * leaves out or leaves blank.
+ */
+export type NativeMissingPiece =
+  | { piece: 'page_banner'; contribution_id: string; start: string | null; end: string | null }
+  | { piece: 'authority_block'; source_id: string; lines: NativeAuthorityLine[] };
 /**
  * The basis a document verdict was computed on: the sources read, the selection, the ICD 710 setting, the
  * production-date declarations and the answers the engine took. It holds identifiers and answers, never source text.
@@ -2106,9 +2116,41 @@ export type NativeDocumentReadiness = {
   basis: NativeDocumentReadinessBasis | null;
   lanes: { lane: 'authority_block'; readiness: NativeEvaluation['readiness'] }[];
   marking_findings: NativeReadinessStatus | null;
+  /**
+   * Whether a classified document carries its required pieces (every page banner, a complete authority block):
+   * `not_applicable` on an unclassified document, `null` when the marking lane was not given. When it is given, an
+   * authority block lane that was not requested counts for nothing: the engine read the block from the text.
+   */
+  required_pieces: NativeReadinessStatus | 'not_applicable' | null;
+  missing_pieces: NativeMissingPiece[];
   signed_off_unread: NativeSignedOffUnread[];
   omitted_lanes: NativeReadinessLane[];
 };
+const AUTHORITY_LINES = ['classified_by', 'derived_from_or_reason', 'declassify_on'] as const;
+function missingPiece(x: unknown, where: string, basis: NativeDocumentReadinessBasis | null): NativeMissingPiece {
+  const kind = oneOf(object(x, where).piece, ['page_banner', 'authority_block'] as const, `${where}.piece`);
+  if (kind === 'page_banner') {
+    const o = keys(x, ['piece', 'contribution_id', 'start', 'end'], where);
+    const row = {
+      piece: kind,
+      contribution_id: str(o.contribution_id, `${where}.contribution_id`),
+      start: o.start === null ? null : safeDecimal(o.start, `${where}.start`),
+      end: o.end === null ? null : safeDecimal(o.end, `${where}.end`),
+    };
+    if ((row.start === null) !== (row.end === null)) fail(`${where} span`);
+    if (row.start !== null && row.end !== null && BigInt(row.start) > BigInt(row.end)) fail(`${where} order`);
+    if (basis && !basis.source_revisions.some((s) => s.contribution_id === row.contribution_id))
+      fail(`${where}: a page banner on a source the verdict did not read`);
+    return row;
+  }
+  const o = keys(x, ['piece', 'source_id', 'lines'], where);
+  const lines = arr(o.lines, `${where}.lines`).map((l) => oneOf(l, AUTHORITY_LINES, `${where}.lines`));
+  if (lines.length === 0 || new Set(lines).size !== lines.length) fail(`${where}.lines`);
+  const source_id = str(o.source_id, `${where}.source_id`);
+  if (basis && !basis.source_revisions.some((s) => s.source_id === source_id))
+    fail(`${where}: an authority block on a source the verdict did not read`);
+  return { piece: kind, source_id, lines };
+}
 const READINESS_ORDER: Record<NativeReadinessStatus, number> = { ready: 0, not_ready: 1, incomplete: 2 };
 const laneStatus = (readiness: NativeEvaluation['readiness']): NativeReadinessStatus | null =>
   readiness.kind === 'supported' ? readiness.status : readiness.kind === 'not_applicable' ? null : 'incomplete';
@@ -2173,7 +2215,8 @@ export function isParsedNativeDocumentReadiness(value: unknown): value is Native
 /**
  * Parse the engine's whole-document verdict. The reader refuses a verdict whose status is not the worst of its
  * lanes, a lane both given and omitted, a basis on a verdict that is not one snapshot (or none on one that is),
- * and a sign-off without a marking lane or on a source the verdict did not read.
+ * a sign-off without a marking lane or on a source the verdict did not read, a required pieces lane given without
+ * the marking lane (or the reverse), and missing pieces that disagree with that lane.
  */
 export function parseNativeDocumentReadinessJson(text: string, maxBytes: number): NativeDocumentReadiness {
   const where = 'document readiness';
@@ -2187,6 +2230,8 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
       'basis',
       'lanes',
       'marking_findings',
+      'required_pieces',
+      'missing_pieces',
       'signed_off_unread',
       'omitted_lanes',
     ],
@@ -2208,6 +2253,16 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
   if (lanes.length > 1) fail(`${where}.lanes repeated`);
   const marking_findings =
     o.marking_findings === null ? null : oneOf(o.marking_findings, READINESS_STATUS, `${where}.marking_findings`);
+  const required_pieces =
+    o.required_pieces === null
+      ? null
+      : oneOf(o.required_pieces, [...READINESS_STATUS, 'not_applicable'] as const, `${where}.required_pieces`);
+  if ((required_pieces === null) !== (marking_findings === null)) fail(`${where}: required pieces lane`);
+  const missing_pieces = arr(o.missing_pieces, `${where}.missing_pieces`).map((r, i) =>
+    missingPiece(r, `${where}.missing_pieces ${i}`, basis),
+  );
+  if (missing_pieces.length > 0 !== (required_pieces === 'not_ready'))
+    fail(`${where}: missing pieces disagree with the required pieces lane`);
   const signed = arr(o.signed_off_unread, `${where}.signed_off_unread`);
   if (signed.length > 0 && (marking_findings === null || basis === null))
     fail(`${where}: sign-offs without a marking lane`);
@@ -2215,14 +2270,18 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
     ? signed.map((r, i) => signedOffUnread(r, `${where}.signed_off_unread ${i}`, basis))
     : [];
   const omitted_lanes = arr(o.omitted_lanes, `${where}.omitted_lanes`).map((l) =>
-    oneOf(l, ['authority_block', 'marking_findings'] as const, `${where}.omitted_lanes`),
+    oneOf(l, ['authority_block', 'marking_findings', 'required_pieces'] as const, `${where}.omitted_lanes`),
   );
   if (new Set(omitted_lanes).size !== omitted_lanes.length) fail(`${where}.omitted_lanes repeated`);
   if (omitted_lanes.includes('authority_block') === (lanes.length === 1)) fail(`${where}: authority block lane`);
   if (omitted_lanes.includes('marking_findings') !== (marking_findings === null)) fail(`${where}: marking lane`);
+  if (omitted_lanes.includes('required_pieces') !== (required_pieces === null)) fail(`${where}: required pieces lane`);
   const worst = [
-    ...lanes.map((l) => laneStatus(l.readiness)),
+    ...lanes.map((l) =>
+      required_pieces !== null && l.readiness.kind === 'not_requested' ? null : laneStatus(l.readiness),
+    ),
     marking_findings,
+    required_pieces === 'not_applicable' ? null : required_pieces,
     ...(omitted_lanes.length > 0 || !one_snapshot ? ['incomplete' as const] : []),
   ]
     .filter((v): v is NativeReadinessStatus => v !== null)
@@ -2236,6 +2295,8 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
     basis,
     lanes,
     marking_findings,
+    required_pieces,
+    missing_pieces,
     signed_off_unread,
     omitted_lanes,
   };
