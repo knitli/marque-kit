@@ -1422,7 +1422,7 @@ export function sourceList(finding: NativeMarkingFinding, text: string): HTMLEle
   );
   const list = el('ol', 'mq-rows');
   for (const entry of entries) {
-    const item = el('li', 'mq-row-item');
+    const item = el('li', 'mq-source-line');
     item.append(el('span', 'mq-p', entry.source));
     item.append(
       el(

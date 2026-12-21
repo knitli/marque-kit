@@ -47,4 +47,6 @@ test('the source list shows each source with its own Declassify On and never quo
   expect(list.textContent).not.toContain('closing');
   expect(list.textContent).not.toContain('Multiple Sources');
   expect(list.outerHTML).not.toMatch(/style=/);
+  expect(list.querySelectorAll('li.mq-source-line')).toHaveLength(2);
+  expect(list.querySelector('.mq-row-item'), 'not a clickable finding row').toBeNull();
 });
