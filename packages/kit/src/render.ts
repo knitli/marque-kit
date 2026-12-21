@@ -42,7 +42,7 @@ import type {
   NativeMarkingFinding,
   NativeSemanticResultSupportKind,
 } from '@knitli/marque-kit-core/native-wire';
-import { sourceListFor, sourceListText } from '@knitli/marque-kit-core/native-wire';
+import { isParsedNativeDocumentReadiness, sourceListFor, sourceListText } from '@knitli/marque-kit-core/native-wire';
 import { render as mark, settle, resettle, relabel, el, button } from './marking.ts';
 import {
   appendAcknowledgementIssue,
@@ -64,6 +64,8 @@ import {
   answered,
   canon,
   sameBasis,
+  sameOperativeBasis,
+  documentReadinessEvaluationBasis,
   effectiveReady,
   writeConfirmationToken,
   acceptedReplacements,
@@ -1609,6 +1611,27 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
 }
 
 /* ── C10 · finalize gate ─────────────────────────────────────────────── */
+const AUTHORITY_LINE = {
+  classified_by: 'The authority block needs a Classified By line.',
+  derived_from_or_reason: 'The authority block needs a Derived From line, or a Reason line.',
+  declassify_on: 'The authority block needs a Declassify On line.',
+} as const;
+/** What the engine's verdict says a classified document still lacks, in plain words: its page banners and its
+ *  authority block lines. Places only; the verdict never carries the text. */
+function missingPieces(doc: Doc, host: Host): string[] {
+  const verdict = doc.document.native_document_readiness;
+  if (!isParsedNativeDocumentReadiness(verdict) || verdict.required_pieces !== 'not_ready') return [];
+  // A verdict on another revision may name a piece the person has since written: say nothing it cannot stand behind.
+  const basis = documentReadinessEvaluationBasis(verdict);
+  if (basis === null || !sameOperativeBasis(basis, host.currentBasis)) return [];
+  const pages = verdict.missing_pieces.filter((p) => p.piece === 'page_banner').length;
+  const lines = verdict.missing_pieces.flatMap((p) => (p.piece === 'authority_block' ? p.lines : []));
+  return [
+    ...(pages ? [pages === 1 ? 'A page has no banner.' : `${plural(pages, 'page has', 'pages have')} no banner.`] : []),
+    ...[...new Set(lines)].map((line) => AUTHORITY_LINE[line]),
+  ];
+}
+
 /** The Needs-you section with defer removed, in the pane's own words, with
  *  the answers inline. The host calls it at its real moment; pass that moment
  *  as host.moment ('finalize' when it isn't one of the gate moments). */
@@ -1632,6 +1655,7 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
     const stuck = unwritable(doc, host);
     const isReady = ready(doc, h);
     const outstanding = holding(doc, host).length;
+    const missing = isReady ? [] : missingPieces(doc, h);
     g.append(
       el(
         'h3',
@@ -1644,9 +1668,16 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
               ? 'Ready to finalize.'
               : outstanding
                 ? `Not ready. ${plural(outstanding, 'write or check is', 'writes or checks are')} waiting for confirmation.`
-                : 'Not ready. Marque needs to check the current document and confirm that changes were saved.',
+                : missing.length
+                  ? 'Not ready. A classified document needs a banner on every page and a complete authority block.'
+                  : 'Not ready. Marque needs to check the current document and confirm that changes were saved.',
       ),
     );
+    if (!n && !stuck && !isReady && !outstanding && missing.length) {
+      const list = el('ul', 'mq-missing');
+      missing.forEach((line) => list.append(el('li', 'mq-missing-item', line)));
+      g.append(list);
+    }
     will.forEach((a) => g.append(artifact(a, h, doc)));
     decided.forEach((f) => g.append(card(f, h)));
     return g;
