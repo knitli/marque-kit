@@ -1591,8 +1591,13 @@ const MARKING_FINDING_TEMPLATES = [
   'out_of_order',
   'declassify_on_shorter',
   'source_list_needed',
+  'declassify_on_repeated',
 ] as const;
-const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = ['declassify_on_shorter', 'source_list_needed'];
+const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
+  'declassify_on_shorter',
+  'source_list_needed',
+  'declassify_on_repeated',
+];
 const findingLane = (template: NativeMarkingFindingTemplate): NativeMarkingFinding['lane'] =>
   AUTHORITY_TEMPLATES.includes(template)
     ? 'authority'
@@ -1666,7 +1671,23 @@ export type NativeSourceListLine = {
  */
 export type NativeAuthorityFacts =
   | { written: NativeFindingSpan; written_is_event: boolean; longest: NativeFindingSpan }
-  | { sources: NativeSourceListLine[] };
+  | { sources: NativeSourceListLine[] }
+  | NativeRepeatedDeclassifyOnFacts;
+/**
+ * The facts of a `declassify_on_repeated` row: one authority block carries a second Declassify On line at `repeat`
+ * after the one at `first`. `same_value` says both hold the same value, so the repeat only has to go. When they
+ * differ, `longest` is where the value with the longest protection among the document's sources is written, when
+ * the engine could settle it; the block keeps that one. `first_is_event` and `repeat_is_event` say a line carries an
+ * event, which the host must not quote.
+ */
+export type NativeRepeatedDeclassifyOnFacts = {
+  first: NativeFindingSpan;
+  repeat: NativeFindingSpan;
+  first_is_event: boolean;
+  repeat_is_event: boolean;
+  same_value: boolean;
+  longest: NativeFindingSpan | null;
+};
 export type NativeMarkingFindingsBinding = Omit<NativeSourceMarkingBinding, 'scope_id'>;
 /**
  * The banner, portion and authority block findings of one bound source, in source order. A lane is `partial` when
@@ -1780,6 +1801,19 @@ function findingFact(x: unknown, where: string, depth = 0): NativeFindingFact {
   return out;
 }
 function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, where: string): void {
+  if (template === 'declassify_on_repeated') {
+    const o = keys(x, ['first', 'repeat', 'first_is_event', 'repeat_is_event', 'same_value', 'longest'], where);
+    const first = findingSpan(o.first, `${where}.first`);
+    const repeat = findingSpan(o.repeat, `${where}.repeat`);
+    if (BigInt(first.end) > BigInt(repeat.start)) fail(`${where}.repeat`);
+    for (const flag of ['first_is_event', 'repeat_is_event', 'same_value'] as const)
+      if (typeof o[flag] !== 'boolean') fail(`${where}.${flag}`);
+    if (o.longest !== null) {
+      if (o.same_value === true) fail(`${where}.longest`);
+      findingSpan(o.longest, `${where}.longest`);
+    }
+    return;
+  }
   if (template === 'declassify_on_shorter') {
     const o = keys(x, ['written', 'written_is_event', 'longest'], where);
     findingSpan(o.written, `${where}.written`);
@@ -1932,6 +1966,65 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
   freezeTree(result);
   acceptedFindingViews.add(result);
   return result;
+}
+/** One line of a generated source list, quoted from the source text the host holds. */
+export type SourceListEntry = {
+  /** The source's Derived From value as written, with runs of white space folded to one space. */
+  source: string;
+  /** Its own Declassify On as written, or null for an event (never quoted) or a block with none. */
+  declassify_on: string | null;
+  declassify_on_kind: NativeListedInstruction;
+};
+const sourceBytes = new TextEncoder();
+const sourceText = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+function quotedSpan(bytes: Uint8Array, span: NativeFindingSpan, where: string): string {
+  const start = Number(span.start);
+  const end = Number(span.end);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end > bytes.length) fail(`${where} outside text`);
+  let value: string;
+  try {
+    value = sourceText.decode(bytes.subarray(start, end));
+  } catch {
+    return fail(`${where} splits a character`);
+  }
+  const folded = value.split(/\s+/u).filter(Boolean).join(' ');
+  if (!folded) fail(`${where} empty`);
+  return folded;
+}
+/**
+ * The source list a `source_list_needed` row generated, quoted from `text`, the source the host bound the findings
+ * to. Spans are UTF-8 byte offsets into that text. An event is never quoted: its words are content, so its line
+ * carries `declassify_on: null` with `declassify_on_kind: 'event'`. Throws on another template, or a span that falls
+ * outside `text` or inside a character.
+ */
+export function sourceListFor(finding: NativeMarkingFinding, text: string): SourceListEntry[] {
+  if (finding.template !== 'source_list_needed') fail('source list: not a source_list_needed row');
+  const bytes = sourceBytes.encode(text);
+  const { sources } = finding.facts as unknown as { sources: NativeSourceListLine[] };
+  return sources.map((line, i) => ({
+    source: quotedSpan(bytes, line.derived_from, `source list[${i}].derived_from`),
+    declassify_on:
+      line.declassify_on_kind === 'written' && line.declassify_on
+        ? quotedSpan(bytes, line.declassify_on, `source list[${i}].declassify_on`)
+        : null,
+    declassify_on_kind: line.declassify_on_kind,
+  }));
+}
+/**
+ * The source list as plain text to keep on or with the document, one numbered line per source with its own
+ * Declassify On. An event or a missing value is described, never quoted.
+ */
+export function sourceListText(entries: readonly SourceListEntry[]): string {
+  const lines = entries.map((entry, i) => {
+    const declassify =
+      entry.declassify_on_kind === 'written'
+        ? `Declassify On: ${entry.declassify_on}`
+        : entry.declassify_on_kind === 'event'
+          ? 'Declassify On: an event, as written in its authority block'
+          : 'no Declassify On in its authority block';
+    return `${i + 1}. ${entry.source} (${declassify})`;
+  });
+  return ['Sources:', ...lines].join('\n');
 }
 /**
  * The answers that record the disposition a finding's question names in `asks.answer`, one per item, at the

@@ -414,6 +414,17 @@
 .mq-row-item.mq-undo:hover {
   background: none;
 }
+/* One line of a generated source list: read-only, so full width and no pointer. */
+.mq-source-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mq-unit);
+  padding: calc(var(--mq-unit) * 2.5) calc(var(--mq-unit) * 3);
+  min-width: 0;
+}
+.mq-source-line + .mq-source-line {
+  border-top: var(--mq-border-hair) solid var(--mq-rule);
+}
 .mq-row-detail {
   padding: 0 calc(var(--mq-unit) * 3) calc(var(--mq-unit) * 3);
   border-top: 0;

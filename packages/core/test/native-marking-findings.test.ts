@@ -14,6 +14,8 @@ import {
   parseNativeMarkingFindingsJson,
   parseNativePageBannerJson,
   parseNativeSourceMarkingV3Json,
+  sourceListFor,
+  sourceListText,
   usInformationAnswerFor,
 } from '../src/native-wire.ts';
 
@@ -24,7 +26,8 @@ type Fixture =
   | 'us-information'
   | 'us-information-answered'
   | 'limit'
-  | 'authority';
+  | 'authority'
+  | 'repeated';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -363,4 +366,104 @@ void test('the engine sends the source list as spans, with an event left unquote
   );
   assert.equal(facts.sources[1]!.declassify_on, null);
   assert.ok(!raw('authority').includes('closing'), 'no event words on the wire');
+});
+
+const repeatedRow = (facts: Record<string, unknown>) => ({
+  ...sourceListRow(),
+  template: 'declassify_on_repeated',
+  says: { text: 'This authority block has two Declassify On lines.' },
+  facts,
+});
+const span = (start: number, end: number) => ({ start: String(start), end: String(end) });
+
+void test('a repeated Declassify On row says where both lines are and whether they agree', () => {
+  const same = { first: span(10, 18), repeat: span(30, 38), first_is_event: false, repeat_is_event: false };
+  const row = (facts: Record<string, unknown>) =>
+    withAuthority((w) => (w.items[w.items.length - 1] = repeatedRow(facts)));
+  assert.equal(
+    read(row({ ...same, same_value: true, longest: null })).items.at(-1)!.template,
+    'declassify_on_repeated',
+  );
+  assert.deepEqual(
+    read(row({ ...same, same_value: false, longest: span(30, 38) })).items.at(-1)!.facts.longest,
+    span(30, 38),
+  );
+  const refused: [string, Record<string, unknown>, RegExp][] = [
+    ['a longest value beside the same value', { ...same, same_value: true, longest: span(30, 38) }, /longest/],
+    ['a repeat before the first line', { ...same, repeat: span(0, 4), same_value: true, longest: null }, /repeat/],
+    ['no same_value flag', { ...same, longest: null }, /keys/],
+    [
+      'an event flag that is not a boolean',
+      { ...same, first_is_event: 'no', same_value: true, longest: null },
+      /first_is_event/,
+    ],
+  ];
+  for (const [what, facts, error] of refused) assert.throws(() => read(row(facts)), error, what);
+});
+
+const byteSpan = (text: string, part: string, from = 0) => {
+  const at = text.indexOf(part, from);
+  assert.ok(at >= 0, part);
+  const bytes = (value: string) => new TextEncoder().encode(value).length;
+  return span(bytes(text.slice(0, at)), bytes(text.slice(0, at + part.length)));
+};
+
+void test('the source list is quoted from the source text by byte span, and an event stays unquoted', () => {
+  const text =
+    'SECRET//NOFORN\nCafé note — Derived From: Source A,\n   20130108\nDeclassify On: 20380108\n' +
+    'Derived From: Source B, 20150101\nDeclassify On: 25X1, closing of the office\n' +
+    'Derived From: Source E, 20160101\n';
+  const row = read(
+    withAuthority((w) => {
+      w.items[w.items.length - 1].facts.sources = [
+        {
+          derived_from: byteSpan(text, 'Source A,\n   20130108'),
+          declassify_on: byteSpan(text, '20380108'),
+          declassify_on_kind: 'written',
+        },
+        { derived_from: byteSpan(text, 'Source B, 20150101'), declassify_on: null, declassify_on_kind: 'event' },
+        { derived_from: byteSpan(text, 'Source E, 20160101'), declassify_on: null, declassify_on_kind: 'unwritten' },
+      ];
+    }),
+  ).items.at(-1)!;
+  const entries = sourceListFor(row, text);
+  assert.deepEqual(entries, [
+    { source: 'Source A, 20130108', declassify_on: '20380108', declassify_on_kind: 'written' },
+    { source: 'Source B, 20150101', declassify_on: null, declassify_on_kind: 'event' },
+    { source: 'Source E, 20160101', declassify_on: null, declassify_on_kind: 'unwritten' },
+  ]);
+  assert.equal(
+    sourceListText(entries),
+    'Sources:\n' +
+      '1. Source A, 20130108 (Declassify On: 20380108)\n' +
+      '2. Source B, 20150101 (Declassify On: an event, as written in its authority block)\n' +
+      '3. Source E, 20160101 (no Declassify On in its authority block)',
+  );
+  assert.ok(!sourceListText(entries).includes('closing'), 'no event words in the list');
+  assert.throws(() => sourceListFor(row, 'short'), /outside text/);
+  const cafe = new TextEncoder().encode(text.slice(0, text.indexOf('é'))).length;
+  const split = {
+    ...row,
+    facts: {
+      sources: [{ derived_from: span(cafe, cafe + 1), declassify_on: null, declassify_on_kind: 'unwritten' }],
+    },
+  };
+  assert.throws(() => sourceListFor(split as typeof row, text), /splits a character/);
+  assert.throws(() => sourceListFor({ ...row, template: 'declassify_on_shorter' }, text), /source_list_needed/);
+});
+
+void test('the engine sends a repeated Declassify On line with the value to keep, or asks when it cannot settle it', () => {
+  const view = read(raw('repeated'));
+  assert.equal(view.lanes.authority, 'complete');
+  const rows = view.items.filter((row) => row.template === 'declassify_on_repeated');
+  assert.equal(rows.length, 2);
+  assert.deepEqual(
+    rows.map((row) => [row.attention, row.facts.same_value, row.facts.longest === null]),
+    [
+      [{ outcome: 'available', needs_person: 'none', blocks: 'never' }, false, false],
+      [{ outcome: 'needs_fact', needs_person: 'required', blocks: 'never' }, false, true],
+    ],
+  );
+  assert.match(rows[0]!.says.text, /longest protection/);
+  assert.match(rows[1]!.says.text, /check this source/);
 });
