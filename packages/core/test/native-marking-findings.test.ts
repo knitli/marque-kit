@@ -24,7 +24,8 @@ type Fixture =
   | 'us-information'
   | 'us-information-answered'
   | 'limit'
-  | 'authority';
+  | 'authority'
+  | 'required';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -117,6 +118,15 @@ void test('portion findings ride the same wire in source order and quote no sour
   assert.equal(level.says.text, 'This is how a banner line writes this classification. A portion mark writes it `S`.');
   assert.ok(view.items.some((f) => f.template === 'out_of_order'));
   assert.ok(!raw('portions').includes('(SECRET//NF)'));
+});
+
+void test('a control a portion needs and leaves out is a portion row naming the control', () => {
+  const row = read(raw('required')).items.find((f) => f.template === 'required_control_missing')!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'error');
+  assert.equal(row.attention, null);
+  assert.equal(row.facts.control, 'NOFORN');
+  assert.deepEqual(row.facts.cause, row.anchor.span);
 });
 
 void test('the reader refuses findings that disagree with themselves', () => {
