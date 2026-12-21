@@ -10,7 +10,7 @@ import { describe, expect, test, vi } from 'vite-plus/test';
 import { render as mark, masked } from '../../src/marking.ts';
 import { artifact, card, gate, mount, pane, receipt, rung, UNDO_MS } from '../../src/render.ts';
 import { why } from '../../src/help.ts';
-import { parseNativeSourceMarkingV3Json } from '@knitli/marque-kit-core/native-wire';
+import { parseNativeDocumentReadinessJson, parseNativeSourceMarkingV3Json } from '@knitli/marque-kit-core/native-wire';
 import { readSourceMarkingProposal, sourceMarkingEvaluationBasis } from '@knitli/marque-kit-core/native-proposal';
 import {
   appendAct,
@@ -451,6 +451,45 @@ describe('no internal id reaches a person', () => {
       expect(text).toContain('Not ready.');
       expect(text).not.toContain('Ready to finalize.');
     }
+  });
+  test('the gate names the pieces a classified document lacks, in plain words', () => {
+    const verdict = (name: string) =>
+      parseNativeDocumentReadinessJson(
+        readFileSync(
+          join(import.meta.dirname, `../../../core/test/fixtures/native-document-readiness-v1-${name}.fixture`),
+          'utf8',
+        ),
+        65_536,
+      );
+    const lacking: Doc = {
+      findings: [],
+      document: {
+        blocking: [],
+        artifacts: [],
+        pending: [],
+        awaitingWrites: [],
+        native_document_readiness: verdict('missing-pieces'),
+      },
+    };
+    const g = gate(lacking, { moment: 'finalize' });
+    const text = g.textContent ?? '';
+    expect(text).toContain(
+      'Not ready. A classified document needs a banner on every page and a complete authority block.',
+    );
+    expect([...g.querySelectorAll('.mq-missing-item')].map((li) => li.textContent)).toEqual([
+      'A page has no banner.',
+      'The authority block needs a Derived From line, or a Reason line.',
+    ]);
+    expect(text).not.toContain('derived_from_or_reason');
+    expect(text).not.toContain('page_banner');
+
+    const findingsOnly = {
+      ...lacking,
+      document: { ...lacking.document, native_document_readiness: verdict('not-ready') },
+    };
+    const other = gate(findingsOnly, { moment: 'finalize' });
+    expect(other.querySelector('.mq-missing')).toBeNull();
+    expect(other.textContent).toContain('Not ready.');
   });
   test('the banner shows only a matching joint preview, never per-answer composition', () => {
     const banner = doc.document.artifacts.find((a) => a.kind === 'front_marking')!;
