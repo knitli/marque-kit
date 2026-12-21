@@ -2080,7 +2080,8 @@ export type NativeDocumentReadinessBasis = {
   contributions: string[];
   scopes: NativeScope[];
   operation: 'base';
-  policy: { icd710_default: boolean };
+  /** The ICD 710 setting and archival mode, which changes which retired markings block. */
+  policy: { icd710_default: boolean; archival: boolean };
   declarations: NativeSourceMarkingBasis['declarations'];
   answers: NativeHoldAnswer[];
   us_information: NativeUsInformation | null;
@@ -2118,11 +2119,15 @@ function documentReadinessBasis(x: unknown): NativeDocumentReadinessBasis {
     ['source_revisions', 'contributions', 'scopes', 'operation', 'policy', 'declarations', 'answers', 'us_information'],
     where,
   );
-  const { source_revisions, policy, declarations } = sourceMarkingBasis({
+  const rawPolicy = keys(o.policy, ['icd710_default', 'archival'], `${where}.policy`);
+  if (typeof rawPolicy.icd710_default !== 'boolean') fail(`${where}.policy.icd710_default`);
+  if (typeof rawPolicy.archival !== 'boolean') fail(`${where}.policy.archival`);
+  const policy = { icd710_default: rawPolicy.icd710_default as boolean, archival: rawPolicy.archival as boolean };
+  const { source_revisions, declarations } = sourceMarkingBasis({
     source_revisions: o.source_revisions,
     scope: { contribution_id: '', scope_id: '0' },
     operation: o.operation,
-    policy: o.policy,
+    policy: { icd710_default: policy.icd710_default },
     declarations: o.declarations,
     completeness: 'complete',
   });

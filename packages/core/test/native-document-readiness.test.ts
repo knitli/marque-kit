@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { parseNativeDocumentReadinessJson } from '../src/native-wire.ts';
 import {
   documentReadinessEvaluationBasis,
+  canon,
   docView,
   effectiveReady,
   empty,
@@ -72,6 +73,7 @@ void test('the reader refuses a verdict that disagrees with itself', () => {
   refused('a numeric span', (w) => (w.signed_off_unread[0].start = 0));
   refused('another schema', (w) => (w.schema = 'knitli.native-document-readiness.v2'));
   refused('an unknown field', (w) => (w.extra = true));
+  refused('a policy without archival mode', (w) => delete w.basis.policy.archival);
   assert.doesNotThrow(() => read(readyText));
 });
 
@@ -81,6 +83,13 @@ void test('effectiveReady reads the engine verdict and keeps its own currentness
   assert.ok(basis);
   assert.equal(basis.scope, 'document');
   assert.deepEqual(basis.sourceRevisions, { memo: 'r1' });
+  assert.equal(
+    effectiveReady(view(doc(verdict)), {
+      currentBasis: { ...basis, policyRevision: canon({ icd710_default: true, archival: true }) },
+    }),
+    false,
+    'a verdict from ordinary mode is not current in archival mode',
+  );
   assert.ok(basis.questionRevisions.sign_offs, 'the sign-offs are part of what the verdict is about');
   assert.equal(effectiveReady(view(doc(verdict)), { currentBasis: basis }), true);
   assert.equal(effectiveReady(view(doc(verdict)), {}), false, 'no current basis');
