@@ -298,3 +298,21 @@ void test('actual plain and partial Rust outputs preserve their native status an
   assert.equal(view.readiness.status, 'incomplete');
   assert.equal(effectiveReady(partialDoc), false);
 });
+
+void test('a source row lists every answer that changed it', () => {
+  const plainText = readFileSync(new URL('./fixtures/native-plain.fixture', import.meta.url), 'utf8');
+  const withAnswers = (ids: unknown, key = 'answer_ids') => {
+    const wire = JSON.parse(plainText) as {
+      evaluation: { basis: { basis: { source_revisions: Record<string, unknown>[] } } };
+    };
+    const row = wire.evaluation.basis.basis.source_revisions[0]!;
+    delete row.answer_ids;
+    row[key] = ids;
+    return JSON.stringify(wire);
+  };
+  const read = parseNativeJson(withAnswers(['answer-a', 'answer-b']), 1_048_576);
+  assert.deepEqual(read.evaluation.basis!.basis.source_revisions[0]!.answer_ids, ['answer-a', 'answer-b']);
+  assert.throws(() => parseNativeJson(withAnswers('answer-a'), 1_048_576));
+  assert.throws(() => parseNativeJson(withAnswers([7]), 1_048_576));
+  assert.throws(() => parseNativeJson(withAnswers(null, 'answer_id'), 1_048_576));
+});

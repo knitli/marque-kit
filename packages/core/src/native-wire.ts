@@ -34,7 +34,7 @@ export type NativeBasis = {
     source_id: string;
     revision_id: string;
     contribution_id: string;
-    answer_id: string | null;
+    answer_ids: string[];
     profile_id: string | null;
   }[];
   scopes: NativeScope[];
@@ -531,12 +531,12 @@ function basis(x: unknown, where: string, v3: boolean): NativeBasis {
     where,
   );
   const sources = arr(o.source_revisions, where).map((v) => {
-    const s = keys(v, ['source_id', 'revision_id', 'contribution_id', 'answer_id', 'profile_id'], where);
+    const s = keys(v, ['source_id', 'revision_id', 'contribution_id', 'answer_ids', 'profile_id'], where);
     return {
       source_id: str(s.source_id, where),
       revision_id: str(s.revision_id, where),
       contribution_id: str(s.contribution_id, where),
-      answer_id: nullableString(s.answer_id, where),
+      answer_ids: arr(s.answer_ids, where).map((a) => str(a, where)),
       profile_id: nullableString(s.profile_id, where),
     };
   });
