@@ -17,7 +17,14 @@ import {
   usInformationAnswerFor,
 } from '../src/native-wire.ts';
 
-type Fixture = 'orcon' | 'orcon-answered' | 'portions' | 'us-information' | 'us-information-answered' | 'limit';
+type Fixture =
+  | 'orcon'
+  | 'orcon-answered'
+  | 'portions'
+  | 'us-information'
+  | 'us-information-answered'
+  | 'limit'
+  | 'authority';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -34,7 +41,7 @@ const bannerText = readFileSync(
 void test('an extra banner control asks the banner and each portion, and one answer settles them', () => {
   const asked = read(raw('orcon'));
   assert.equal(asked.binding.contribution_id, 'portion-2');
-  assert.deepEqual(asked.lanes, { banner: 'complete', portion: 'complete' });
+  assert.deepEqual(asked.lanes, { banner: 'complete', portion: 'complete', authority: 'complete' });
   const banner = asked.items.find((f) => f.template === 'controls_not_on_page')!;
   assert.equal(banner.lane, 'banner');
   assert.deepEqual(banner.asks?.items, [{ kind: 'control', value: 'ORCON' }]);
@@ -242,6 +249,11 @@ void test('the reader refuses limits that disagree with themselves', () => {
     ['a place on a limit with none', (w) => (w.limits[1].span = { start: '0', end: '1' }), /span/],
     ['a comparison flag off the authority block', (w) => (w.limits[0].banner_lines_not_compared = true), /compared/],
     ['every lane complete', (w) => (w.lanes = { banner: 'complete', portion: 'complete' }), /every lane complete/],
+    [
+      'every lane complete with the authority lane',
+      (w) => (w.lanes = { banner: 'complete', portion: 'complete', authority: 'complete' }),
+      /every lane complete/,
+    ],
     ['an extra key', (w) => (w.limits[0].extra = true), /keys/],
   ];
   for (const [what, edit, error] of refused) assert.throws(() => read(edited('limit', edit)), error, what);
@@ -291,7 +303,8 @@ void test('an authority block row carries the generated source list and never an
       ['event', true],
     ],
   );
-  assert.equal(read(raw('orcon')).lanes.authority, undefined, 'an engine without the lane still reads');
+  const older = read(edited('orcon', (w) => delete w.lanes.authority));
+  assert.equal(older.lanes.authority, undefined, 'an engine without the lane still reads');
 });
 
 void test('the reader refuses authority block rows that disagree with themselves', () => {
@@ -333,4 +346,21 @@ void test('the reader refuses authority block rows that disagree with themselves
     }),
   );
   assert.equal(shorter.items.at(-1)!.template, 'declassify_on_shorter');
+});
+
+void test('the engine sends the source list as spans, with an event left unquoted', () => {
+  const view = read(raw('authority'));
+  assert.equal(view.lanes.authority, 'complete');
+  const [row] = view.items;
+  assert.equal(row?.template, 'source_list_needed');
+  assert.equal(row?.lane, 'authority');
+  assert.match(row!.says.text, /^This Derived From line names one source, but the document draws on 2\./);
+  assert.doesNotMatch(row!.says.text, /Multiple Sources/);
+  const facts = row!.facts as { sources: { declassify_on_kind: string; declassify_on: unknown }[] };
+  assert.deepEqual(
+    facts.sources.map((line) => line.declassify_on_kind),
+    ['written', 'event'],
+  );
+  assert.equal(facts.sources[1]!.declassify_on, null);
+  assert.ok(!raw('authority').includes('closing'), 'no event words on the wire');
 });
