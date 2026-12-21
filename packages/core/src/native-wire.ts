@@ -1589,6 +1589,8 @@ const MARKING_FINDING_TEMPLATES = [
   'likely_recipient',
   'portion_level_form',
   'out_of_order',
+  'required_control_missing',
+  'nato_owner_missing',
   'declassify_on_shorter',
   'source_list_needed',
   'declassify_on_repeated',
