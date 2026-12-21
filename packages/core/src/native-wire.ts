@@ -407,6 +407,7 @@ export type NativeBannerReason = {
   citation: string;
 };
 
+const READINESS_STATUS = ['ready', 'not_ready', 'incomplete'] as const;
 const fail = (where: string): never => {
   throw new TypeError(`invalid native evaluation wire: ${where}`);
 };
@@ -499,6 +500,20 @@ function locator(x: unknown, where: string): NativeLocator {
   }
   keys(x, ['kind'], where);
   return { kind };
+}
+function readinessOf(x: unknown, where: string): NativeEvaluation['readiness'] {
+  const r = object(x, where);
+  const kind = oneOf(
+    r.kind,
+    ['not_requested', 'not_applicable', 'unsupported', 'unavailable', 'supported'] as const,
+    where,
+  );
+  if (kind !== 'supported') {
+    keys(r, ['kind'], where);
+    return { kind };
+  }
+  keys(r, ['kind', 'profile', 'status'], where);
+  return { kind, profile: profile(r.profile, where), status: oneOf(r.status, READINESS_STATUS, where) };
 }
 function scope(x: unknown, where: string): NativeScope {
   const o = keys(x, ['contribution_id', 'scope_id'], where);
@@ -685,24 +700,7 @@ function evaluation(x: unknown, where: string, hasFindings: boolean, v3: boolean
           ] as const,
           where,
         );
-  const r = object(o.readiness, where);
-  const readinessKind = oneOf(
-    r.kind,
-    ['not_requested', 'not_applicable', 'unsupported', 'unavailable', 'supported'] as const,
-    where,
-  );
-  let readiness: NativeEvaluation['readiness'];
-  if (readinessKind === 'supported') {
-    keys(r, ['kind', 'profile', 'status'], where);
-    readiness = {
-      kind: readinessKind,
-      profile: profile(r.profile, where),
-      status: oneOf(r.status, ['ready', 'not_ready', 'incomplete'] as const, where),
-    };
-  } else {
-    keys(r, ['kind'], where);
-    readiness = { kind: readinessKind };
-  }
+  const readiness = readinessOf(o.readiness, where);
   const requirements = arr(o.requirements, where).map((v) => {
     const q = keys(v, ['id', 'scope', 'field', 'state', 'supports', 'allowed_disposition'], where);
     return {
@@ -2067,4 +2065,181 @@ export function usInformationAnswerFor(
   if (finding.template !== 'us_information_question' || asks?.answer !== 'present_or_absent')
     return fail('marking finding asks no U.S. information question');
   return { scope_id: asks.scope_id, answer: oneOf(answer, US_INFORMATION, 'us_information answer') };
+}
+
+/** One snapshot verdict: `ready`, `not_ready` or `incomplete` (the worst wins, in that order). */
+export type NativeReadinessStatus = (typeof READINESS_STATUS)[number];
+/** A lane of the document verdict the engine reduces on its own. */
+export type NativeReadinessLane = 'authority_block' | 'marking_findings';
+/**
+ * The basis a document verdict was computed on: the sources read, the selection, the ICD 710 setting, the
+ * production-date declarations and the answers the engine took. It holds identifiers and answers, never source text.
+ */
+export type NativeDocumentReadinessBasis = {
+  source_revisions: { source_id: string; revision_id: string; contribution_id: string }[];
+  contributions: string[];
+  scopes: NativeScope[];
+  operation: 'base';
+  /** The ICD 710 setting and archival mode, which changes which retired markings block. */
+  policy: { icd710_default: boolean; archival: boolean };
+  declarations: NativeSourceMarkingBasis['declarations'];
+  answers: NativeHoldAnswer[];
+  us_information: NativeUsInformation | null;
+};
+/**
+ * An unread marking a person signed off, which the verdict counted as examined for readiness only. The span is
+ * UTF-8 byte offsets into the bound source text as decimal strings, or `null` when the marking has no text place.
+ */
+export type NativeSignedOffUnread = {
+  source_id: string;
+  revision_id: string;
+  contribution_id: string;
+  start: string | null;
+  end: string | null;
+};
+/** `knitli.native-document-readiness.v1`: the engine's one verdict for the whole document (MD-0056). */
+export type NativeDocumentReadiness = {
+  schema: 'knitli.native-document-readiness.v1';
+  version: 1;
+  status: NativeReadinessStatus;
+  one_snapshot: boolean;
+  basis: NativeDocumentReadinessBasis | null;
+  lanes: { lane: 'authority_block'; readiness: NativeEvaluation['readiness'] }[];
+  marking_findings: NativeReadinessStatus | null;
+  signed_off_unread: NativeSignedOffUnread[];
+  omitted_lanes: NativeReadinessLane[];
+};
+const READINESS_ORDER: Record<NativeReadinessStatus, number> = { ready: 0, not_ready: 1, incomplete: 2 };
+const laneStatus = (readiness: NativeEvaluation['readiness']): NativeReadinessStatus | null =>
+  readiness.kind === 'supported' ? readiness.status : readiness.kind === 'not_applicable' ? null : 'incomplete';
+function documentReadinessBasis(x: unknown): NativeDocumentReadinessBasis {
+  const where = 'document readiness basis';
+  const o = keys(
+    x,
+    ['source_revisions', 'contributions', 'scopes', 'operation', 'policy', 'declarations', 'answers', 'us_information'],
+    where,
+  );
+  const rawPolicy = keys(o.policy, ['icd710_default', 'archival'], `${where}.policy`);
+  if (typeof rawPolicy.icd710_default !== 'boolean') fail(`${where}.policy.icd710_default`);
+  if (typeof rawPolicy.archival !== 'boolean') fail(`${where}.policy.archival`);
+  const policy = { icd710_default: rawPolicy.icd710_default as boolean, archival: rawPolicy.archival as boolean };
+  const { source_revisions, declarations } = sourceMarkingBasis({
+    source_revisions: o.source_revisions,
+    scope: { contribution_id: '', scope_id: '0' },
+    operation: o.operation,
+    policy: { icd710_default: policy.icd710_default },
+    declarations: o.declarations,
+    completeness: 'complete',
+  });
+  return {
+    source_revisions,
+    contributions: arr(o.contributions, `${where}.contributions`).map((c) => {
+      const v = str(c, `${where}.contributions`);
+      return v.trim() ? v : fail(`${where}.contributions`);
+    }),
+    scopes: arr(o.scopes, `${where}.scopes`).map((s) => scope(s, `${where}.scopes`)),
+    operation: 'base',
+    policy,
+    declarations,
+    answers: arr(o.answers, `${where}.answers`).map((a, i) => holdAnswer(a, `${where}.answer ${i}`)),
+    us_information:
+      o.us_information === null ? null : oneOf(o.us_information, US_INFORMATION, `${where}.us_information`),
+  };
+}
+function signedOffUnread(x: unknown, where: string, basis: NativeDocumentReadinessBasis): NativeSignedOffUnread {
+  const o = keys(x, ['source_id', 'revision_id', 'contribution_id', 'start', 'end'], where);
+  const row = {
+    source_id: str(o.source_id, `${where}.source_id`),
+    revision_id: str(o.revision_id, `${where}.revision_id`),
+    contribution_id: str(o.contribution_id, `${where}.contribution_id`),
+    start: o.start === null ? null : safeDecimal(o.start, `${where}.start`),
+    end: o.end === null ? null : safeDecimal(o.end, `${where}.end`),
+  };
+  if ((row.start === null) !== (row.end === null)) fail(`${where} span`);
+  if (row.start !== null && row.end !== null && BigInt(row.start) > BigInt(row.end)) fail(`${where} order`);
+  if (
+    !basis.source_revisions.some(
+      (s) =>
+        s.source_id === row.source_id && s.revision_id === row.revision_id && s.contribution_id === row.contribution_id,
+    )
+  )
+    fail(`${where}: a sign-off names a source the verdict did not read`);
+  return row;
+}
+const acceptedDocumentReadiness = new WeakSet<object>();
+export function isParsedNativeDocumentReadiness(value: unknown): value is NativeDocumentReadiness {
+  return value !== null && typeof value === 'object' && acceptedDocumentReadiness.has(value);
+}
+/**
+ * Parse the engine's whole-document verdict. The reader refuses a verdict whose status is not the worst of its
+ * lanes, a lane both given and omitted, a basis on a verdict that is not one snapshot (or none on one that is),
+ * and a sign-off without a marking lane or on a source the verdict did not read.
+ */
+export function parseNativeDocumentReadinessJson(text: string, maxBytes: number): NativeDocumentReadiness {
+  const where = 'document readiness';
+  const o = keys(
+    parseJson(text, maxBytes),
+    [
+      'schema',
+      'version',
+      'status',
+      'one_snapshot',
+      'basis',
+      'lanes',
+      'marking_findings',
+      'signed_off_unread',
+      'omitted_lanes',
+    ],
+    where,
+  );
+  if (o.schema !== 'knitli.native-document-readiness.v1' || o.version !== 1) fail(`${where} scope`);
+  if (typeof o.one_snapshot !== 'boolean') fail(`${where}.one_snapshot`);
+  const one_snapshot = o.one_snapshot as boolean;
+  const status = oneOf(o.status, READINESS_STATUS, `${where}.status`);
+  if (one_snapshot === (o.basis === null)) fail(`${where}.basis`);
+  const basis = o.basis === null ? null : documentReadinessBasis(o.basis);
+  const lanes = arr(o.lanes, `${where}.lanes`).map((raw, i) => {
+    const l = keys(raw, ['lane', 'readiness'], `${where}.lane ${i}`);
+    return {
+      lane: oneOf(l.lane, ['authority_block'] as const, `${where}.lane ${i}`),
+      readiness: readinessOf(l.readiness, `${where}.lane ${i}.readiness`),
+    };
+  });
+  if (lanes.length > 1) fail(`${where}.lanes repeated`);
+  const marking_findings =
+    o.marking_findings === null ? null : oneOf(o.marking_findings, READINESS_STATUS, `${where}.marking_findings`);
+  const signed = arr(o.signed_off_unread, `${where}.signed_off_unread`);
+  if (signed.length > 0 && (marking_findings === null || basis === null))
+    fail(`${where}: sign-offs without a marking lane`);
+  const signed_off_unread = basis
+    ? signed.map((r, i) => signedOffUnread(r, `${where}.signed_off_unread ${i}`, basis))
+    : [];
+  const omitted_lanes = arr(o.omitted_lanes, `${where}.omitted_lanes`).map((l) =>
+    oneOf(l, ['authority_block', 'marking_findings'] as const, `${where}.omitted_lanes`),
+  );
+  if (new Set(omitted_lanes).size !== omitted_lanes.length) fail(`${where}.omitted_lanes repeated`);
+  if (omitted_lanes.includes('authority_block') === (lanes.length === 1)) fail(`${where}: authority block lane`);
+  if (omitted_lanes.includes('marking_findings') !== (marking_findings === null)) fail(`${where}: marking lane`);
+  const worst = [
+    ...lanes.map((l) => laneStatus(l.readiness)),
+    marking_findings,
+    ...(omitted_lanes.length > 0 || !one_snapshot ? ['incomplete' as const] : []),
+  ]
+    .filter((v): v is NativeReadinessStatus => v !== null)
+    .reduce<NativeReadinessStatus>((a, b) => (READINESS_ORDER[b] > READINESS_ORDER[a] ? b : a), 'ready');
+  if (worst !== status) fail(`${where}.status disagrees with its lanes`);
+  const view: NativeDocumentReadiness = {
+    schema: 'knitli.native-document-readiness.v1',
+    version: 1,
+    status,
+    one_snapshot,
+    basis,
+    lanes,
+    marking_findings,
+    signed_off_unread,
+    omitted_lanes,
+  };
+  freezeTree(view);
+  acceptedDocumentReadiness.add(view);
+  return view;
 }
