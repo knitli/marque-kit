@@ -16,6 +16,7 @@
  *   gate(doc, host) — C10, the Needs-you section with defer removed
  *   derivation(a)   — C11, how Marque got here
  *   receipt(doc)    — C12, the audit receipt (what the engine will attest)
+ *   sourceList(f,t) — the source list a native source_list_needed finding generated
  *   (help, vocabulary lookup and the citation chip are in src/help.js)
  *   mount(root, o)  — the pane wired to the kit's state (src/state.js): the
  *                     one call a host needs; it keeps the open card, announces
@@ -36,7 +37,12 @@ import { readCabSnapshot } from '@knitli/marque-kit-core/native-cab';
 import type { NativeCabRequest } from '@knitli/marque-kit-core/native-cab';
 import { readNativeSemanticResults } from '@knitli/marque-kit-core/native-results';
 import type { NativeSemanticResultsRequest } from '@knitli/marque-kit-core/native-results';
-import type { NativeField, NativeSemanticResultSupportKind } from '@knitli/marque-kit-core/native-wire';
+import type {
+  NativeField,
+  NativeMarkingFinding,
+  NativeSemanticResultSupportKind,
+} from '@knitli/marque-kit-core/native-wire';
+import { sourceListFor, sourceListText } from '@knitli/marque-kit-core/native-wire';
 import { render as mark, settle, resettle, relabel, el, button } from './marking.ts';
 import {
   appendAcknowledgementIssue,
@@ -1394,6 +1400,45 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
   );
   p.append(foot);
   return p;
+}
+
+/**
+ * The source list a native `source_list_needed` finding generated, quoted from `text` (the source the findings were
+ * bound to): one item per source with its own Declassify On. An event is described, never quoted. The list is
+ * generated, not applied: the host keeps it on or with the document. `data-copy` carries the plain-text list.
+ */
+export function sourceList(finding: NativeMarkingFinding, text: string): HTMLElement {
+  const entries = sourceListFor(finding, text);
+  const section = el('section', 'mq-section');
+  section.dataset.sourceList = '';
+  section.dataset.copy = sourceListText(entries);
+  section.append(el('h3', 'mq-label', 'Source list'));
+  section.append(
+    el(
+      'p',
+      'mq-p',
+      `This document draws on ${plural(entries.length, 'source', 'sources')}. Keep this list on or with the document; each source keeps its own Declassify On.`,
+    ),
+  );
+  const list = el('ol', 'mq-rows');
+  for (const entry of entries) {
+    const item = el('li', 'mq-source-line');
+    item.append(el('span', 'mq-p', entry.source));
+    item.append(
+      el(
+        'span',
+        'mq-p',
+        entry.declassify_on_kind === 'written'
+          ? `Declassify On: ${entry.declassify_on}`
+          : entry.declassify_on_kind === 'event'
+            ? 'Declassify On: an event, as written in its authority block'
+            : 'No Declassify On in its authority block',
+      ),
+    );
+    list.append(item);
+  }
+  section.append(list);
+  return section;
 }
 
 /* ── C9 · artifact card (banner, CAB) ────────────────────────────────── */

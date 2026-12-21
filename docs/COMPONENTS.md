@@ -1016,7 +1016,7 @@ The authority block needs one thing only you know.
 Classified By
 From your Marque identity. Change it only if someone else made this classification decision.
 Derived From
-More than one source? Write "Multiple Sources" and the kit keeps a source list with the document.
+More than one source? Name each one; Marque builds the source list from the authority blocks and the kit shows it to keep with the document.
 Declassify On
 waits on Derived FromCarried forward from the source — the longest duration if there are several. Marque fills it from any source date it can read; otherwise YYYYMMDD, an event, or an exemption such as 25X1.
 Save
@@ -1081,7 +1081,7 @@ The authority block needs one thing only you know.
 Classified By
 From your Marque identity. Change it only if someone else made this classification decision.
 Derived From
-More than one source? Write "Multiple Sources" and the kit keeps a source list with the document.
+More than one source? Name each one; Marque builds the source list from the authority blocks and the kit shows it to keep with the document.
 Declassify On
 waits on Derived FromCarried forward from the source — the longest duration if there are several. Marque fills it from any source date it can read; otherwise YYYYMMDD, an event, or an exemption such as 25X1.
 Save
