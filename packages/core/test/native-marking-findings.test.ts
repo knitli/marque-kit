@@ -17,7 +17,14 @@ import {
   usInformationAnswerFor,
 } from '../src/native-wire.ts';
 
-type Fixture = 'orcon' | 'orcon-answered' | 'portions' | 'us-information' | 'us-information-answered' | 'limit';
+type Fixture =
+  | 'orcon'
+  | 'orcon-answered'
+  | 'portions'
+  | 'us-information'
+  | 'us-information-answered'
+  | 'limit'
+  | 'authority';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -34,7 +41,7 @@ const bannerText = readFileSync(
 void test('an extra banner control asks the banner and each portion, and one answer settles them', () => {
   const asked = read(raw('orcon'));
   assert.equal(asked.binding.contribution_id, 'portion-2');
-  assert.deepEqual(asked.lanes, { banner: 'complete', portion: 'complete' });
+  assert.deepEqual(asked.lanes, { banner: 'complete', portion: 'complete', authority: 'complete' });
   const banner = asked.items.find((f) => f.template === 'controls_not_on_page')!;
   assert.equal(banner.lane, 'banner');
   assert.deepEqual(banner.asks?.items, [{ kind: 'control', value: 'ORCON' }]);
@@ -242,7 +249,118 @@ void test('the reader refuses limits that disagree with themselves', () => {
     ['a place on a limit with none', (w) => (w.limits[1].span = { start: '0', end: '1' }), /span/],
     ['a comparison flag off the authority block', (w) => (w.limits[0].banner_lines_not_compared = true), /compared/],
     ['every lane complete', (w) => (w.lanes = { banner: 'complete', portion: 'complete' }), /every lane complete/],
+    [
+      'every lane complete with the authority lane',
+      (w) => (w.lanes = { banner: 'complete', portion: 'complete', authority: 'complete' }),
+      /every lane complete/,
+    ],
     ['an extra key', (w) => (w.limits[0].extra = true), /keys/],
   ];
   for (const [what, edit, error] of refused) assert.throws(() => read(edited('limit', edit)), error, what);
+});
+
+const sourceListRow = () => ({
+  lane: 'authority',
+  template: 'source_list_needed',
+  severity: 'error',
+  attention: { outcome: 'available', needs_person: 'none', blocks: 'never' },
+  anchor: { scope_id: null, span: { start: '900', end: '918' } },
+  says: {
+    text: 'This Derived From line names one source, but the document draws on 2. Every source must be listed on or with the document, each with its own Declassify On.',
+  },
+  proposed_level: null,
+  facts: {
+    sources: [
+      {
+        derived_from: { start: '900', end: '918' },
+        declassify_on: { start: '933', end: '941' },
+        declassify_on_kind: 'written',
+      },
+      { derived_from: { start: '990', end: '1008' }, declassify_on: null, declassify_on_kind: 'event' },
+    ],
+  },
+  asks: null,
+});
+const withAuthority = (edit: (wire: Record<string, any>) => void = () => {}) =>
+  edited('orcon', (w) => {
+    w.lanes.authority = 'complete';
+    w.items.push(sourceListRow());
+    edit(w);
+  });
+
+void test('an authority block row carries the generated source list and never an event span', () => {
+  const view = read(withAuthority());
+  assert.equal(view.lanes.authority, 'complete');
+  const row = view.items.at(-1)!;
+  assert.equal(row.lane, 'authority');
+  assert.equal(row.template, 'source_list_needed');
+  assert.deepEqual(row.attention, { outcome: 'available', needs_person: 'none', blocks: 'never' });
+  const facts = row.facts as { sources: { declassify_on_kind: string; declassify_on: unknown }[] };
+  assert.deepEqual(
+    facts.sources.map((line) => [line.declassify_on_kind, line.declassify_on === null]),
+    [
+      ['written', false],
+      ['event', true],
+    ],
+  );
+  const older = read(edited('orcon', (w) => delete w.lanes.authority));
+  assert.equal(older.lanes.authority, undefined, 'an engine without the lane still reads');
+});
+
+void test('the reader refuses authority block rows that disagree with themselves', () => {
+  const last = (w: Record<string, any>) => w.items[w.items.length - 1];
+  const refused: [string, (wire: Record<string, any>) => void, RegExp][] = [
+    ['an authority template in the portion lane', (w) => (last(w).lane = 'portion'), /lane/],
+    ['an authority row with no authority lane', (w) => delete w.lanes.authority, /no authority lane/],
+    [
+      'an event that sends its span',
+      (w) => (last(w).facts.sources[1].declassify_on = { start: '1', end: '2' }),
+      /declassify_on/,
+    ],
+    ['a written value with no span', (w) => (last(w).facts.sources[0].declassify_on = null), /declassify_on/],
+    ['a list of one source', (w) => last(w).facts.sources.pop(), /sources/],
+    [
+      'an unknown instruction kind',
+      (w) => (last(w).facts.sources[0].declassify_on_kind = 'guessed'),
+      /declassify_on_kind/,
+    ],
+    [
+      'a shorter value with no event flag',
+      (w) => {
+        last(w).template = 'declassify_on_shorter';
+        last(w).facts = { written: { start: '1', end: '2' }, longest: { start: '3', end: '4' } };
+      },
+      /keys/,
+    ],
+    ['an unknown authority lane state', (w) => (w.lanes.authority = 'skipped'), /lanes/],
+  ];
+  for (const [what, edit, error] of refused) assert.throws(() => read(withAuthority(edit)), error, what);
+  const shorter = read(
+    withAuthority((w) => {
+      last(w).template = 'declassify_on_shorter';
+      last(w).facts = {
+        written: { start: '933', end: '941' },
+        written_is_event: false,
+        longest: { start: '1023', end: '1031' },
+      };
+    }),
+  );
+  assert.equal(shorter.items.at(-1)!.template, 'declassify_on_shorter');
+});
+
+void test('the engine sends the source list as spans, with an event left unquoted', () => {
+  const view = read(raw('authority'));
+  assert.equal(view.lanes.authority, 'complete');
+  const [row] = view.items;
+  assert.equal(row?.template, 'source_list_needed');
+  assert.equal(row?.lane, 'authority');
+  assert.match(row!.says.text, /^This Derived From line names one source, but the document draws on 2\./);
+  assert.doesNotMatch(row!.says.text, /Multiple Sources/);
+  const facts = row!.facts as { sources: { declassify_on_kind: string; declassify_on: unknown }[] };
+  assert.deepEqual(
+    facts.sources.map((line) => line.declassify_on_kind),
+    ['written', 'event'],
+  );
+  assert.equal(facts.sources[1]!.declassify_on, null);
+  assert.ok(!raw('authority').includes('closing'), 'no event words on the wire');
 });
