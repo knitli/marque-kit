@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Knitli Inc.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { EvaluationBasis, Finding, Marking } from './types.ts';
+import type { Citation, EvaluationBasis, Finding, Marking } from './types.ts';
 import { canon, sameBasis } from './state.ts';
 import {
   bannerReasonsMatchPortions,
@@ -112,20 +112,38 @@ export function pageBannerEvaluationBasis(view: NativePageBannerView): Evaluatio
 export interface OpenStatement {
   statement: NativeOpenStatement;
   text: string;
-  citation: string;
+  citation: Citation;
 }
 const OPEN_STATEMENT_TEXT: Record<NativeOpenStatement, Omit<OpenStatement, 'statement'>> = {
   'rd-first-page-warning': {
     text: 'This document holds Restricted Data. Its first page needs the Restricted Data warning statement.',
-    citation: 'CAPCO §H.6 p105',
+    citation: {
+      source: 'capco_2016',
+      section: 'H.6',
+      page: 105,
+      short:
+        'All documents containing RD information must include the following RD warning statement on the first page',
+    },
   },
   'frd-first-page-warning': {
     text: 'This document holds Formerly Restricted Data. Its first page needs the Formerly Restricted Data warning statement.',
-    citation: 'CAPCO §H.6 p112',
+    citation: {
+      source: 'capco_2016',
+      section: 'H.6',
+      page: 112,
+      short:
+        'All documents containing FRD information (but no RD information) are required to include the following FRD warning statement on the first page',
+    },
   },
   'cnwdi-first-page-statement': {
     text: 'This document holds Critical Nuclear Weapon Design Information. Its first page needs the CNWDI identifying statement, separate from the Restricted Data warning.',
-    citation: 'CAPCO §H.6 p107',
+    citation: {
+      source: 'capco_2016',
+      section: 'H.6',
+      page: 107,
+      short:
+        'All documents containing CNWDI information are required to include the following identifying statement placed on the first page',
+    },
   },
 };
 

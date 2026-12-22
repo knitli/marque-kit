@@ -408,13 +408,17 @@ void test('open first-page statements reach the proposal in words, and a field l
   const view = read(raw('cnwdi'));
   const proposal = readPageBannerProposal(view, pageBannerEvaluationBasis(view), [])!;
   assert.deepEqual(
-    proposal.open_statements.map((s) => [s.statement, s.citation]),
+    proposal.open_statements.map((s) => [s.statement, s.citation.section, s.citation.page]),
     [
-      ['rd-first-page-warning', 'CAPCO §H.6 p105'],
-      ['cnwdi-first-page-statement', 'CAPCO §H.6 p107'],
+      ['rd-first-page-warning', 'H.6', 105],
+      ['cnwdi-first-page-statement', 'H.6', 107],
     ],
   );
   assert.match(proposal.open_statements[0]!.text, /first page needs the Restricted Data warning statement/);
+  assert.match(
+    proposal.open_statements[1]!.citation.short!,
+    /^All documents containing CNWDI information are required/,
+  );
   assert.equal(proposal.blocks, 'never');
 });
 
