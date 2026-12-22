@@ -805,6 +805,16 @@
   gap: calc(var(--mq-unit) * 2.5);
   max-width: 460px;
 }
+.mq-notice-text {
+  margin: 0;
+  font-family: var(--mq-font-mark), ui-monospace, monospace;
+  font-size: var(--mq-size-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  color: var(--mq-text);
+  border-left: 3px solid var(--mq-rule-strong);
+  padding: 2px 0 2px 12px;
+}
 .mq-quote {
   font-family: var(--mq-font-mark), ui-monospace, monospace;
   font-size: var(--mq-size-sm);

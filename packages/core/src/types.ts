@@ -2,7 +2,12 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { NativeDocumentReadiness, NativeEnvelope, NativeSemanticResultsEnvelope } from './native-wire.ts';
+import type {
+  NativeDocumentReadiness,
+  NativeEnvelope,
+  NativeNotice,
+  NativeSemanticResultsEnvelope,
+} from './native-wire.ts';
 import type { NativeCabRequest } from './native-cab.ts';
 import type { NativeSemanticResultsRequest } from './native-results.ts';
 
@@ -729,6 +734,8 @@ export interface Host {
   /** From the pane's button (its element), or a code picked in the lookup. */
   onLookup?: (target: HTMLElement | string) => void;
   onReceipt?: () => void;
+  /** Insert a warning or notice the person picked. The host places it and gets a fresh verdict. */
+  onNotice?: (request: { notice: NativeNotice; text: string }) => void;
   onRetry?: () => void;
   onReport?: () => void;
   onClose?: () => void;

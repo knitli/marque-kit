@@ -498,6 +498,42 @@ describe('no internal id reaches a person', () => {
     expect(other.querySelector('.mq-missing')).toBeNull();
     expect(other.textContent).toContain('Not ready.');
   });
+  test('an open notice shows its text while writing, and a missing required one holds the gate', () => {
+    const verdict = parseNativeDocumentReadinessJson(
+      readFileSync(
+        join(import.meta.dirname, '../../../core/test/fixtures/native-document-readiness-v1-notices.fixture'),
+        'utf8',
+      ),
+      65_536,
+    );
+    const noticed: Doc = {
+      findings: [],
+      document: { blocking: [], artifacts: [], pending: [], awaitingWrites: [], native_document_readiness: verdict },
+    };
+    const currentBasis = documentReadinessEvaluationBasis(verdict)!;
+    const inserted: string[] = [];
+    const host = { currentBasis, onNotice: (r: { text: string }) => inserted.push(r.text) };
+    const writing = pane(noticed, { ...host, moment: 'editing' });
+    const cards = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.mq-card')];
+    expect(cards(writing).map((c) => c.querySelector('.mq-q')?.textContent)).toEqual([
+      'The Restricted Data warning is not word for word.',
+      'This document needs the LES warning.',
+      'This document needs the IMCON notice.',
+      'Did your source have a warning like this?',
+    ]);
+    expect(writing.querySelector('.must-act')).toBeNull();
+    expect(writing.textContent).not.toContain('Nothing needs you.');
+    cards(writing)[1]!.querySelector('button')!.click();
+    expect(inserted[0]).toContain('LAW ENFORCEMENT SENSITIVE: The information marked (U//LES)');
+
+    const g = gate(noticed, { ...host, moment: 'finalize' });
+    expect(g.textContent).toContain('Not ready. The document needs 2 warnings or notices.');
+    expect(cards(g).map((c) => c.classList.contains('must-act'))).toEqual([false, true, true, false]);
+    expect(g.textContent).not.toContain('source_may_carry_it');
+    const readOnly = gate(noticed, { ...host, moment: 'finalize', readOnly: true });
+    expect(readOnly.querySelector('.mq-card button.ghost')).toBeNull();
+    expect(gate(noticed, { moment: 'finalize' }).querySelector('.mq-notice-text')).toBeNull();
+  });
   test('the banner shows only a matching joint preview, never per-answer composition', () => {
     const banner = doc.document.artifacts.find((a) => a.kind === 'front_marking')!;
     const b: EvaluationBasis = {

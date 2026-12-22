@@ -14,6 +14,7 @@
  *   status(doc, h)  — C7, the one-line document status
  *   artifact(a,h,d) — C9, banner / CAB card
  *   gate(doc, host) — C10, the Needs-you section with defer removed
+ *   noticeCard(v,h) — a warning or notice the document needs, or might
  *   derivation(a)   — C11, how Marque got here
  *   receipt(doc)    — C12, the audit receipt (what the engine will attest)
  *   sourceList(f,t) — the source list a native source_list_needed finding generated
@@ -26,7 +27,7 @@
  * no color, size or shape is set here. Plain DOM, no framework.
  *
  * `host` is the thing the kit never decides: { moment, engine, readOnly,
- * vocab, onAct, onHelp, onJump, onGate, onLookup, onReceipt, onRetry, onReport }. Every
+ * vocab, onAct, onHelp, onJump, onGate, onLookup, onReceipt, onNotice, onRetry, onReport }. Every
  * callback is optional; a missing one makes its control inert rather than
  * absent, so the layout is the same in every host and the person can still
  * see what is possible. `doc` is a view (src/state.js docView) or the
@@ -43,6 +44,7 @@ import type {
   NativeSemanticResultSupportKind,
 } from '@knitli/marque-kit-core/native-wire';
 import { isParsedNativeDocumentReadiness, sourceListFor, sourceListText } from '@knitli/marque-kit-core/native-wire';
+import { missingNoticeLines, openNotices, type NoticeView } from '@knitli/marque-kit-core/notices';
 import { render as mark, settle, resettle, relabel, el, button } from './marking.ts';
 import {
   appendAcknowledgementIssue,
@@ -1351,8 +1353,9 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
   // Once anything is done, it can be looked back on: the findings or the History (MD-0024).
   const out = host.log?.length ? tabbed(p, host) : p;
   const findings = !host.log?.length || host.tab !== 'history';
+  const notices = currentNotices(doc, host);
   if (!findings) out.append(history(doc, host.log!, host));
-  else if (!g.must.length && !g.can.length && !g.later.length) {
+  else if (!g.must.length && !g.can.length && !g.later.length && !notices.length) {
     out.append(el('div', 'mq-empty', 'Nothing needs you.'));
   }
 
@@ -1393,6 +1396,7 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
     sec.append(rows);
     out.append(sec);
   }
+  if (notices.length && findings) out.append(noticeSection(notices, host));
 
   const foot = el('div', 'mq-pane-foot');
   foot.append(
@@ -1610,17 +1614,64 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
   return c;
 }
 
+/* ── Warnings and notices ────────────────────────────────────────────── */
+/** The engine's open notices, while its verdict is about the document as it stands now. */
+function currentNotices(doc: Doc, host: Host): NoticeView[] {
+  const verdict = doc.document.native_document_readiness;
+  if (!isParsedNativeDocumentReadiness(verdict)) return [];
+  const basis = documentReadinessEvaluationBasis(verdict);
+  return basis !== null && sameOperativeBasis(basis, host.currentBasis) ? openNotices(verdict) : [];
+}
+
+/** One warning or notice: what the document needs or the question only the person can answer, where it goes, and
+ *  the official text. A missing required one must act only at the gate; while writing it is an open item. */
+export function noticeCard(view: NoticeView, host: Host = {}): HTMLDivElement {
+  const must = view.must && GATE.has(host.moment);
+  const c = el('div', `mq-card ${must ? 'must-act' : 'can-act'}`);
+  c.append(el('h3', 'mq-q', view.heading));
+  view.explain.forEach((line) => c.append(el('p', 'mq-p', line)));
+  view.texts.forEach((t) => {
+    c.append(el('blockquote', 'mq-notice-text', t.text));
+    if (t.blank) c.append(el('p', 'mq-p', t.blank));
+    if (!host.readOnly)
+      c.append(
+        button('ghost', view.texts.length > 1 ? 'Insert this one' : 'Insert this text', () =>
+          host.onNotice?.({ notice: view.notice, text: t.text }),
+        ),
+      );
+  });
+  const ct = cite(view.citation, host);
+  if (ct) {
+    const foot = el('div', 'mq-foot');
+    foot.append(ct);
+    c.append(foot);
+  }
+  return c;
+}
+
+function noticeSection(views: NoticeView[], host: Host): HTMLElement {
+  const sec = el('section', `mq-section ${views.some((v) => v.must) && GATE.has(host.moment) ? 'must' : 'can'}`);
+  const head = el('div', 'mq-section-head');
+  const title = el('span', 'mq-label', 'Warnings and notices');
+  title.id = `mq-sec-notices-${++uid}`;
+  head.append(title, el('span', 'mq-count-pill', String(views.length)));
+  sec.setAttribute('aria-labelledby', title.id);
+  sec.append(head);
+  views.forEach((v) => sec.append(noticeCard(v, host)));
+  return sec;
+}
+
 /* ── C10 · finalize gate ─────────────────────────────────────────────── */
 const AUTHORITY_LINE = {
   classified_by: 'The authority block needs a Classified By line.',
   derived_from_or_reason: 'The authority block needs a Derived From line, or a Reason line.',
   declassify_on: 'The authority block needs a Declassify On line.',
 } as const;
-/** What the engine's verdict says a classified document still lacks, in plain words: its page banners and its
- *  authority block lines. Places only; the verdict never carries the text. */
+/** What the engine's verdict says the document still lacks, in plain words: its page banners, its authority block
+ *  lines and its required warnings and notices. */
 function missingPieces(doc: Doc, host: Host): string[] {
   const verdict = doc.document.native_document_readiness;
-  if (!isParsedNativeDocumentReadiness(verdict) || verdict.required_pieces !== 'not_ready') return [];
+  if (!isParsedNativeDocumentReadiness(verdict) || !verdict.missing_pieces.length) return [];
   // A verdict on another revision may name a piece the person has since written: say nothing it cannot stand behind.
   const basis = documentReadinessEvaluationBasis(verdict);
   if (basis === null || !sameOperativeBasis(basis, host.currentBasis)) return [];
@@ -1629,7 +1680,16 @@ function missingPieces(doc: Doc, host: Host): string[] {
   return [
     ...(pages ? [pages === 1 ? 'A page has no banner.' : `${plural(pages, 'page has', 'pages have')} no banner.`] : []),
     ...[...new Set(lines)].map((line) => AUTHORITY_LINE[line]),
+    ...missingNoticeLines(verdict),
   ];
+}
+
+function lacksHeading(missing: number, notices: number): string {
+  if (!notices) return 'Not ready. A classified document needs a banner on every page and a complete authority block.';
+  if (missing > notices) return 'Not ready. The document is missing pieces it has to have.';
+  return notices === 1
+    ? 'Not ready. The document needs a warning or notice.'
+    : `Not ready. The document needs ${notices} warnings or notices.`;
 }
 
 /** The Needs-you section with defer removed, in the pane's own words, with
@@ -1643,6 +1703,7 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
   g.setAttribute('aria-label', 'Before this can go out');
   const vocab = host.vocab;
   if (vocab) queueMicrotask(() => relabel(g, vocab)); // once its cards are in
+  const notices = currentNotices(doc, h);
   if (!ids.length) {
     // Still the last look before it goes out: what will be written, and what the person answered.
     const n = doc.document.pending?.length;
@@ -1669,7 +1730,7 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
               : outstanding
                 ? `Not ready. ${plural(outstanding, 'write or check is', 'writes or checks are')} waiting for confirmation.`
                 : missing.length
-                  ? 'Not ready. A classified document needs a banner on every page and a complete authority block.'
+                  ? lacksHeading(missing.length, notices.filter((v) => v.must).length)
                   : 'Not ready. Marque needs to check the current document and confirm that changes were saved.',
       ),
     );
@@ -1678,6 +1739,7 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
       missing.forEach((line) => list.append(el('li', 'mq-missing-item', line)));
       g.append(list);
     }
+    if (notices.length) g.append(noticeSection(notices, h));
     will.forEach((a) => g.append(artifact(a, h, doc)));
     decided.forEach((f) => g.append(card(f, h)));
     return g;
@@ -1697,6 +1759,7 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
     if (f) g.append(card(f, h));
     else if (a) g.append(artifact(a, h, doc));
   }
+  if (notices.length) g.append(noticeSection(notices, h));
   return g;
 }
 
