@@ -621,8 +621,10 @@ void test('the engine sends a repeated Declassify On line with the value to keep
   assert.match(rows[1]!.says.text, /check this source/);
 });
 
+const authorityRow = <T extends { lane: string }>(items: readonly T[]) => items.find((row) => row.lane === 'authority');
+
 void test('a Declassify On that must say N/A names the information and the sentence to write', () => {
-  const row = read(raw('not-applicable')).items.at(-1)!;
+  const row = authorityRow(read(raw('not-applicable')).items)!;
   assert.equal(row.template, 'declassify_on_not_applicable');
   assert.equal(row.lane, 'authority');
   const facts = row.facts as NativeNotApplicableFacts;
@@ -633,8 +635,8 @@ void test('a Declassify On that must say N/A names the information and the sente
     ['RD', 'NATO'],
   );
   const edit = (change: (facts: any) => void) =>
-    edited('not-applicable', (w) => change(w.items[w.items.length - 1].facts));
-  assert.equal(read(edit((f) => (f.must_say = null))).items.at(-1)!.facts.must_say, null);
+    edited('not-applicable', (w) => change(authorityRow<any>(w.items)!.facts));
+  assert.equal(authorityRow(read(edit((f) => (f.must_say = null))).items)!.facts.must_say, null);
   const at = facts.holds[0]!.at;
   const accepted: [string[], string][] = [
     [['TFNI'], 'N/A to TFNI portions.'],
@@ -647,7 +649,7 @@ void test('a Declassify On that must say N/A names the information and the sente
       f.holds = kinds.map((portions) => ({ portions, at }));
       f.must_say = sentence;
     });
-    assert.equal(read(row).items.at(-1)!.facts.must_say, sentence);
+    assert.equal(authorityRow(read(row).items)!.facts.must_say, sentence);
   }
   const refused: [string, (facts: any) => void, RegExp][] = [
     ['a sentence that leaves out a kind it holds', (f) => (f.must_say = 'N/A to RD portions.'), /must_say/],
@@ -663,11 +665,11 @@ void test('a Declassify On that must say N/A names the information and the sente
 void test('a Declassify On line the engine could not read says why, and an SCI control with no compartment names it', () => {
   const unread = (facts: unknown) =>
     edited('not-applicable', (w) => {
-      const row = w.items[w.items.length - 1];
+      const row = authorityRow<any>(w.items)!;
       row.template = 'declassify_on_unread';
       row.facts = facts;
     });
-  const { written } = read(raw('not-applicable')).items.at(-1)!.facts as NativeNotApplicableFacts;
+  const { written } = authorityRow(read(raw('not-applicable')).items)!.facts as NativeNotApplicableFacts;
   const blank = { start: written.start, end: written.start };
   for (const [at, reason] of [
     [blank, 'blank'],
@@ -675,7 +677,7 @@ void test('a Declassify On line the engine could not read says why, and an SCI c
     [written, 'undated_code'],
     [written, 'unrecognized'],
   ]) {
-    const row = read(unread({ written: at, reason })).items.at(-1)!;
+    const row = authorityRow(read(unread({ written: at, reason })).items)!;
     assert.equal(row.lane, 'authority');
     assert.equal(row.facts.reason, reason);
   }
@@ -695,7 +697,7 @@ void test('a Declassify On line the engine could not read says why, and an SCI c
 });
 
 void test('a document of only RD and FRD portions gets the sentence with no source list', () => {
-  const row = read(raw('not-applicable-alone')).items.at(-1)!;
+  const row = authorityRow(read(raw('not-applicable-alone')).items)!;
   const facts = row.facts as NativeNotApplicableFacts;
   assert.equal(facts.must_say, 'N/A to RD and FRD portions.');
   assert.equal(facts.written_kind, 'unread');
