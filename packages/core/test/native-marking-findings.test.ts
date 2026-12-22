@@ -39,7 +39,8 @@ type Fixture =
   | 'unusual-release'
   | 'level-below-control'
   | 'relido-conflict'
-  | 'nato-owner';
+  | 'nato-owner'
+  | 'wrong-markings';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -168,6 +169,37 @@ void test('a banner that allows display its portions do not support is a banner 
   assert.equal(row.attention?.needs_person, 'none');
   assert.deepEqual(row.facts.countries, ['GBR']);
   assert.deepEqual(row.facts.banner, row.anchor.span);
+});
+
+void test('each wrong marking the engine now names is a portion row at the place it is wrong', () => {
+  const view = read(raw('wrong-markings'));
+  const row = (template: string) => view.items.find((f) => f.template === template)!;
+  for (const [template, severity, fact] of [
+    ['wrong_separator', 'error', 'separator'],
+    ['list_separator', 'warning', 'written'],
+    ['control_in_release_list', 'error', 'control'],
+    ['release_conflict', 'error', 'release'],
+    ['release_lists_differ', 'error', 'second'],
+    ['release_list_missing', 'error', 'written'],
+    ['usa_as_foreign_owner', 'error', 'owner'],
+    ['unknown_control', 'warning', 'control'],
+  ] as const) {
+    assert.equal(row(template).lane, 'portion', template);
+    assert.equal(row(template).severity, severity, template);
+    assert.ok(row(template).facts[fact], template);
+  }
+  assert.equal(row('wrong_separator').facts.write, '//');
+  assert.equal(row('release_conflict').facts.keep, 'NOFORN');
+  assert.equal(row('release_lists_differ').attention?.needs_person, 'required');
+});
+
+void test('the two new banner findings are read in the banner lane', () => {
+  for (const template of ['no_banner_at_edge', 'fgi_banner_over_joint_page']) {
+    const text = edited('release-lists', (w) => {
+      w.items.find((f: { lane: string }) => f.lane === 'banner').template = template;
+    });
+    assert.equal(read(text).items.find((f) => f.template === template)?.lane, 'banner');
+  }
 });
 
 void test('a release marking on a control that is rarely released is an optional warning at the control', () => {
