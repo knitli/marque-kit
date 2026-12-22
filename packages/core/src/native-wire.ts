@@ -372,6 +372,13 @@ export type NativeUsInformation = 'present' | 'absent';
 /** The page or document whose banner line the engine rolled up. Pages count from 1, in source order. */
 export type NativePageBannerTarget = { level: 'document' } | { level: 'page'; page: string };
 export type NativePageBannerBinding = NativeSourceMarkingBinding & { target: NativePageBannerTarget };
+const OPEN_STATEMENTS = ['rd-first-page-warning', 'frd-first-page-warning', 'cnwdi-first-page-statement'] as const;
+/**
+ * A statement the manual requires on the first page of a document holding this material (CAPCO §H.6): the Restricted
+ * Data warning (p105), the Formerly Restricted Data warning (p112), or the CNWDI identifying statement (p107). The
+ * engine has not checked whether the document already carries it.
+ */
+export type NativeOpenStatement = (typeof OPEN_STATEMENTS)[number];
 /**
  * The banner line the portions of one page or document roll up to. It carries no banner as written: the engine
  * read the portions, not the line.
@@ -383,6 +390,11 @@ export type NativePageBannerView = {
   /** Why the banner differs from what a portion wrote. Empty when nothing was set aside, or with no proposal. */
   reasons: NativeBannerReason[];
   basis: NativeSourceMarkingBasis;
+  /**
+   * The first-page statements the material under this banner needs, each once. Empty when it needs none: the engine
+   * leaves the field out then. Applying the banner line does not add them.
+   */
+  open_statements: NativeOpenStatement[];
   /**
    * v2 only: the person's answers the engine took, in order. A `hold_answer` support's index names one of them.
    * Absent on v1, which takes no answers and never rests on one.
@@ -1447,9 +1459,23 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
   if (!v2 && parsed.schema !== 'knitli.native-page-banner.v1') fail('page banner scope');
   const o = keys(
     parsed,
-    ['schema', 'binding', 'proposed', 'reasons', 'basis', ...(v2 ? ['answers'] : [])],
+    [
+      'schema',
+      'binding',
+      'proposed',
+      'reasons',
+      'basis',
+      ...(v2 ? ['answers'] : []),
+      ...('open_statements' in parsed ? ['open_statements'] : []),
+    ],
     'page banner envelope',
   );
+  const open_statements =
+    'open_statements' in o
+      ? arr(o.open_statements, 'page banner statements').map((s) => oneOf(s, OPEN_STATEMENTS, 'page banner statement'))
+      : [];
+  if ('open_statements' in o && open_statements.length === 0) fail('page banner statements are empty');
+  if (new Set(open_statements).size !== open_statements.length) fail('page banner statement named twice');
   const b = keys(
     o.binding,
     ['chain_id', 'source_id', 'revision_id', 'contribution_id', 'scope_id', 'viewer_id', 'target'],
@@ -1478,8 +1504,8 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
   )
     fail('page banner basis source');
   const result: NativePageBannerView = v2
-    ? { schema: 'knitli.native-page-banner.v2', binding, proposed, reasons, basis, answers }
-    : { schema: 'knitli.native-page-banner.v1', binding, proposed, reasons, basis };
+    ? { schema: 'knitli.native-page-banner.v2', binding, proposed, reasons, basis, open_statements, answers }
+    : { schema: 'knitli.native-page-banner.v1', binding, proposed, reasons, basis, open_statements };
   freezeTree(result);
   acceptedPageBannerViews.add(result);
   return result;

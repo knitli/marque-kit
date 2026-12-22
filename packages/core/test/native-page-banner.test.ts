@@ -12,6 +12,7 @@ import {
 } from '../src/native-proposal.ts';
 
 type Fixture =
+  | 'cnwdi'
   | 'd328'
   | '2005'
   | 'decision'
@@ -399,4 +400,42 @@ void test('a banner over a control another control supersedes names the one kept
       ),
     'a banner may not rest on the control set aside',
   );
+});
+
+void test('open first-page statements reach the proposal in words, and a field left out means none', () => {
+  assert.deepEqual(d328.open_statements, []);
+  assert.deepEqual(readPageBannerProposal(d328, current, [])!.open_statements, []);
+  const view = read(raw('cnwdi'));
+  const proposal = readPageBannerProposal(view, pageBannerEvaluationBasis(view), [])!;
+  assert.deepEqual(
+    proposal.open_statements.map((s) => [s.statement, s.citation.section, s.citation.page]),
+    [
+      ['rd-first-page-warning', 'H.6', 105],
+      ['cnwdi-first-page-statement', 'H.6', 107],
+    ],
+  );
+  assert.match(proposal.open_statements[0]!.text, /first page needs the Restricted Data warning statement/);
+  assert.match(
+    proposal.open_statements[1]!.citation.short!,
+    /^All documents containing CNWDI information are required/,
+  );
+  assert.equal(proposal.blocks, 'never');
+});
+
+void test('an unknown, repeated, empty or malformed open statement is refused', () => {
+  for (const statements of [
+    ['sigma-warning'],
+    ['rd-first-page-warning', 'rd-first-page-warning'],
+    [],
+    null,
+    'rd-first-page-warning',
+  ]) {
+    assert.throws(() =>
+      read(
+        edited('d328', (wire) => {
+          wire.open_statements = statements;
+        }),
+      ),
+    );
+  }
 });
