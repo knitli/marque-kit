@@ -10,6 +10,7 @@ import {
 } from './native-wire.ts';
 import type {
   NativeBannerReason,
+  NativeOpenStatement,
   NativePageBannerTarget,
   NativePageBannerView,
   NativeSourceMarkingBasis,
@@ -107,6 +108,27 @@ export function pageBannerEvaluationBasis(view: NativePageBannerView): Evaluatio
   return { ...basis, questionRevisions: { hold_answers: canon(view.answers) } };
 }
 
+/** A first-page statement still to check, in words for the person, with where the manual requires it. */
+export interface OpenStatement {
+  statement: NativeOpenStatement;
+  text: string;
+  citation: string;
+}
+const OPEN_STATEMENT_TEXT: Record<NativeOpenStatement, Omit<OpenStatement, 'statement'>> = {
+  'rd-first-page-warning': {
+    text: 'This document holds Restricted Data. Its first page needs the Restricted Data warning statement.',
+    citation: 'CAPCO §H.6 p105',
+  },
+  'frd-first-page-warning': {
+    text: 'This document holds Formerly Restricted Data. Its first page needs the Formerly Restricted Data warning statement.',
+    citation: 'CAPCO §H.6 p112',
+  },
+  'cnwdi-first-page-statement': {
+    text: 'This document holds Critical Nuclear Weapon Design Information. Its first page needs the CNWDI identifying statement, separate from the Restricted Data warning.',
+    citation: 'CAPCO §H.6 p107',
+  },
+};
+
 /** The banner line a page or document's portions roll up to, for the host to compare with the line it shows. */
 export interface PageBannerProposal {
   id: string;
@@ -116,6 +138,11 @@ export interface PageBannerProposal {
   marking: Marking;
   /** Why the line differs from what a portion wrote, for the host to explain; empty when nothing was set aside. */
   reasons: NativeBannerReason[];
+  /**
+   * First-page statements the material under this line needs and the line does not supply, for the host to show
+   * beside it. Empty when it needs none.
+   */
+  open_statements: OpenStatement[];
   needs_person: 'optional';
   blocks: 'never';
   evaluationBasis: EvaluationBasis;
@@ -148,6 +175,7 @@ export function readPageBannerProposal(
     text: view.proposed.text,
     marking: { text: view.proposed.text, layers: view.proposed.layers, masks: [] },
     reasons: view.reasons,
+    open_statements: view.open_statements.map((statement) => ({ statement, ...OPEN_STATEMENT_TEXT[statement] })),
     needs_person: 'optional',
     blocks: 'never',
     evaluationBasis: basis,
