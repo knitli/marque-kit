@@ -10,6 +10,7 @@ import {
   sourceMarkingEvaluationBasis,
 } from '../src/native-proposal.ts';
 import {
+  type NativeNotApplicableFacts,
   answersFor,
   parseNativeMarkingFindingsJson,
   parseNativePageBannerJson,
@@ -28,6 +29,7 @@ type Fixture =
   | 'limit'
   | 'authority'
   | 'repeated'
+  | 'not-applicable'
   | 'release-lists'
   | 'required'
   | 'unusual-release'
@@ -540,4 +542,30 @@ void test('the engine sends a repeated Declassify On line with the value to keep
   );
   assert.match(rows[0]!.says.text, /longest protection/);
   assert.match(rows[1]!.says.text, /check this source/);
+});
+
+void test('a Declassify On that must say N/A names the information and the sentence to write', () => {
+  const row = read(raw('not-applicable')).items.at(-1)!;
+  assert.equal(row.template, 'declassify_on_not_applicable');
+  assert.equal(row.lane, 'authority');
+  const facts = row.facts as NativeNotApplicableFacts;
+  assert.equal(facts.must_say, 'N/A to RD and NATO portions. See source list for NSI portions.');
+  assert.equal(facts.written_kind, 'value');
+  assert.deepEqual(
+    facts.holds.map((held) => held.portions),
+    ['RD', 'NATO'],
+  );
+  const edit = (change: (facts: any) => void) =>
+    edited('not-applicable', (w) => change(w.items[w.items.length - 1].facts));
+  assert.equal(read(edit((f) => (f.must_say = null))).items.at(-1)!.facts.must_say, null);
+  const short = 'N/A to TFNI portions.';
+  assert.equal(read(edit((f) => (f.must_say = short))).items.at(-1)!.facts.must_say, short);
+  const refused: [string, (facts: any) => void, RegExp][] = [
+    ['a sentence the manual does not give', (f) => (f.must_say = 'N/A to RD portions.'), /must_say/],
+    ['no information named', (f) => (f.holds = []), /holds/],
+    ['one kind of information named twice', (f) => f.holds.push(f.holds[0]), /holds/],
+    ['information the kit does not know', (f) => (f.holds[0].portions = 'CUI'), /portions/],
+    ['a line kind the kit does not know', (f) => (f.written_kind = 'date'), /written_kind/],
+  ];
+  for (const [what, change, error] of refused) assert.throws(() => read(edit(change)), error, what);
 });

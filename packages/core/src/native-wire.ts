@@ -1625,11 +1625,13 @@ const MARKING_FINDING_TEMPLATES = [
   'declassify_on_shorter',
   'source_list_needed',
   'declassify_on_repeated',
+  'declassify_on_not_applicable',
 ] as const;
 const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'declassify_on_shorter',
   'source_list_needed',
   'declassify_on_repeated',
+  'declassify_on_not_applicable',
 ];
 const FIRST_PORTION_TEMPLATE = MARKING_FINDING_TEMPLATES.indexOf('missing_opening_parenthesis');
 const findingLane = (template: NativeMarkingFindingTemplate): NativeMarkingFinding['lane'] =>
@@ -1706,7 +1708,23 @@ export type NativeSourceListLine = {
 export type NativeAuthorityFacts =
   | { written: NativeFindingSpan; written_is_event: boolean; longest: NativeFindingSpan }
   | { sources: NativeSourceListLine[] }
-  | NativeRepeatedDeclassifyOnFacts;
+  | NativeRepeatedDeclassifyOnFacts
+  | NativeNotApplicableFacts;
+/**
+ * The facts of a `declassify_on_not_applicable` row: the first block's Declassify On at `written` must be the `N/A to
+ * … portions` sentence, because the document draws on RD, FRD, TFNI or NATO information beside U.S. information,
+ * or on TFNI information alone (`N/A to TFNI portions.`).
+ * `written_kind` says what the line holds now: `value`, a date or exemption; `event`, which the host must not quote;
+ * or `not_applicable`, an N/A sentence that names the wrong portions. `holds` names each kind of information once,
+ * with the first place that shows it: a portion mark, or an N/A value in another authority block. `must_say` is the
+ * sentence to write. It is null when the engine could not read every portion mark, so a person checks the rest.
+ */
+export type NativeNotApplicableFacts = {
+  written: NativeFindingSpan;
+  written_kind: 'value' | 'event' | 'not_applicable';
+  holds: { portions: 'RD' | 'FRD' | 'TFNI' | 'NATO'; at: NativeFindingSpan }[];
+  must_say: string | null;
+};
 /**
  * The facts of a `declassify_on_repeated` row: one authority block carries a second Declassify On line at `repeat`
  * after the one at `first`. `same_value` says both hold the same value, so the repeat only has to go. When they
@@ -1838,6 +1856,8 @@ function findingFact(x: unknown, where: string, depth = 0): NativeFindingFact {
   for (const name of Object.keys(o)) out[name] = findingFact(o[name], `${where}.${name}`, depth + 1);
   return out;
 }
+const NOT_APPLICABLE =
+  /^N\/A to (?:NATO|(?:RD|FRD|TFNI)(?: and NATO)?) portions\. See source list for NSI portions\.$|^N\/A to TFNI portions\.$/;
 function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, where: string): void {
   if (template === 'declassify_on_repeated') {
     const o = keys(x, ['first', 'repeat', 'first_kind', 'repeat_kind', 'same_value', 'longest'], where);
@@ -1855,6 +1875,20 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
       if (o.same_value === true) fail(`${where}.longest`);
       findingSpan(o.longest, `${where}.longest`);
     }
+    return;
+  }
+  if (template === 'declassify_on_not_applicable') {
+    const o = keys(x, ['written', 'written_kind', 'holds', 'must_say'], where);
+    findingSpan(o.written, `${where}.written`);
+    oneOf(o.written_kind, ['value', 'event', 'not_applicable'] as const, `${where}.written_kind`);
+    const holds = arr(o.holds, `${where}.holds`).map((held, i) => {
+      const at = `${where}.holds[${i}]`;
+      const h = keys(held, ['portions', 'at'], at);
+      findingSpan(h.at, `${at}.at`);
+      return oneOf(h.portions, ['RD', 'FRD', 'TFNI', 'NATO'] as const, `${at}.portions`);
+    });
+    if (holds.length === 0 || new Set(holds).size !== holds.length) fail(`${where}.holds`);
+    if (o.must_say !== null && !NOT_APPLICABLE.test(str(o.must_say, `${where}.must_say`))) fail(`${where}.must_say`);
     return;
   }
   if (template === 'declassify_on_shorter') {
