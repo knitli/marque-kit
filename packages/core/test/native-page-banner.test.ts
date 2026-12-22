@@ -321,7 +321,11 @@ void test('decisions that disagree with each other or with the banner are refuse
 
 void test('each portion view carries its own decisions, and the reader refuses one on another scope', () => {
   const [a, b] = portionsOf('decision-many-set-aside');
-  assert.equal(a!.proposed.outcome, 'unavailable');
+  assert.deepEqual(
+    [a, b].map((view) => view!.proposed.outcome === 'generated' && view!.proposed.text),
+    ['(S//NF)', '(S//NF)'],
+    'NOFORN outranks each written list, so each portion is proposed without it',
+  );
   assert.deepEqual(
     [...a!.decisions, ...b!.decisions],
     read(raw('decision-many-set-aside')).reasons,
