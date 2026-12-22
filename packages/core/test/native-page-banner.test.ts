@@ -12,6 +12,7 @@ import {
 } from '../src/native-proposal.ts';
 
 type Fixture =
+  | 'cnwdi'
   | 'd328'
   | '2005'
   | 'decision'
@@ -404,11 +405,7 @@ void test('a banner over a control another control supersedes names the one kept
 void test('open first-page statements reach the proposal in words, and a field left out means none', () => {
   assert.deepEqual(d328.open_statements, []);
   assert.deepEqual(readPageBannerProposal(d328, current, [])!.open_statements, []);
-  const view = read(
-    edited('d328', (wire) => {
-      wire.open_statements = ['rd-first-page-warning', 'cnwdi-first-page-statement'];
-    }),
-  );
+  const view = read(raw('cnwdi'));
   const proposal = readPageBannerProposal(view, pageBannerEvaluationBasis(view), [])!;
   assert.deepEqual(
     proposal.open_statements.map((s) => [s.statement, s.citation]),
