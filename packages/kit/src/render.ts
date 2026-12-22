@@ -40,6 +40,7 @@ import { readNativeSemanticResults } from '@knitli/marque-kit-core/native-result
 import type { NativeSemanticResultsRequest } from '@knitli/marque-kit-core/native-results';
 import type {
   NativeField,
+  NativeImpliedNotWritten,
   NativeMarkingFinding,
   NativeSemanticResultSupportKind,
 } from '@knitli/marque-kit-core/native-wire';
@@ -1714,24 +1715,46 @@ const AUTHORITY_LINE = {
   derived_from_or_reason: 'The authority block needs a Derived From line, or a Reason line.',
   declassify_on: 'The authority block needs a Declassify On line.',
 } as const;
+/** One line for each thing the document's markings leave out: `['RELIDO']` on two markings is one line. */
+function leftOut(rows: readonly NativeImpliedNotWritten[]): string[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const what = row.names?.join(' and ') ?? 'something it must say';
+    counts.set(what, (counts.get(what) ?? 0) + 1);
+  }
+  return [...counts].map(([what, n]) =>
+    n === 1
+      ? `A marking leaves out ${what}.`
+      : `${n} markings leave out ${what === 'something it must say' ? 'something they must say' : what}.`,
+  );
+}
 /** What the engine's verdict says the document still lacks, in plain words: its page banners, its authority block
- *  lines and its required warnings and notices. */
-function missingPieces(doc: Doc, host: Host): string[] {
+ *  lines, its required warnings and notices, and what its markings leave out. */
+function missingPieces(doc: Doc, host: Host): { pieces: string[]; left: string[] } {
+  const none = { pieces: [], left: [] };
   const verdict = doc.document.native_document_readiness;
-  if (!isParsedNativeDocumentReadiness(verdict) || !verdict.missing_pieces.length) return [];
+  if (!isParsedNativeDocumentReadiness(verdict)) return none;
+  const implied = verdict.implied_not_written ?? [];
+  if (!verdict.missing_pieces.length && !implied.length) return none;
   // A verdict on another revision may name a piece the person has since written: say nothing it cannot stand behind.
   const basis = documentReadinessEvaluationBasis(verdict);
-  if (basis === null || !sameOperativeBasis(basis, host.currentBasis)) return [];
+  if (basis === null || !sameOperativeBasis(basis, host.currentBasis)) return none;
   const pages = verdict.missing_pieces.filter((p) => p.piece === 'page_banner').length;
   const lines = verdict.missing_pieces.flatMap((p) => (p.piece === 'authority_block' ? p.lines : []));
-  return [
+  const pieces = [
     ...(pages ? [pages === 1 ? 'A page has no banner.' : `${plural(pages, 'page has', 'pages have')} no banner.`] : []),
     ...[...new Set(lines)].map((line) => AUTHORITY_LINE[line]),
     ...missingNoticeLines(verdict),
   ];
+  return { pieces, left: leftOut(implied) };
 }
 
-function lacksHeading(missing: number, notices: number): string {
+function lacksHeading(missing: number, notices: number, left: number): string {
+  if (left) {
+    return missing
+      ? 'Not ready. The document is missing pieces it has to have.'
+      : 'Not ready. The document has a marking that leaves out something it must say.';
+  }
   if (!notices) return 'Not ready. A classified document needs a banner on every page and a complete authority block.';
   if (missing > notices) return 'Not ready. The document is missing pieces it has to have.';
   return notices === 1
@@ -1763,7 +1786,8 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
     const stuck = unwritable(doc, host);
     const isReady = ready(doc, h);
     const outstanding = holding(doc, host).length;
-    const missing = isReady ? [] : missingPieces(doc, h);
+    const { pieces, left } = isReady ? { pieces: [], left: [] } : missingPieces(doc, h);
+    const missing = [...pieces, ...left];
     g.append(
       el(
         'h3',
@@ -1777,7 +1801,7 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
               : outstanding
                 ? `Not ready. ${plural(outstanding, 'write or check is', 'writes or checks are')} waiting for confirmation.`
                 : missing.length
-                  ? lacksHeading(missing.length, notices.filter((v) => v.must).length)
+                  ? lacksHeading(pieces.length, notices.filter((v) => v.must).length, left.length)
                   : 'Not ready. Marque needs to check the current document and confirm that changes were saved.',
       ),
     );

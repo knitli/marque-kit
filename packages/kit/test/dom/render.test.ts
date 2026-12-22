@@ -454,6 +454,53 @@ describe('no internal id reaches a person', () => {
       expect(text).not.toContain('Ready to finalize.');
     }
   });
+  test('the gate says what the markings leave out, once for each thing', () => {
+    const lacking = (edit: (wire: Record<string, any>) => void): string => {
+      const wire = JSON.parse(
+        readFileSync(
+          join(import.meta.dirname, '../../../core/test/fixtures/native-document-readiness-v1-missing-pieces.fixture'),
+          'utf8',
+        ),
+      );
+      wire.marking_findings = 'not_ready';
+      edit(wire);
+      const verdict = parseNativeDocumentReadinessJson(JSON.stringify(wire), 65_536);
+      const doc: Doc = {
+        findings: [],
+        document: {
+          blocking: [],
+          artifacts: [],
+          pending: [],
+          awaitingWrites: [],
+          native_document_readiness: verdict,
+        },
+      };
+      const g = gate(doc, { moment: 'finalize', currentBasis: documentReadinessEvaluationBasis(verdict)! });
+      return [
+        g.querySelector('.mq-q')?.textContent,
+        ...[...g.querySelectorAll('.mq-missing-item')].map((li) => li.textContent),
+      ].join('\n');
+    };
+    const row = (names: string[] | null) => ({ contribution_id: 'c1', start: '107', end: '114', names });
+    const both = lacking((w) => (w.implied_not_written = [row(['RELIDO']), row(['RELIDO']), row(null)]));
+    expect(both).toBe(
+      [
+        'Not ready. The document is missing pieces it has to have.',
+        'A page has no banner.',
+        'The authority block needs a Derived From line, or a Reason line.',
+        '2 markings leave out RELIDO.',
+        'A marking leaves out something it must say.',
+      ].join('\n'),
+    );
+    const alone = lacking((w) => {
+      w.missing_pieces = [];
+      w.required_pieces = 'ready';
+      w.implied_not_written = [row(['NOFORN'])];
+    });
+    expect(alone).toBe(
+      'Not ready. The document has a marking that leaves out something it must say.\nA marking leaves out NOFORN.',
+    );
+  });
   test('the gate names the pieces a classified document lacks, in plain words', () => {
     const verdict = (name: string) =>
       parseNativeDocumentReadinessJson(

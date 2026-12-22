@@ -222,3 +222,29 @@ void test('the engine verdict, when given, stands in for the kit-shaped evaluati
   const forged = JSON.parse(readyText);
   assert.equal(effectiveReady(view(doc(forged)), { currentBasis: basis }), false, 'only a parsed verdict counts');
 });
+
+void test('a verdict made for Sentry keeps its mode, and one made without it is another basis', () => {
+  const sentry = read(edited('signed-off', (w) => (w.basis.policy.mode = 'sentry')));
+  assert.equal(sentry.status, 'ready');
+  assert.deepEqual(sentry.basis?.policy, { icd710_default: true, archival: false, mode: 'sentry' });
+  const plain = read(raw('signed-off'));
+  assert.ok(!('mode' in plain.basis!.policy));
+  assert.notDeepEqual(documentReadinessEvaluationBasis(sentry), documentReadinessEvaluationBasis(plain));
+  for (const mode of ['live', '', null, true])
+    assert.throws(() => read(edited('signed-off', (w) => (w.basis.policy.mode = mode))), TypeError, String(mode));
+});
+
+void test('a verdict names the markings that leave something out', () => {
+  const left = { contribution_id: 'c1', start: '0', end: '3', names: ['RELIDO'] };
+  const named = read(edited('not-ready', (w) => (w.implied_not_written = [left, { ...left, names: null }])));
+  assert.deepEqual(named.implied_not_written, [left, { ...left, names: null }]);
+  assert.ok(!('implied_not_written' in read(raw('not-ready'))), 'an engine that lists none leaves the key out');
+  const refused = (why: string, edit: (wire: Record<string, any>) => void, name: Fixture = 'not-ready') =>
+    assert.throws(() => read(edited(name, edit)), TypeError, why);
+  refused('an empty list', (w) => (w.implied_not_written = []));
+  refused('no names', (w) => (w.implied_not_written = [{ ...left, names: [] }]));
+  refused('a blank name', (w) => (w.implied_not_written = [{ ...left, names: [' '] }]));
+  refused('a place it did not read', (w) => (w.implied_not_written = [{ ...left, contribution_id: 'c9' }]));
+  refused('an unknown field', (w) => (w.implied_not_written = [{ ...left, says: 'x' }]));
+  refused('a ready marking lane', (w) => (w.implied_not_written = [left]), 'signed-off');
+});

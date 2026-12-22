@@ -177,3 +177,12 @@ void test('no host adapter turns a verdict into its own current basis', () => {
   for (const file of files)
     assert.ok(!readFileSync(root + file, 'utf8').includes('documentReadinessEvaluationBasis'), file);
 });
+
+void test('a verdict made for Sentry matches only a request that asked for Sentry', () => {
+  const sentry = read(answer(AS_SENT, (basis) => (basis.policy.mode = 'sentry')));
+  const asked = outgoing();
+  const withMode = { ...asked, policy: { ...asked.policy, mode: 'sentry' as const } };
+  assert.equal(ready(sentry, current(withMode)), true);
+  assert.equal(ready(sentry, current(asked)), false);
+  assert.equal(ready(read(answer(AS_SENT)), current(withMode)), false);
+});
