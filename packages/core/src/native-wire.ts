@@ -1575,6 +1575,13 @@ export type NativeUsInformationAnswer = { scope_id: string; answer: NativeUsInfo
 const US_INFORMATION = ['present', 'absent'] as const;
 /** UTF-8 byte offsets into the bound source text, as decimal strings. */
 export type NativeFindingSpan = { start: string; end: string };
+/**
+ * A place an authority block finding points at. The engine checks an authority block against its whole document, so
+ * the place may be in another part of it: a separately submitted contribution of the same source and revision. Then
+ * `contribution_id` names that part, and `start` and `end` are offsets into that part's text, never into the bound
+ * source text. Without `contribution_id` the place is in the bound source text.
+ */
+export type NativeDocumentPlace = NativeFindingSpan & { contribution_id?: string };
 const MARKING_FINDING_TEMPLATES = [
   'below_page',
   'above_portions',
@@ -1695,8 +1702,8 @@ export type NativeMarkingFinding = {
 export type NativeListedInstruction = 'written' | 'event' | 'unwritten';
 /** One source of a generated source list: where its Derived From is written, and its own Declassify On. */
 export type NativeSourceListLine = {
-  derived_from: NativeFindingSpan;
-  declassify_on: NativeFindingSpan | null;
+  derived_from: NativeDocumentPlace;
+  declassify_on: NativeDocumentPlace | null;
   declassify_on_kind: NativeListedInstruction;
 };
 /**
@@ -1712,8 +1719,8 @@ export type NativeAuthorityFacts =
   | {
       written: NativeFindingSpan;
       written_is_event: boolean;
-      longest: NativeFindingSpan;
-      human_source?: NativeFindingSpan | null;
+      longest: NativeDocumentPlace;
+      human_source?: NativeDocumentPlace | null;
     }
   | { sources: NativeSourceListLine[] }
   | NativeRepeatedDeclassifyOnFacts
@@ -1733,7 +1740,7 @@ export type NativeAuthorityFacts =
 export type NativeNotApplicableFacts = {
   written: NativeFindingSpan;
   written_kind: 'value' | 'event' | 'not_applicable' | 'unread';
-  holds: { portions: 'RD' | 'FRD' | 'TFNI' | 'NATO'; at: NativeFindingSpan }[];
+  holds: { portions: 'RD' | 'FRD' | 'TFNI' | 'NATO'; at: NativeDocumentPlace }[];
   must_say: string | null;
 };
 /**
@@ -1753,7 +1760,7 @@ export type NativeRepeatedDeclassifyOnFacts = {
   first_kind: NativeInstructionLine;
   repeat_kind: NativeInstructionLine;
   same_value: boolean;
-  longest: NativeFindingSpan | null;
+  longest: NativeDocumentPlace | null;
 };
 export type NativeMarkingFindingsBinding = Omit<NativeSourceMarkingBinding, 'scope_id'>;
 /**
@@ -1857,6 +1864,14 @@ function findingSpan(x: unknown, where: string): NativeFindingSpan {
   if (BigInt(start) > BigInt(end)) fail(`${where} order`);
   return { start, end };
 }
+function documentPlace(x: unknown, where: string, bound: string): NativeDocumentPlace {
+  if (!Object.hasOwn(object(x, where), 'contribution_id')) return findingSpan(x, where);
+  const { contribution_id: part, ...span } = keys(x, ['contribution_id', 'start', 'end'], where);
+  const contribution = str(part, `${where}.contribution_id`);
+  if (contribution.trim() === '') fail(`${where}.contribution_id`);
+  if (contribution === bound) fail(`${where}.contribution_id names the bound part`);
+  return { contribution_id: contribution, ...findingSpan(span, where) };
+}
 function findingFact(x: unknown, where: string, depth = 0): NativeFindingFact {
   if (depth > 4) fail(`${where} depth`);
   if (x === null || typeof x === 'boolean') return x;
@@ -1876,7 +1891,7 @@ function notApplicableSentences(holds: readonly (typeof NOT_APPLICABLE_KINDS)[nu
   const alone = `N/A to ${joined} portions.`;
   return [alone, `${alone} See source list for NSI portions.`];
 }
-function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, where: string): void {
+function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, where: string, bound: string): void {
   if (template === 'declassify_on_repeated') {
     const o = keys(x, ['first', 'repeat', 'first_kind', 'repeat_kind', 'same_value', 'longest'], where);
     const first = findingSpan(o.first, `${where}.first`);
@@ -1891,7 +1906,7 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
     if (kinds.includes('unread') && (o.same_value === true || o.longest !== null)) fail(`${where}.same_value`);
     if (o.longest !== null) {
       if (o.same_value === true) fail(`${where}.longest`);
-      findingSpan(o.longest, `${where}.longest`);
+      documentPlace(o.longest, `${where}.longest`, bound);
     }
     return;
   }
@@ -1902,7 +1917,7 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
     const holds = arr(o.holds, `${where}.holds`).map((held, i) => {
       const at = `${where}.holds[${i}]`;
       const h = keys(held, ['portions', 'at'], at);
-      findingSpan(h.at, `${at}.at`);
+      documentPlace(h.at, `${at}.at`, bound);
       return oneOf(h.portions, NOT_APPLICABLE_KINDS, `${at}.portions`);
     });
     if (holds.length === 0 || new Set(holds).size !== holds.length) fail(`${where}.holds`);
@@ -1913,9 +1928,10 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
     const names = ['written', 'written_is_event', 'longest'];
     if (Object.hasOwn(object(x, where), 'human_source')) names.push('human_source');
     const o = keys(x, names, where);
-    if (o.human_source !== undefined && o.human_source !== null) findingSpan(o.human_source, `${where}.human_source`);
+    if (o.human_source !== undefined && o.human_source !== null)
+      documentPlace(o.human_source, `${where}.human_source`, bound);
     findingSpan(o.written, `${where}.written`);
-    findingSpan(o.longest, `${where}.longest`);
+    documentPlace(o.longest, `${where}.longest`, bound);
     if (typeof o.written_is_event !== 'boolean') fail(`${where}.written_is_event`);
     return;
   }
@@ -1925,13 +1941,13 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
   sources.forEach((line, i) => {
     const at = `${where}.sources[${i}]`;
     const l = keys(line, ['derived_from', 'declassify_on', 'declassify_on_kind'], at);
-    findingSpan(l.derived_from, `${at}.derived_from`);
+    documentPlace(l.derived_from, `${at}.derived_from`, bound);
     const kind = oneOf(l.declassify_on_kind, ['written', 'event', 'unwritten'] as const, `${at}.declassify_on_kind`);
     if ((kind === 'written') !== (l.declassify_on !== null)) fail(`${at}.declassify_on`);
-    if (l.declassify_on !== null) findingSpan(l.declassify_on, `${at}.declassify_on`);
+    if (l.declassify_on !== null) documentPlace(l.declassify_on, `${at}.declassify_on`, bound);
   });
 }
-function markingFinding(x: unknown, where: string): NativeMarkingFinding {
+function markingFinding(x: unknown, where: string, bound: string): NativeMarkingFinding {
   const o = keys(
     x,
     ['lane', 'template', 'severity', 'attention', 'anchor', 'says', 'proposed_level', 'facts', 'asks'],
@@ -1960,7 +1976,7 @@ function markingFinding(x: unknown, where: string): NativeMarkingFinding {
   if (!text.trim()) fail(`${where}.says.text`);
   const facts = findingFact(o.facts, `${where}.facts`);
   if (facts === null || typeof facts !== 'object' || Array.isArray(facts)) fail(`${where}.facts`);
-  if (lane === 'authority') authorityFacts(template, o.facts, `${where}.facts`);
+  if (lane === 'authority') authorityFacts(template, o.facts, `${where}.facts`, bound);
   let asks: NativeFindingAsk | null = null;
   const expected = ASKING_TEMPLATES[template];
   if (o.asks !== null) {
@@ -2032,7 +2048,9 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
         };
       })
     : undefined;
-  const items = arr(o.items, 'marking findings items').map((item, i) => markingFinding(item, `marking finding ${i}`));
+  const items = arr(o.items, 'marking findings items').map((item, i) =>
+    markingFinding(item, `marking finding ${i}`, binding.contribution_id),
+  );
   const limits = Object.hasOwn(o, 'limits')
     ? filled(o.limits, 'marking findings limits').map((l, i) => limitFinding(l, `marking findings limit ${i}`))
     : undefined;
@@ -2091,19 +2109,34 @@ function quotedSpan(bytes: Uint8Array, span: NativeFindingSpan, where: string): 
 }
 /**
  * The source list a `source_list_needed` row generated, quoted from `text`, the source the host bound the findings
- * to. Spans are UTF-8 byte offsets into that text. An event is never quoted: its words are content, so its line
- * carries `declassify_on: null` with `declassify_on_kind: 'event'`. Throws on another template, or a span that falls
- * outside `text` or inside a character.
+ * to. Spans are UTF-8 byte offsets into that text. A source named in another part of the document is quoted from
+ * `otherParts`, that part's text by its `contribution_id`. An event is never quoted: its words are content, so its
+ * line carries `declassify_on: null` with `declassify_on_kind: 'event'`. Throws on another template, on a place in a
+ * part `otherParts` does not hold, or on a span that falls outside its text or inside a character.
  */
-export function sourceListFor(finding: NativeMarkingFinding, text: string): SourceListEntry[] {
+export function sourceListFor(
+  finding: NativeMarkingFinding,
+  text: string,
+  otherParts: ReadonlyMap<string, string> = new Map(),
+): SourceListEntry[] {
   if (finding.template !== 'source_list_needed') fail('source list: not a source_list_needed row');
-  const bytes = sourceBytes.encode(text);
+  const bound = sourceBytes.encode(text);
+  const parts = new Map<string, Uint8Array>();
+  const quoted = (place: NativeDocumentPlace, where: string): string => {
+    const id = place.contribution_id;
+    if (id === undefined) return quotedSpan(bound, place, where);
+    const part = otherParts.get(id);
+    if (part === undefined) return fail(`${where} is in another part of the document, whose text was not given`);
+    const bytes = parts.get(id) ?? sourceBytes.encode(part);
+    parts.set(id, bytes);
+    return quotedSpan(bytes, place, where);
+  };
   const { sources } = finding.facts as unknown as { sources: NativeSourceListLine[] };
   return sources.map((line, i) => ({
-    source: quotedSpan(bytes, line.derived_from, `source list[${i}].derived_from`),
+    source: quoted(line.derived_from, `source list[${i}].derived_from`),
     declassify_on:
       line.declassify_on_kind === 'written' && line.declassify_on
-        ? quotedSpan(bytes, line.declassify_on, `source list[${i}].declassify_on`)
+        ? quoted(line.declassify_on, `source list[${i}].declassify_on`)
         : null,
     declassify_on_kind: line.declassify_on_kind,
   }));

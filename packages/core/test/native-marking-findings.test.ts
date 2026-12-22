@@ -32,6 +32,8 @@ type Fixture =
   | 'not-applicable'
   | 'not-applicable-alone'
   | 'human-source'
+  | 'other-part-portions'
+  | 'other-part-sources'
   | 'release-lists'
   | 'required'
   | 'unusual-release'
@@ -539,6 +541,36 @@ void test('the source list is quoted from the source text by byte span, and an e
   };
   assert.throws(() => sourceListFor(split as typeof row, text), /splits a character/);
   assert.throws(() => sourceListFor({ ...row, template: 'declassify_on_shorter' }, text), /source_list_needed/);
+});
+
+void test('a place in another part of the document names that part', () => {
+  const row = read(raw('other-part-portions')).items.find((f) => f.template === 'declassify_on_not_applicable')!;
+  const facts = row.facts as any;
+  assert.equal(facts.holds[0].portions, 'RD');
+  assert.equal(facts.holds[0].at.contribution_id, 'portion-3');
+  assert.equal('contribution_id' in facts.written, false);
+  const edit = (change: (at: any, facts: any) => void) =>
+    edited('other-part-portions', (w) => {
+      const found = w.items.find((f: any) => f.template === 'declassify_on_not_applicable');
+      change(found.facts.holds[0].at, found.facts);
+    });
+  assert.throws(() => read(edit((at) => (at.contribution_id = 'portion-2'))), /names the bound part/);
+  assert.throws(() => read(edit((at) => (at.contribution_id = ''))), /contribution_id/);
+  assert.throws(() => read(edit((at) => (at.contribution_id = null))), /contribution_id/);
+  assert.throws(() => read(edit((_, f) => (f.written.contribution_id = 'portion-3'))), /written/);
+});
+
+void test('a source named in another part is quoted from that part, never from the bound text', () => {
+  const page = (source: string, declassify: string) =>
+    `SECRET//NOFORN\n(S//NF) First portion.\n\nClassified By: J. Doe, Analyst\nDerived From: ${source}\nDeclassify On: ${declassify}\n`;
+  const text = page('Source A, 20130108', '20380108');
+  const other = page('Source B, 20150101', '20400108');
+  const row = read(raw('other-part-sources')).items.find((f) => f.template === 'source_list_needed')!;
+  assert.deepEqual(sourceListFor(row, text, new Map([['portion-3', other]])), [
+    { source: 'Source A, 20130108', declassify_on: '20380108', declassify_on_kind: 'written' },
+    { source: 'Source B, 20150101', declassify_on: '20400108', declassify_on_kind: 'written' },
+  ]);
+  assert.throws(() => sourceListFor(row, text), /another part of the document, whose text was not given/);
 });
 
 void test('the engine sends a repeated Declassify On line with the value to keep, or asks when it cannot settle it', () => {
