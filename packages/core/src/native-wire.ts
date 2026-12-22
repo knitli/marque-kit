@@ -1615,6 +1615,7 @@ const MARKING_FINDING_TEMPLATES = [
   'missing_portion_mark',
   'country_name',
   'likely_recipient',
+  'unusual_release',
   'portion_level_form',
   'out_of_order',
   'release_list_without_usa',

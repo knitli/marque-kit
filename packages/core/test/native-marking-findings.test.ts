@@ -30,6 +30,7 @@ type Fixture =
   | 'repeated'
   | 'release-lists'
   | 'required'
+  | 'unusual-release'
   | 'nato-owner';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
@@ -159,6 +160,15 @@ void test('a banner that allows display its portions do not support is a banner 
   assert.equal(row.attention?.needs_person, 'none');
   assert.deepEqual(row.facts.countries, ['GBR']);
   assert.deepEqual(row.facts.banner, row.anchor.span);
+});
+
+void test('a release marking on a control that is rarely released is an optional warning at the control', () => {
+  const row = read(raw('unusual-release')).items.find((f) => f.template === 'unusual_release')!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'warning');
+  assert.deepEqual(row.attention, { outcome: 'withheld', needs_person: 'optional', blocks: 'never' });
+  assert.deepEqual(row.facts.control, { start: '34', end: '37' });
+  assert.match(row.says.text, /is cleared for release\./);
 });
 
 void test('the reader refuses findings that disagree with themselves', () => {
