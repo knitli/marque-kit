@@ -660,6 +660,40 @@ void test('a Declassify On that must say N/A names the information and the sente
   for (const [what, change, error] of refused) assert.throws(() => read(edit(change)), error, what);
 });
 
+void test('a Declassify On line the engine could not read says why, and an SCI control with no compartment names it', () => {
+  const unread = (facts: unknown) =>
+    edited('not-applicable', (w) => {
+      const row = w.items[w.items.length - 1];
+      row.template = 'declassify_on_unread';
+      row.facts = facts;
+    });
+  const { written } = read(raw('not-applicable')).items.at(-1)!.facts as NativeNotApplicableFacts;
+  const blank = { start: written.start, end: written.start };
+  for (const [at, reason] of [
+    [blank, 'blank'],
+    [written, 'not_a_date'],
+    [written, 'undated_code'],
+    [written, 'unrecognized'],
+  ]) {
+    const row = read(unread({ written: at, reason })).items.at(-1)!;
+    assert.equal(row.lane, 'authority');
+    assert.equal(row.facts.reason, reason);
+  }
+  assert.throws(() => read(unread({ written, reason: 'blank' })), /reason/);
+  assert.throws(() => read(unread({ written: blank, reason: 'unrecognized' })), /reason/);
+  assert.throws(() => read(unread({ written, reason: 'odd' })), /reason/);
+  assert.throws(() => read(unread({ written, reason: 'unrecognized', value: 'x' })), /facts/);
+
+  const bare = edited('required', (w) => {
+    const row = w.items.find((item: any) => item.template === 'required_control_missing');
+    row.template = 'sci_compartment_missing';
+    row.facts = { control: row.facts.cause, system: 'HCS' };
+  });
+  const row = read(bare).items.find((item) => item.template === 'sci_compartment_missing')!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.facts.system, 'HCS');
+});
+
 void test('a document of only RD and FRD portions gets the sentence with no source list', () => {
   const row = read(raw('not-applicable-alone')).items.at(-1)!;
   const facts = row.facts as NativeNotApplicableFacts;
