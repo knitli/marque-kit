@@ -40,7 +40,8 @@ type Fixture =
   | 'level-below-control'
   | 'relido-conflict'
   | 'nato-owner'
-  | 'wrong-markings';
+  | 'wrong-markings'
+  | 'leading-slashes';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -133,6 +134,17 @@ void test('portion findings ride the same wire in source order and quote no sour
   assert.equal(level.says.text, 'This is how a banner line writes this classification. A portion mark writes it `S`.');
   assert.ok(view.items.some((f) => f.template === 'out_of_order'));
   assert.ok(!raw('portions').includes('(SECRET//NF)'));
+});
+
+void test('a marking with no leading slashes is a portion-lane row at its classification', () => {
+  const found = read(raw('leading-slashes')).items.filter((f) => f.template === 'leading_slashes_missing');
+  assert.equal(found.length, 3);
+  for (const row of found) {
+    assert.equal(row.lane, 'portion');
+    assert.equal(row.severity, 'error');
+    assert.equal(row.attention, null);
+    assert.deepEqual(row.facts.written, row.anchor.span);
+  }
 });
 
 void test('a control a portion needs and leaves out is a portion row naming the control', () => {

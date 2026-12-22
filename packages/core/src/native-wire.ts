@@ -1629,6 +1629,7 @@ const MARKING_FINDING_TEMPLATES = [
   'relido_conflict',
   'portion_level_form',
   'out_of_order',
+  'leading_slashes_missing',
   'release_list_without_usa',
   'required_control_missing',
   'sci_compartment_missing',
