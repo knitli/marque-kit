@@ -726,3 +726,9 @@ void test('a 50X1-HUM value that a longer one replaces keeps its place in the te
   assert.equal('human_source' in row(edit((f) => delete f.human_source)).facts, false);
   assert.throws(() => read(edit((f) => (f.human_source = '50X1-HUM'))), /human_source/);
 });
+
+void test('findings made for Sentry say so, and an unknown mode is refused', () => {
+  assert.equal(read(edited('portions', (w) => (w.mode = 'sentry'))).mode, 'sentry');
+  assert.ok(!('mode' in read(raw('portions'))));
+  assert.throws(() => read(edited('portions', (w) => (w.mode = 'live'))), TypeError);
+});

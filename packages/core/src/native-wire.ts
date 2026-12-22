@@ -1788,6 +1788,9 @@ export type NativeRepeatedDeclassifyOnFacts = {
   same_value: boolean;
   longest: NativeDocumentPlace | null;
 };
+const DEPLOYMENT_MODES = ['sentry'] as const;
+/** `sentry`: nobody is there to answer, so the engine takes the most protective reading and records it. */
+export type NativeDeploymentMode = (typeof DEPLOYMENT_MODES)[number];
 export type NativeMarkingFindingsBinding = Omit<NativeSourceMarkingBinding, 'scope_id'>;
 /**
  * The banner, portion and authority block findings of one bound source, in source order. A lane is `partial` when
@@ -1808,6 +1811,8 @@ export type NativeMarkingFindingsView = {
    * answered scope's `us_information_question` row leaves `items`.
    */
   us_information?: NativeUsInformationAnswer[];
+  /** The deployment mode the findings were made for. Absent when the host asked for none. */
+  mode?: NativeDeploymentMode;
   items: NativeMarkingFinding[];
   /**
    * The processing limits the engine reached, when it reached any. Absent otherwise, and never empty. A lane a
@@ -2052,7 +2057,7 @@ export function isParsedNativeMarkingFindingsView(value: unknown): value is Nati
  */
 export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): NativeMarkingFindingsView {
   const parsed = object(parseJson(text, maxBytes), 'marking findings envelope');
-  const optional = ['us_information', 'limits'].filter((key) => Object.hasOwn(parsed, key));
+  const optional = ['us_information', 'mode', 'limits'].filter((key) => Object.hasOwn(parsed, key));
   const o = keys(parsed, ['schema', 'binding', 'lanes', 'answers', 'items', ...optional], 'marking findings envelope');
   if (o.schema !== 'knitli.native-marking-findings.v1') fail('marking findings scope');
   const b = keys(
@@ -2105,6 +2110,7 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
     },
     answers,
     ...(usInformation ? { us_information: usInformation } : {}),
+    ...(Object.hasOwn(o, 'mode') ? { mode: oneOf(o.mode, DEPLOYMENT_MODES, 'marking findings mode') } : {}),
     items,
     ...(limits ? { limits } : {}),
   };
@@ -2301,8 +2307,11 @@ export type NativeDocumentReadinessBasis = {
   contributions: string[];
   scopes: NativeScope[];
   operation: 'base';
-  /** The ICD 710 setting and archival mode, which changes which retired markings block. */
-  policy: { icd710_default: boolean; archival: boolean };
+  /**
+   * The ICD 710 setting, the archival mode, which changes which retired markings block, and the deployment mode.
+   * `mode` is absent when the host asked for none.
+   */
+  policy: { icd710_default: boolean; archival: boolean; mode?: NativeDeploymentMode };
   declarations: NativeSourceMarkingBasis['declarations'];
   answers: NativeHoldAnswer[];
   us_information: NativeUsInformation | null;
@@ -2318,6 +2327,11 @@ export type NativeSignedOffUnread = {
   start: string | null;
   end: string | null;
 };
+/**
+ * A marking that leaves out something it must say before the document is final, such as RELIDO on `(S)`: a place by
+ * UTF-8 byte span, and `names`, what it leaves out as a marking writes it, or `null` when the engine has no name.
+ */
+export type NativeImpliedNotWritten = NativeNoticePlace & { names: string[] | null };
 /** `knitli.native-document-readiness.v1`: the engine's one verdict for the whole document (MD-0056). */
 export type NativeDocumentReadiness = {
   schema: 'knitli.native-document-readiness.v1';
@@ -2335,6 +2349,11 @@ export type NativeDocumentReadiness = {
   required_pieces: NativeReadinessStatus | 'not_applicable' | null;
   missing_pieces: NativeMissingPiece[];
   notices: NativeNotice[];
+  /**
+   * The markings that hold the marking findings lane because they leave something out. Absent when there are none,
+   * and from an engine that does not list them.
+   */
+  implied_not_written?: NativeImpliedNotWritten[];
   signed_off_unread: NativeSignedOffUnread[];
   omitted_lanes: NativeReadinessLane[];
 };
@@ -2461,10 +2480,15 @@ function documentReadinessBasis(x: unknown): NativeDocumentReadinessBasis {
     ['source_revisions', 'contributions', 'scopes', 'operation', 'policy', 'declarations', 'answers', 'us_information'],
     where,
   );
-  const rawPolicy = keys(o.policy, ['icd710_default', 'archival'], `${where}.policy`);
+  const modeKey = Object.hasOwn(object(o.policy, `${where}.policy`), 'mode') ? ['mode'] : [];
+  const rawPolicy = keys(o.policy, ['icd710_default', 'archival', ...modeKey], `${where}.policy`);
   if (typeof rawPolicy.icd710_default !== 'boolean') fail(`${where}.policy.icd710_default`);
   if (typeof rawPolicy.archival !== 'boolean') fail(`${where}.policy.archival`);
-  const policy = { icd710_default: rawPolicy.icd710_default as boolean, archival: rawPolicy.archival as boolean };
+  const policy = {
+    icd710_default: rawPolicy.icd710_default as boolean,
+    archival: rawPolicy.archival as boolean,
+    ...(modeKey.length ? { mode: oneOf(rawPolicy.mode, DEPLOYMENT_MODES, `${where}.policy.mode`) } : {}),
+  };
   const { source_revisions, declarations } = sourceMarkingBasis({
     source_revisions: o.source_revisions,
     scope: { contribution_id: '', scope_id: '0' },
@@ -2523,6 +2547,16 @@ function signedOffUnread(x: unknown, where: string, basis: NativeDocumentReadine
     fail(`${where}: a sign-off names a source the verdict did not read`);
   return row;
 }
+function impliedNotWritten(
+  x: unknown,
+  where: string,
+  basis: NativeDocumentReadinessBasis | null,
+): NativeImpliedNotWritten {
+  const o = keys(x, ['contribution_id', 'start', 'end', 'names'], where);
+  const names = o.names === null ? null : filled(o.names, `${where}.names`).map((n) => str(n, `${where}.names`));
+  if (names?.some((n) => !n.trim())) fail(`${where}.names`);
+  return { ...noticePlace(o, where, basis), names };
+}
 const acceptedDocumentReadiness = new WeakSet<object>();
 export function isParsedNativeDocumentReadiness(value: unknown): value is NativeDocumentReadiness {
   return value !== null && typeof value === 'object' && acceptedDocumentReadiness.has(value);
@@ -2532,13 +2566,16 @@ export function isParsedNativeDocumentReadiness(value: unknown): value is Native
  * lanes, a lane both given and omitted, a basis on a verdict that is not one snapshot (or none on one that is),
  * a sign-off without a marking lane or on a source the verdict did not read, a required pieces lane given without
  * the marking lane (or the reverse), missing pieces that disagree with that lane, and a missing notice piece
- * without its required, missing row in `notices` (or the reverse). It also refuses a `ready` verdict whose basis
+ * without its required, missing row in `notices` (or the reverse), and a marking that leaves something out beside a
+ * `ready` marking lane or none. It also refuses a `ready` verdict whose basis
  * selects no part, repeats one, or does not match its source rows and scopes to the selected parts.
  */
 export function parseNativeDocumentReadinessJson(text: string, maxBytes: number): NativeDocumentReadiness {
   const where = 'document readiness';
+  const parsed = object(parseJson(text, maxBytes), where);
+  const listsImplied = Object.hasOwn(parsed, 'implied_not_written');
   const o = keys(
-    parseJson(text, maxBytes),
+    parsed,
     [
       'schema',
       'version',
@@ -2550,6 +2587,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
       'required_pieces',
       'missing_pieces',
       'notices',
+      ...(listsImplied ? ['implied_not_written'] : []),
       'signed_off_unread',
       'omitted_lanes',
     ],
@@ -2591,6 +2629,13 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
     fail(`${where}: missing notices disagree with the missing pieces`);
   if (new Set(named(notices)).size !== notices.length) fail(`${where}.notices repeated`);
   if (notices.length > 0 && marking_findings === null) fail(`${where}: notices without a marking lane`);
+  const implied = listsImplied
+    ? filled(o.implied_not_written, `${where}.implied_not_written`).map((r, i) =>
+        impliedNotWritten(r, `${where}.implied_not_written ${i}`, basis),
+      )
+    : undefined;
+  if (implied && (marking_findings === null || marking_findings === 'ready'))
+    fail(`${where}: a marking leaves something out beside a marking lane that holds nothing`);
   const signed = arr(o.signed_off_unread, `${where}.signed_off_unread`);
   if (signed.length > 0 && (marking_findings === null || basis === null))
     fail(`${where}: sign-offs without a marking lane`);
@@ -2629,6 +2674,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
     required_pieces,
     missing_pieces,
     notices,
+    ...(implied ? { implied_not_written: implied } : {}),
     signed_off_unread,
     omitted_lanes,
   };

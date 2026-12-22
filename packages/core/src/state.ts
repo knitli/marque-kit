@@ -65,6 +65,7 @@ import { isParsedNativeDocumentReadiness } from './native-wire.ts';
 import type {
   NativeDocumentReadiness,
   NativeDocumentReadinessBasis,
+  NativeDeploymentMode,
   NativeHoldAnswer,
   NativeSignedOffUnread,
   NativeUsInformation,
@@ -706,7 +707,7 @@ function documentBasis(
 
 /**
  * Map the engine's document verdict basis onto `EvaluationBasis`. The scope is `document` and the target profile
- * `document_readiness`; the selection, ICD 710 setting and production-date declarations are their own fields; the
+ * `document_readiness`; the selection, the policy settings and production-date declarations are their own fields; the
  * source and revision each part belongs to are in `relationshipRevision`; the answers and the sign-offs the verdict
  * took are in `questionRevisions`, so a withdrawn sign-off makes the verdict stale. A field the verdict does not
  * read is `not_consumed`. No basis, or one naming a source at two revisions, gives `null`.
@@ -724,7 +725,8 @@ export interface OutgoingDocument {
   parts: readonly { sourceId: string; revisionId: string; contributionId: string }[];
   /** The scopes the request names. Leave it out when the request names whole parts. */
   scopes?: readonly { contributionId: string; scopeId: string }[] | undefined;
-  policy: { icd710Default: boolean; archival: boolean };
+  /** The settings the request names. Leave `mode` out when it names no deployment mode. */
+  policy: { icd710Default: boolean; archival: boolean; mode?: NativeDeploymentMode | undefined };
   /** The answers the request carries. */
   answers?: readonly NativeHoldAnswer[] | undefined;
   usInformation?: NativeUsInformation | null | undefined;
@@ -761,7 +763,11 @@ export function outgoingDocumentBasis(
       contributions,
       scopes: scopes.map((s) => ({ contribution_id: s.contributionId, scope_id: s.scopeId })),
       operation: 'base',
-      policy: { icd710_default: outgoing.policy.icd710Default, archival: outgoing.policy.archival },
+      policy: {
+        icd710_default: outgoing.policy.icd710Default,
+        archival: outgoing.policy.archival,
+        ...(outgoing.policy.mode ? { mode: outgoing.policy.mode } : {}),
+      },
       declarations,
       answers: [...(outgoing.answers ?? [])],
       us_information: outgoing.usInformation ?? null,
