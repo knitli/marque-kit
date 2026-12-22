@@ -62,7 +62,13 @@ import type {
 } from './types.ts';
 import { disclosedMarking } from './marking.ts';
 import { isParsedNativeDocumentReadiness } from './native-wire.ts';
-import type { NativeDocumentReadiness } from './native-wire.ts';
+import type {
+  NativeDocumentReadiness,
+  NativeDocumentReadinessBasis,
+  NativeHoldAnswer,
+  NativeSignedOffUnread,
+  NativeUsInformation,
+} from './native-wire.ts';
 
 export const ACTS: readonly Act[] = Object.freeze([
   'answered',
@@ -664,16 +670,11 @@ export const sameBasis = (a: unknown, b: unknown): boolean => a != null && b != 
 /** The same basis once viewing fields are left out: a display-form switch does not make a result stale for readiness. */
 export const sameOperativeBasis = (a: unknown, b: unknown): boolean => sameBasis(operativeBasis(a), operativeBasis(b));
 
-/**
- * Map the engine's document verdict basis onto `EvaluationBasis`. The scope is `document` and the target profile
- * `document_readiness`; the selection, ICD 710 setting and production-date declarations are their own fields; the
- * answers and the sign-offs the verdict took are in `questionRevisions`, so a withdrawn sign-off makes the verdict
- * stale. A field the verdict does not read is `not_consumed`. No basis, or one naming a source at two revisions,
- * gives `null`.
- */
-export function documentReadinessEvaluationBasis(view: NativeDocumentReadiness): EvaluationBasis | null {
-  if (!isParsedNativeDocumentReadiness(view) || !view.basis) return null;
-  const basis = view.basis;
+/** What a document verdict is judged under, from either side: the engine's answer or the host's own request. */
+function documentBasis(
+  basis: NativeDocumentReadinessBasis,
+  signedOff: readonly NativeSignedOffUnread[],
+): EvaluationBasis | null {
   const sourceRevisions: Record<string, string> = {};
   for (const row of basis.source_revisions) {
     const known = sourceRevisions[row.source_id];
@@ -683,7 +684,9 @@ export function documentReadinessEvaluationBasis(view: NativeDocumentReadiness):
   return {
     sourceRevisions,
     selectionRevision: canon({ contributions: basis.contributions, scopes: basis.scopes }),
-    relationshipRevision: 'not_consumed',
+    // Which source and revision each part belongs to, in the order the parts were asked for. Never sort it: moving a
+    // page is a change.
+    relationshipRevision: canon(basis.source_revisions.map((r) => [r.source_id, r.revision_id, r.contribution_id])),
     contextRevision: 'not_consumed',
     policyRevision: canon(basis.policy),
     declarationsRevision: canon(basis.declarations),
@@ -694,11 +697,77 @@ export function documentReadinessEvaluationBasis(view: NativeDocumentReadiness):
     questionRevisions: {
       ...(basis.answers.length ? { hold_answers: canon(basis.answers) } : {}),
       ...(basis.us_information ? { us_information: basis.us_information } : {}),
-      ...(view.signed_off_unread.length ? { sign_offs: canon(view.signed_off_unread) } : {}),
+      ...(signedOff.length ? { sign_offs: canon(signedOff) } : {}),
     },
     artifactRevisions: {},
     replacements: {},
   };
+}
+
+/**
+ * Map the engine's document verdict basis onto `EvaluationBasis`. The scope is `document` and the target profile
+ * `document_readiness`; the selection, ICD 710 setting and production-date declarations are their own fields; the
+ * source and revision each part belongs to are in `relationshipRevision`; the answers and the sign-offs the verdict
+ * took are in `questionRevisions`, so a withdrawn sign-off makes the verdict stale. A field the verdict does not
+ * read is `not_consumed`. No basis, or one naming a source at two revisions, gives `null`.
+ *
+ * This says what the verdict is about. It is never the host's `currentBasis`: compare it with
+ * `outgoingDocumentBasis()`, which a host builds from the document it is about to send.
+ */
+export function documentReadinessEvaluationBasis(view: NativeDocumentReadiness): EvaluationBasis | null {
+  return isParsedNativeDocumentReadiness(view) && view.basis ? documentBasis(view.basis, view.signed_off_unread) : null;
+}
+
+/** The document a host is about to send, from the host's own state and never from a verdict. */
+export interface OutgoingDocument {
+  /** Every part of the document, in document order: the order the host submits them in and asks for them in. */
+  parts: readonly { sourceId: string; revisionId: string; contributionId: string }[];
+  /** The scopes the request names. Leave it out when the request names whole parts. */
+  scopes?: readonly { contributionId: string; scopeId: string }[] | undefined;
+  policy: { icd710Default: boolean; archival: boolean };
+  /** The answers the request carries. */
+  answers?: readonly NativeHoldAnswer[] | undefined;
+  usInformation?: NativeUsInformation | null | undefined;
+  /** The unread markings the person signed off, in the order the request lists them. */
+  signedOffUnread?: readonly NativeSignedOffUnread[] | undefined;
+}
+
+/**
+ * The host's `currentBasis` for a document verdict, built from what the host is about to send. Build it again at send
+ * time: an edit, a moved page, a changed setting or a withdrawn answer since the request then makes the verdict stale.
+ *
+ * `declarations` are the production dates the engine read in these same revisions. They are the only value a host may
+ * take from a verdict, because the text decides them and the revisions are checked on their own.
+ *
+ * Gives `null` when there are no parts, a part is named twice, a scope is on a part the document lacks, or a source is
+ * at two revisions.
+ */
+export function outgoingDocumentBasis(
+  outgoing: OutgoingDocument,
+  declarations: NativeDocumentReadinessBasis['declarations'],
+): EvaluationBasis | null {
+  const contributions = outgoing.parts.map((p) => p.contributionId);
+  const ids = new Set(contributions);
+  const scopes = outgoing.scopes ?? [];
+  if (ids.size === 0 || ids.size !== contributions.length || scopes.some((s) => !ids.has(s.contributionId)))
+    return null;
+  return documentBasis(
+    {
+      source_revisions: outgoing.parts.map((p) => ({
+        source_id: p.sourceId,
+        revision_id: p.revisionId,
+        contribution_id: p.contributionId,
+      })),
+      contributions,
+      scopes: scopes.map((s) => ({ contribution_id: s.contributionId, scope_id: s.scopeId })),
+      operation: 'base',
+      policy: { icd710_default: outgoing.policy.icd710Default, archival: outgoing.policy.archival },
+      declarations,
+      answers: [...(outgoing.answers ?? [])],
+      us_information: outgoing.usInformation ?? null,
+    },
+    outgoing.signedOffUnread ?? [],
+  );
 }
 
 /** The host's own checks: current basis, no accepted work waiting, required writes and acceptance checks confirmed. */

@@ -2487,6 +2487,21 @@ function documentReadinessBasis(x: unknown): NativeDocumentReadinessBasis {
       o.us_information === null ? null : oneOf(o.us_information, US_INFORMATION, `${where}.us_information`),
   };
 }
+/**
+ * Whether a verdict's basis agrees with itself: it selects at least one part, each once, reads exactly one source
+ * row for each selected part and none for any other, and scopes only selected parts.
+ */
+function namesEachPartOnce(basis: NativeDocumentReadinessBasis): boolean {
+  const selected = new Set(basis.contributions);
+  if (selected.size === 0 || selected.size !== basis.contributions.length) return false;
+  if (basis.source_revisions.length !== selected.size) return false;
+  const read = new Set(basis.source_revisions.map((row) => row.contribution_id));
+  return (
+    read.size === selected.size &&
+    [...read].every((id) => selected.has(id)) &&
+    basis.scopes.every((s) => selected.has(s.contribution_id))
+  );
+}
 function signedOffUnread(x: unknown, where: string, basis: NativeDocumentReadinessBasis): NativeSignedOffUnread {
   const o = keys(x, ['source_id', 'revision_id', 'contribution_id', 'start', 'end'], where);
   const row = {
@@ -2516,7 +2531,8 @@ export function isParsedNativeDocumentReadiness(value: unknown): value is Native
  * lanes, a lane both given and omitted, a basis on a verdict that is not one snapshot (or none on one that is),
  * a sign-off without a marking lane or on a source the verdict did not read, a required pieces lane given without
  * the marking lane (or the reverse), missing pieces that disagree with that lane, and a missing notice piece
- * without its required, missing row in `notices` (or the reverse).
+ * without its required, missing row in `notices` (or the reverse). It also refuses a `ready` verdict whose basis
+ * selects no part, repeats one, or does not match its source rows and scopes to the selected parts.
  */
 export function parseNativeDocumentReadinessJson(text: string, maxBytes: number): NativeDocumentReadiness {
   const where = 'document readiness';
@@ -2598,6 +2614,9 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
     .filter((v): v is NativeReadinessStatus => v !== null)
     .reduce<NativeReadinessStatus>((a, b) => (READINESS_ORDER[b] > READINESS_ORDER[a] ? b : a), 'ready');
   if (worst !== status) fail(`${where}.status disagrees with its lanes`);
+  // A verdict that is not ready keeps its diagnostics; only a ready one can let a document go.
+  if (status === 'ready' && (basis === null || !namesEachPartOnce(basis)))
+    fail(`${where}: a ready verdict must name each part it read once`);
   const view: NativeDocumentReadiness = {
     schema: 'knitli.native-document-readiness.v1',
     version: 1,
