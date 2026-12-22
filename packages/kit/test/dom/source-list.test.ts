@@ -50,3 +50,22 @@ test('the source list shows each source with its own Declassify On and never quo
   expect(list.querySelectorAll('li.mq-source-line')).toHaveLength(2);
   expect(list.querySelector('.mq-row-item'), 'not a clickable finding row').toBeNull();
 });
+
+test('a source named in another part of the document is quoted from that part', () => {
+  const wire = structuredClone(fixture);
+  const found = wire.items.find((item: { template: string }) => item.template === 'source_list_needed');
+  found.anchor.span = at('Source A, 20130108');
+  const other = 'Derived From: Source C, 20160101\n';
+  const place = { contribution_id: 'part-2', start: '14', end: '32' };
+  found.facts.sources = [
+    { derived_from: at('Source A, 20130108'), declassify_on: at('20380108'), declassify_on_kind: 'written' },
+    { derived_from: place, declassify_on: null, declassify_on_kind: 'unwritten' },
+  ];
+  wire.items = [found];
+  const finding = parseNativeMarkingFindingsJson(JSON.stringify(wire), 65_536).items[0]!;
+  const list = sourceList(finding, text, new Map([['part-2', other]]));
+  expect([...list.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
+    'Source A, 20130108Declassify On: 20380108',
+    'Source C, 20160101No Declassify On in its authority block',
+  ]);
+});

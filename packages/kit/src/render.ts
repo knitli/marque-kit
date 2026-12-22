@@ -1411,10 +1411,15 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
 /**
  * The source list a native `source_list_needed` finding generated, quoted from `text` (the source the findings were
  * bound to): one item per source with its own Declassify On. An event is described, never quoted. The list is
- * generated, not applied: the host keeps it on or with the document. `data-copy` carries the plain-text list.
+ * generated, not applied: the host keeps it on or with the document. `data-copy` carries the plain-text list. When a
+ * source is named in another part of the document, `otherParts` holds that part's text by its `contribution_id`.
  */
-export function sourceList(finding: NativeMarkingFinding, text: string): HTMLElement {
-  const entries = sourceListFor(finding, text);
+export function sourceList(
+  finding: NativeMarkingFinding,
+  text: string,
+  otherParts?: ReadonlyMap<string, string>,
+): HTMLElement {
+  const entries = sourceListFor(finding, text, otherParts);
   const section = el('section', 'mq-section');
   section.dataset.sourceList = '';
   section.dataset.copy = sourceListText(entries);
