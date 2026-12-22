@@ -1617,6 +1617,7 @@ const MARKING_FINDING_TEMPLATES = [
   'likely_recipient',
   'unusual_release',
   'level_below_control',
+  'relido_conflict',
   'portion_level_form',
   'out_of_order',
   'release_list_without_usa',

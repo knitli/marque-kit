@@ -34,6 +34,7 @@ type Fixture =
   | 'required'
   | 'unusual-release'
   | 'level-below-control'
+  | 'relido-conflict'
   | 'nato-owner';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
@@ -182,6 +183,16 @@ void test('a portion below the level its control requires is an error that names
   assert.equal(row.facts.required, 'TOP SECRET');
   assert.deepEqual(row.facts.cause, { start: '31', end: '36' });
   assert.match(row.says.text, /requires at least TOP SECRET/);
+});
+
+void test('RELIDO beside a control that rules it out is an error that says what to write', () => {
+  const row = read(raw('relido-conflict')).items.find((f) => f.template === 'relido_conflict')!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'error');
+  assert.equal(row.facts.control, 'ORCON');
+  assert.deepEqual(row.facts.cause, { start: '26', end: '28' });
+  assert.equal(row.facts.write_noforn, true);
+  assert.match(row.says.text, /Replace RELIDO with NOFORN/);
 });
 
 void test('the reader refuses findings that disagree with themselves', () => {
