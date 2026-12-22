@@ -26,6 +26,7 @@ import type {
   ActAppendRequest,
   AppendActResult,
   Doc,
+  Host,
   EvaluationBasis,
   FindingView,
   Moment,
@@ -512,7 +513,14 @@ describe('no internal id reaches a person', () => {
     };
     const currentBasis = documentReadinessEvaluationBasis(verdict)!;
     const inserted: string[] = [];
-    const host = { currentBasis, onNotice: (r: { text: string }) => inserted.push(r.text) };
+    const acts: string[] = [];
+    const host: Host = {
+      currentBasis,
+      onNotice: (r) => {
+        acts.push(r.act);
+        if (r.act !== 'declined') inserted.push(r.text);
+      },
+    };
     const writing = pane(noticed, { ...host, moment: 'editing' });
     const cards = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.mq-card')];
     expect(cards(writing).map((c) => c.querySelector('.mq-q')?.textContent)).toEqual([
@@ -531,7 +539,24 @@ describe('no internal id reaches a person', () => {
     expect(cards(g).map((c) => c.classList.contains('must-act'))).toEqual([false, true, true, false]);
     expect(g.textContent).not.toContain('source_may_carry_it');
     const readOnly = gate(noticed, { ...host, moment: 'finalize', readOnly: true });
-    expect(readOnly.querySelector('.mq-card button.ghost')).toBeNull();
+    expect(readOnly.querySelector('.mq-card input')).toBeNull();
+    expect([...readOnly.querySelectorAll('.mq-card button.ghost')].map((b) => b.textContent)).toEqual([
+      'Not my call',
+      'Not my call',
+    ]);
+
+    // A question always takes a typed answer and "Not my call"; a card with one required text asks nothing.
+    const question = cards(writing)[3]!;
+    const press = (label: string) =>
+      [...question.querySelectorAll('button')].find((b) => b.textContent === label)!.click();
+    expect(cards(writing).map((c) => c.querySelector('.mq-field') !== null)).toEqual([false, false, true, true]);
+    press('Answer');
+    expect(question.querySelector('.err')!.textContent).toContain('type an answer');
+    question.querySelector('input')!.value = 'The source had no warning.';
+    press('Answer');
+    press('Not my call');
+    expect(acts).toEqual(['insert', 'answered', 'declined']);
+    expect(inserted[1]).toBe('The source had no warning.');
     expect(gate(noticed, { moment: 'finalize' }).querySelector('.mq-notice-text')).toBeNull();
   });
   test('the banner shows only a matching joint preview, never per-answer composition', () => {

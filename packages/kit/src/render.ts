@@ -1623,6 +1623,47 @@ function currentNotices(doc: Doc, host: Host): NoticeView[] {
   return basis !== null && sameOperativeBasis(basis, host.currentBasis) ? openNotices(verdict) : [];
 }
 
+/** The answers every question carries, whatever texts it offers: one the person types, and "Not my call" (MD-0011). */
+function noticeAnswer(view: NoticeView, host: Host): HTMLElement {
+  const { notice } = view;
+  const decline = button('ghost', 'Not my call', () => host.onNotice?.({ act: 'declined', notice }));
+  const acts = el('div', 'mq-acts');
+  if (host.readOnly) {
+    acts.append(decline);
+    return acts;
+  }
+  const form = el('form', 'mq-ask');
+  const id = `notice-${++uid}`;
+  const free = el('input');
+  free.id = `${id}-free`;
+  free.type = 'text';
+  free.placeholder = 'Type an answer';
+  free.dataset.draft = `notice:${notice.source_id}:${notice.notice}`;
+  draftContext.set(free, { asked: canon({ heading: view.heading, texts: view.texts }) });
+  const err = el('div', 'err');
+  err.id = `${id}-err`;
+  err.setAttribute('role', 'alert');
+  free.setAttribute('aria-describedby', err.id);
+  const label = el('label', null, 'Or type your answer');
+  label.htmlFor = free.id;
+  const field = el('div', 'mq-field');
+  field.append(label, free, err);
+  const commit = () => {
+    const text = free.value.trim();
+    field.classList.toggle('bad', !text);
+    err.textContent = text ? '' : 'Insert a text, type an answer, or "not my call".';
+    if (text) host.onNotice?.({ act: 'answered', notice, text });
+    else free.focus();
+  };
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    commit();
+  });
+  acts.append(button('ghost', 'Answer', commit), decline);
+  form.append(field, acts);
+  return form;
+}
+
 /** One warning or notice: what the document needs or the question only the person can answer, where it goes, and
  *  the official text. A missing required one must act only at the gate; while writing it is an open item. */
 export function noticeCard(view: NoticeView, host: Host = {}): HTMLDivElement {
@@ -1636,10 +1677,11 @@ export function noticeCard(view: NoticeView, host: Host = {}): HTMLDivElement {
     if (!host.readOnly)
       c.append(
         button('ghost', view.texts.length > 1 ? 'Insert this one' : 'Insert this text', () =>
-          host.onNotice?.({ notice: view.notice, text: t.text }),
+          host.onNotice?.({ act: 'insert', notice: view.notice, text: t.text }),
         ),
       );
   });
+  if (view.asks) c.append(noticeAnswer(view, host));
   const ct = cite(view.citation, host);
   if (ct) {
     const foot = el('div', 'mq-foot');

@@ -694,6 +694,12 @@ export interface HistoryDisclosure {
     )
   >;
 }
+/** `insert` an official text, an answer the person typed (`answered`), or `declined`: "Not my call". An answer
+ *  or a decline changes nothing in the document, so the engine still asks until the text is there. */
+export type NoticeRequest =
+  | { act: 'insert' | 'answered'; notice: NativeNotice; text: string }
+  | { act: 'declined'; notice: NativeNotice };
+
 export interface Host {
   /** Independently supplied current scope for the read-only native CAB result. */
   nativeCabRequest?: NativeCabRequest | undefined;
@@ -734,8 +740,8 @@ export interface Host {
   /** From the pane's button (its element), or a code picked in the lookup. */
   onLookup?: (target: HTMLElement | string) => void;
   onReceipt?: () => void;
-  /** Insert a warning or notice the person picked. The host places it and gets a fresh verdict. */
-  onNotice?: (request: { notice: NativeNotice; text: string }) => void;
+  /** What the person did about a warning or notice. On `insert` the host places the text and gets a fresh verdict. */
+  onNotice?: (request: NoticeRequest) => void;
   onRetry?: () => void;
   onReport?: () => void;
   onClose?: () => void;

@@ -15,6 +15,8 @@ import type { Citation } from './types.ts';
 export type NoticeView = {
   notice: NativeNotice;
   must: boolean;
+  /** The person has something to decide: a question only they can answer, or which of several texts fits. */
+  asks: boolean;
   /** The heading: a question when only the person can say, else what the document needs. */
   heading: string;
   /** Why it matters here, and where it goes. */
@@ -213,6 +215,7 @@ function view(row: NativeNotice): NoticeView {
   return {
     notice: row,
     must: row.need === 'required' && (row.state === 'missing' || row.state === 'unchecked'),
+    asks: row.reason !== null || texts.length > 1,
     ...said(row),
     texts,
     citation: WORDS[row.notice].citation,
