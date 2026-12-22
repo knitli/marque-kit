@@ -1629,17 +1629,20 @@ const MARKING_FINDING_TEMPLATES = [
   'out_of_order',
   'release_list_without_usa',
   'required_control_missing',
+  'sci_compartment_missing',
   'nato_owner_missing',
   'declassify_on_shorter',
   'source_list_needed',
   'declassify_on_repeated',
   'declassify_on_not_applicable',
+  'declassify_on_unread',
 ] as const;
 const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'declassify_on_shorter',
   'source_list_needed',
   'declassify_on_repeated',
   'declassify_on_not_applicable',
+  'declassify_on_unread',
 ];
 const FIRST_PORTION_TEMPLATE = MARKING_FINDING_TEMPLATES.indexOf('missing_opening_parenthesis');
 const findingLane = (template: NativeMarkingFindingTemplate): NativeMarkingFinding['lane'] =>
@@ -1724,7 +1727,19 @@ export type NativeAuthorityFacts =
     }
   | { sources: NativeSourceListLine[] }
   | NativeRepeatedDeclassifyOnFacts
-  | NativeNotApplicableFacts;
+  | NativeNotApplicableFacts
+  | NativeUnreadDeclassifyOnFacts;
+/**
+ * The facts of a `declassify_on_unread` row: the engine could not read the Declassify On value at `written`, so it
+ * did not check it. `reason` says why: `blank`, the line holds nothing; `not_a_date`, it holds eight digits that are
+ * not a calendar date; `undated_code`, it holds a code such as OADR and the engine found no date to count from; or
+ * `unrecognized`, it holds something else, which can be an event. The host never quotes the value: its words are
+ * content.
+ */
+export type NativeUnreadDeclassifyOnFacts = {
+  written: NativeFindingSpan;
+  reason: 'blank' | 'not_a_date' | 'undated_code' | 'unrecognized';
+};
 /**
  * The facts of a `declassify_on_not_applicable` row: the first block's Declassify On at `written` must be the `N/A to
  * … portions` sentence, because the document draws on RD, FRD, TFNI or NATO information, which has no
@@ -1908,6 +1923,13 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
       if (o.same_value === true) fail(`${where}.longest`);
       documentPlace(o.longest, `${where}.longest`, bound);
     }
+    return;
+  }
+  if (template === 'declassify_on_unread') {
+    const o = keys(x, ['written', 'reason'], where);
+    const written = findingSpan(o.written, `${where}.written`);
+    const reason = oneOf(o.reason, ['blank', 'not_a_date', 'undated_code', 'unrecognized'] as const, `${where}.reason`);
+    if ((written.start === written.end) !== (reason === 'blank')) fail(`${where}.reason`);
     return;
   }
   if (template === 'declassify_on_not_applicable') {
