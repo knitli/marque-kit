@@ -1717,7 +1717,8 @@ export type NativeAuthorityFacts =
  * `written_kind` says what the line holds now: `value`, a date or exemption; `event`, which the host must not quote;
  * or `not_applicable`, an N/A sentence that names the wrong portions. `holds` names each kind of information once,
  * with the first place that shows it: a portion mark, or an N/A value in another authority block. `must_say` is the
- * sentence to write. It is null when the engine could not read every portion mark, so a person checks the rest.
+ * sentence to write. It is null when the engine could not read every portion mark and every Declassify On value, so a
+ * person checks the rest.
  */
 export type NativeNotApplicableFacts = {
   written: NativeFindingSpan;
