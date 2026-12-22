@@ -31,6 +31,7 @@ type Fixture =
   | 'release-lists'
   | 'required'
   | 'unusual-release'
+  | 'level-below-control'
   | 'nato-owner';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
@@ -169,6 +170,16 @@ void test('a release marking on a control that is rarely released is an optional
   assert.deepEqual(row.attention, { outcome: 'withheld', needs_person: 'optional', blocks: 'never' });
   assert.deepEqual(row.facts.control, { start: '34', end: '37' });
   assert.match(row.says.text, /is cleared for release\./);
+});
+
+void test('a portion below the level its control requires is an error that names both levels', () => {
+  const row = read(raw('level-below-control')).items.find((f) => f.template === 'level_below_control')!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'error');
+  assert.equal(row.facts.written, 'SECRET');
+  assert.equal(row.facts.required, 'TOP SECRET');
+  assert.deepEqual(row.facts.cause, { start: '31', end: '36' });
+  assert.match(row.says.text, /requires at least TOP SECRET/);
 });
 
 void test('the reader refuses findings that disagree with themselves', () => {
