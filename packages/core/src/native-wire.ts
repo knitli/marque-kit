@@ -1584,6 +1584,7 @@ const MARKING_FINDING_TEMPLATES = [
   'no_portions',
   'no_banner',
   'releases_wider_than_page',
+  'displays_wider_than_page',
   'missing_noforn',
   'relido_wider_than_page',
   'releases_narrower_than_page',
@@ -1616,6 +1617,7 @@ const MARKING_FINDING_TEMPLATES = [
   'likely_recipient',
   'portion_level_form',
   'out_of_order',
+  'release_list_without_usa',
   'required_control_missing',
   'nato_owner_missing',
   'declassify_on_shorter',
@@ -1627,10 +1629,11 @@ const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'source_list_needed',
   'declassify_on_repeated',
 ];
+const FIRST_PORTION_TEMPLATE = MARKING_FINDING_TEMPLATES.indexOf('missing_opening_parenthesis');
 const findingLane = (template: NativeMarkingFindingTemplate): NativeMarkingFinding['lane'] =>
   AUTHORITY_TEMPLATES.includes(template)
     ? 'authority'
-    : MARKING_FINDING_TEMPLATES.indexOf(template) < 26
+    : MARKING_FINDING_TEMPLATES.indexOf(template) < FIRST_PORTION_TEMPLATE
       ? 'banner'
       : 'portion';
 export type NativeMarkingFindingTemplate = (typeof MARKING_FINDING_TEMPLATES)[number];
