@@ -2106,7 +2106,66 @@ export type NativeAuthorityLine = 'classified_by' | 'derived_from_or_reason' | '
  */
 export type NativeMissingPiece =
   | { piece: 'page_banner'; contribution_id: string; start: string | null; end: string | null }
-  | { piece: 'authority_block'; source_id: string; lines: NativeAuthorityLine[] };
+  | { piece: 'authority_block'; source_id: string; lines: NativeAuthorityLine[] }
+  | { piece: 'notice'; source_id: string; notice: NativeNoticeKind };
+const NOTICE_KINDS = [
+  'restricted_data',
+  'formerly_restricted_data',
+  'cnwdi',
+  'ssi',
+  'les',
+  'les_noforn',
+  'imcon',
+  'limdis',
+  'rsen',
+  'dea_sensitive',
+  'display_only',
+  'fisa',
+] as const;
+export type NativeNoticeKind = (typeof NOTICE_KINDS)[number];
+const NOTICE_REASONS = [
+  'source_may_carry_it',
+  'sent_to_another_agency',
+  'derivative_use_not_authorized',
+  'agency_chooses_warning',
+] as const;
+const NOTICE_PLACEMENTS = [
+  'first_page',
+  'first_page_set_apart',
+  'top_of_document',
+  'bottom_of_every_page',
+  'on_the_document',
+  'beside_information',
+] as const;
+const NOTICE_STATES = ['missing', 'reworded', 'present', 'unchecked'] as const;
+const NOTICE_BLANKS = ['agency_name', 'contact_details'] as const;
+const NOTICE_WORDINGS = ['exact', 'unfilled', 'reworded'] as const;
+/** Where a notice, or the marking that needs it, sits: a contribution and its UTF-8 byte span, never text. */
+export type NativeNoticePlace = { contribution_id: string; start: string | null; end: string | null };
+/** One official text. Its parts join with one space; a blank is a gap a person fills in. */
+export type NativeNoticeText = {
+  text: string;
+  portion_mark: string | null;
+  parts: ({ words: string } | { blank: (typeof NOTICE_BLANKS)[number] })[];
+};
+/**
+ * A warning or notice the document's markings bring with them. `required` holds finalization while it is
+ * missing; `offered` never does, and `reason` says what Marque can't see. `texts` are the texts that satisfy it,
+ * the recommended one first. A `reworded` place ends where Marque recognized the statement, not where it ends.
+ */
+export type NativeNotice = {
+  source_id: string;
+  notice: NativeNoticeKind;
+  need: 'required' | 'offered';
+  reason: (typeof NOTICE_REASONS)[number] | null;
+  placement: (typeof NOTICE_PLACEMENTS)[number];
+  state: (typeof NOTICE_STATES)[number];
+  citation: string;
+  texts: NativeNoticeText[];
+  causes: NativeNoticePlace[];
+  missing_from: NativeNoticePlace[];
+  found: (NativeNoticePlace & { wording: (typeof NOTICE_WORDINGS)[number]; text: string | null })[];
+};
 /**
  * The basis a document verdict was computed on: the sources read, the selection, the ICD 710 setting, the
  * production-date declarations and the answers the engine took. It holds identifiers and answers, never source text.
@@ -2149,12 +2208,13 @@ export type NativeDocumentReadiness = {
    */
   required_pieces: NativeReadinessStatus | 'not_applicable' | null;
   missing_pieces: NativeMissingPiece[];
+  notices: NativeNotice[];
   signed_off_unread: NativeSignedOffUnread[];
   omitted_lanes: NativeReadinessLane[];
 };
 const AUTHORITY_LINES = ['classified_by', 'derived_from_or_reason', 'declassify_on'] as const;
 function missingPiece(x: unknown, where: string, basis: NativeDocumentReadinessBasis | null): NativeMissingPiece {
-  const kind = oneOf(object(x, where).piece, ['page_banner', 'authority_block'] as const, `${where}.piece`);
+  const kind = oneOf(object(x, where).piece, ['page_banner', 'authority_block', 'notice'] as const, `${where}.piece`);
   if (kind === 'page_banner') {
     const o = keys(x, ['piece', 'contribution_id', 'start', 'end'], where);
     const row = {
@@ -2169,6 +2229,14 @@ function missingPiece(x: unknown, where: string, basis: NativeDocumentReadinessB
       fail(`${where}: a page banner on a source the verdict did not read`);
     return row;
   }
+  if (kind === 'notice') {
+    const o = keys(x, ['piece', 'source_id', 'notice'], where);
+    return {
+      piece: kind,
+      source_id: str(o.source_id, `${where}.source_id`),
+      notice: oneOf(o.notice, NOTICE_KINDS, `${where}.notice`),
+    };
+  }
   const o = keys(x, ['piece', 'source_id', 'lines'], where);
   const lines = arr(o.lines, `${where}.lines`).map((l) => oneOf(l, AUTHORITY_LINES, `${where}.lines`));
   if (lines.length === 0 || new Set(lines).size !== lines.length) fail(`${where}.lines`);
@@ -2176,6 +2244,86 @@ function missingPiece(x: unknown, where: string, basis: NativeDocumentReadinessB
   if (basis && !basis.source_revisions.some((s) => s.source_id === source_id))
     fail(`${where}: an authority block on a source the verdict did not read`);
   return { piece: kind, source_id, lines };
+}
+function noticePlace(
+  o: Record<string, unknown>,
+  where: string,
+  basis: NativeDocumentReadinessBasis | null,
+): NativeNoticePlace {
+  const place = {
+    contribution_id: str(o.contribution_id, `${where}.contribution_id`),
+    start: o.start === null ? null : safeDecimal(o.start, `${where}.start`),
+    end: o.end === null ? null : safeDecimal(o.end, `${where}.end`),
+  };
+  if ((place.start === null) !== (place.end === null)) fail(`${where} span`);
+  if (place.start !== null && place.end !== null && BigInt(place.start) > BigInt(place.end)) fail(`${where} order`);
+  if (basis && !basis.source_revisions.some((s) => s.contribution_id === place.contribution_id))
+    fail(`${where}: a notice on a source the verdict did not read`);
+  return place;
+}
+function noticeText(x: unknown, where: string): NativeNoticeText {
+  const o = keys(x, ['text', 'portion_mark', 'parts'], where);
+  const parts = arr(o.parts, `${where}.parts`).map((raw, i) => {
+    const at = `${where}.parts ${i}`;
+    return 'blank' in object(raw, at)
+      ? { blank: oneOf(keys(raw, ['blank'], at).blank, NOTICE_BLANKS, `${at}.blank`) }
+      : { words: str(keys(raw, ['words'], at).words, `${at}.words`) };
+  });
+  if (parts.length === 0) fail(`${where}.parts`);
+  return {
+    text: str(o.text, `${where}.text`),
+    portion_mark: o.portion_mark === null ? null : str(o.portion_mark, `${where}.portion_mark`),
+    parts,
+  };
+}
+function notice(x: unknown, where: string, basis: NativeDocumentReadinessBasis | null): NativeNotice {
+  const o = keys(
+    x,
+    [
+      'source_id',
+      'notice',
+      'need',
+      'reason',
+      'placement',
+      'state',
+      'citation',
+      'texts',
+      'causes',
+      'missing_from',
+      'found',
+    ],
+    where,
+  );
+  const places = (rows: unknown, at: string) =>
+    arr(rows, at).map((r, i) => noticePlace(keys(r, ['contribution_id', 'start', 'end'], `${at} ${i}`), at, basis));
+  const row: NativeNotice = {
+    source_id: str(o.source_id, `${where}.source_id`),
+    notice: oneOf(o.notice, NOTICE_KINDS, `${where}.notice`),
+    need: oneOf(o.need, ['required', 'offered'] as const, `${where}.need`),
+    reason: o.reason === null ? null : oneOf(o.reason, NOTICE_REASONS, `${where}.reason`),
+    placement: oneOf(o.placement, NOTICE_PLACEMENTS, `${where}.placement`),
+    state: oneOf(o.state, NOTICE_STATES, `${where}.state`),
+    citation: str(o.citation, `${where}.citation`),
+    texts: arr(o.texts, `${where}.texts`).map((t, i) => noticeText(t, `${where}.texts ${i}`)),
+    causes: places(o.causes, `${where}.causes`),
+    missing_from: places(o.missing_from, `${where}.missing_from`),
+    found: arr(o.found, `${where}.found`).map((r, i) => {
+      const at = `${where}.found ${i}`;
+      const f = keys(r, ['contribution_id', 'start', 'end', 'wording', 'text'], at);
+      const wording = oneOf(f.wording, NOTICE_WORDINGS, `${at}.wording`);
+      const text = f.text === null ? null : str(f.text, `${at}.text`);
+      if ((wording === 'reworded') !== (text === null)) fail(`${at}: a wording and its text disagree`);
+      return { ...noticePlace(f, at, basis), wording, text };
+    }),
+  };
+  if (row.texts.length === 0) fail(`${where}.texts`);
+  if ((row.need === 'offered') !== (row.reason !== null)) fail(`${where}: an offer gives its reason`);
+  if (row.state === 'missing' && row.missing_from.length === 0) fail(`${where}: missing from nowhere`);
+  if ((row.state === 'present' || row.state === 'reworded') && row.missing_from.length > 0)
+    fail(`${where}: present and missing`);
+  if (basis && !basis.source_revisions.some((s) => s.source_id === row.source_id))
+    fail(`${where}: a notice on a source the verdict did not read`);
+  return row;
 }
 const READINESS_ORDER: Record<NativeReadinessStatus, number> = { ready: 0, not_ready: 1, incomplete: 2 };
 const laneStatus = (readiness: NativeEvaluation['readiness']): NativeReadinessStatus | null =>
@@ -2242,7 +2390,8 @@ export function isParsedNativeDocumentReadiness(value: unknown): value is Native
  * Parse the engine's whole-document verdict. The reader refuses a verdict whose status is not the worst of its
  * lanes, a lane both given and omitted, a basis on a verdict that is not one snapshot (or none on one that is),
  * a sign-off without a marking lane or on a source the verdict did not read, a required pieces lane given without
- * the marking lane (or the reverse), and missing pieces that disagree with that lane.
+ * the marking lane (or the reverse), missing pieces that disagree with that lane, and a missing notice piece
+ * without its required, missing row in `notices` (or the reverse).
  */
 export function parseNativeDocumentReadinessJson(text: string, maxBytes: number): NativeDocumentReadiness {
   const where = 'document readiness';
@@ -2258,6 +2407,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
       'marking_findings',
       'required_pieces',
       'missing_pieces',
+      'notices',
       'signed_off_unread',
       'omitted_lanes',
     ],
@@ -2287,8 +2437,18 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
   const missing_pieces = arr(o.missing_pieces, `${where}.missing_pieces`).map((r, i) =>
     missingPiece(r, `${where}.missing_pieces ${i}`, basis),
   );
-  if (missing_pieces.length > 0 !== (required_pieces === 'not_ready'))
+  // A lane the engine could not finish still names what it did find missing.
+  if (required_pieces !== 'incomplete' && missing_pieces.length > 0 !== (required_pieces === 'not_ready'))
     fail(`${where}: missing pieces disagree with the required pieces lane`);
+  const notices = arr(o.notices, `${where}.notices`).map((r, i) => notice(r, `${where}.notices ${i}`, basis));
+  const named = (rows: { source_id: string; notice: string }[]) =>
+    rows.map((r) => `${r.notice} ${r.source_id}`).toSorted();
+  const owed = named(notices.filter((n) => n.need === 'required' && n.state === 'missing'));
+  const pieces = named(missing_pieces.filter((m) => m.piece === 'notice'));
+  if (owed.length !== pieces.length || owed.some((key, i) => key !== pieces[i]))
+    fail(`${where}: missing notices disagree with the missing pieces`);
+  if (new Set(named(notices)).size !== notices.length) fail(`${where}.notices repeated`);
+  if (notices.length > 0 && marking_findings === null) fail(`${where}: notices without a marking lane`);
   const signed = arr(o.signed_off_unread, `${where}.signed_off_unread`);
   if (signed.length > 0 && (marking_findings === null || basis === null))
     fail(`${where}: sign-offs without a marking lane`);
@@ -2323,6 +2483,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
     marking_findings,
     required_pieces,
     missing_pieces,
+    notices,
     signed_off_unread,
     omitted_lanes,
   };

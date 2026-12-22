@@ -26,6 +26,7 @@ import type {
   ActAppendRequest,
   AppendActResult,
   Doc,
+  Host,
   EvaluationBasis,
   FindingView,
   Moment,
@@ -497,6 +498,66 @@ describe('no internal id reaches a person', () => {
     const other = gate(findingsOnly, { moment: 'finalize' });
     expect(other.querySelector('.mq-missing')).toBeNull();
     expect(other.textContent).toContain('Not ready.');
+  });
+  test('an open notice shows its text while writing, and a missing required one holds the gate', () => {
+    const verdict = parseNativeDocumentReadinessJson(
+      readFileSync(
+        join(import.meta.dirname, '../../../core/test/fixtures/native-document-readiness-v1-notices.fixture'),
+        'utf8',
+      ),
+      65_536,
+    );
+    const noticed: Doc = {
+      findings: [],
+      document: { blocking: [], artifacts: [], pending: [], awaitingWrites: [], native_document_readiness: verdict },
+    };
+    const currentBasis = documentReadinessEvaluationBasis(verdict)!;
+    const inserted: string[] = [];
+    const acts: string[] = [];
+    const host: Host = {
+      currentBasis,
+      onNotice: (r) => {
+        acts.push(r.act);
+        if (r.act !== 'declined') inserted.push(r.text);
+      },
+    };
+    const writing = pane(noticed, { ...host, moment: 'editing' });
+    const cards = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.mq-card')];
+    expect(cards(writing).map((c) => c.querySelector('.mq-q')?.textContent)).toEqual([
+      'The Restricted Data warning is not word for word.',
+      'This document needs the LES warning.',
+      'This document needs the IMCON notice.',
+      'Did your source have a warning like this?',
+    ]);
+    expect(writing.querySelector('.must-act')).toBeNull();
+    expect(writing.textContent).not.toContain('Nothing needs you.');
+    cards(writing)[1]!.querySelector('button')!.click();
+    expect(inserted[0]).toContain('LAW ENFORCEMENT SENSITIVE: The information marked (U//LES)');
+
+    const g = gate(noticed, { ...host, moment: 'finalize' });
+    expect(g.textContent).toContain('Not ready. The document needs 2 warnings or notices.');
+    expect(cards(g).map((c) => c.classList.contains('must-act'))).toEqual([false, true, true, false]);
+    expect(g.textContent).not.toContain('source_may_carry_it');
+    const readOnly = gate(noticed, { ...host, moment: 'finalize', readOnly: true });
+    expect(readOnly.querySelector('.mq-card input')).toBeNull();
+    expect([...readOnly.querySelectorAll('.mq-card button.ghost')].map((b) => b.textContent)).toEqual([
+      'Not my call',
+      'Not my call',
+    ]);
+
+    // A question always takes a typed answer and "Not my call"; a card with one required text asks nothing.
+    const question = cards(writing)[3]!;
+    const press = (label: string) =>
+      [...question.querySelectorAll('button')].find((b) => b.textContent === label)!.click();
+    expect(cards(writing).map((c) => c.querySelector('.mq-field') !== null)).toEqual([false, false, true, true]);
+    press('Answer');
+    expect(question.querySelector('.err')!.textContent).toContain('type an answer');
+    question.querySelector('input')!.value = 'The source had no warning.';
+    press('Answer');
+    press('Not my call');
+    expect(acts).toEqual(['insert', 'answered', 'declined']);
+    expect(inserted[1]).toBe('The source had no warning.');
+    expect(gate(noticed, { moment: 'finalize' }).querySelector('.mq-notice-text')).toBeNull();
   });
   test('the banner shows only a matching joint preview, never per-answer composition', () => {
     const banner = doc.document.artifacts.find((a) => a.kind === 'front_marking')!;

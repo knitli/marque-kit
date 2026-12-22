@@ -12,9 +12,10 @@ import {
   empty,
   writeConfirmationToken,
 } from '../src/state.ts';
+import { missingNoticeLines, openNotices } from '../src/notices.ts';
 import type { Doc, Evaluation } from '../src/types.ts';
 
-type Fixture = 'no-results' | 'not-ready' | 'signed-off' | 'missing-pieces';
+type Fixture = 'no-results' | 'not-ready' | 'signed-off' | 'missing-pieces' | 'notices';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-document-readiness-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeDocumentReadinessJson(text, 65_536);
@@ -111,6 +112,58 @@ void test('the reader refuses a verdict that disagrees with itself', () => {
         w.required_pieces = 'not_applicable';
       }),
     ),
+  );
+});
+
+void test('the notices row says what each marking brings, with the official text', () => {
+  const verdict = read(raw('notices'));
+  assert.equal(verdict.required_pieces, 'not_ready');
+  const views = openNotices(verdict);
+  assert.deepEqual(
+    views.map((v) => [v.notice.notice, v.must, v.heading]),
+    [
+      ['restricted_data', false, 'The Restricted Data warning is not word for word.'],
+      ['les', true, 'This document needs the LES warning.'],
+      ['imcon', true, 'This document needs the IMCON notice.'],
+      ['rsen', false, 'Did your source have a warning like this?'],
+    ],
+  );
+  assert.deepEqual(missingNoticeLines(verdict), [
+    'This document needs the LES warning.',
+    'This document needs the IMCON notice.',
+  ]);
+  assert.match(views[0]!.texts[0]!.text, /^\(U\) RESTRICTED DATA: This document contains Restricted Data/);
+  assert.equal(views[1]!.texts[0]!.text.split('(insert agency name here)').length, 3, 'both blanks are shown');
+  assert.ok(views[3]!.explain.includes('This version also covers the IMCON notice.'));
+  assert.deepEqual(openNotices(JSON.parse(raw('notices'))), [], 'only a parsed verdict is read');
+});
+
+void test('the reader refuses notices that disagree with the verdict', () => {
+  const refused = (why: string, edit: (wire: Record<string, any>) => void) =>
+    assert.throws(() => read(edited('notices', edit)), TypeError, why);
+  refused('a missing required notice with no missing piece', (w) => w.missing_pieces.pop());
+  refused('a missing piece whose notice is present', (w) => {
+    w.notices[1].state = 'present';
+    w.notices[1].missing_from = [];
+  });
+  refused('an offered notice held as a missing piece', (w) =>
+    w.missing_pieces.push({ piece: 'notice', source_id: 'memo', notice: 'rsen' }),
+  );
+  refused('an offer with no reason', (w) => (w.notices[3].reason = null));
+  refused('a missing notice missing from nowhere', (w) => (w.notices[1].missing_from = []));
+  refused('a notice with no text', (w) => (w.notices[1].texts = []));
+  refused('an unknown blank', (w) => (w.notices[1].texts[0].parts[1] = { blank: 'name' }));
+  refused('a notice twice', (w) => w.notices.push(w.notices[0]));
+  refused('a place on a source it did not read', (w) => (w.notices[0].causes[0].contribution_id = 'c9'));
+  assert.doesNotThrow(
+    () =>
+      read(
+        edited('notices', (w) => {
+          w.required_pieces = 'incomplete';
+          w.status = 'incomplete';
+        }),
+      ),
+    'a lane the engine could not finish still names what is missing',
   );
 });
 

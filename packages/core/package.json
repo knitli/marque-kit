@@ -45,6 +45,11 @@
       "types": "./dist/native-proposal.d.ts",
       "default": "./dist/native-proposal.js"
     },
+    "./notices": {
+      "source": "./src/notices.ts",
+      "types": "./dist/notices.d.ts",
+      "default": "./dist/notices.js"
+    },
     "./native-cab": {
       "source": "./src/native-cab.ts",
       "types": "./dist/native-cab.d.ts",
