@@ -1702,28 +1702,37 @@ export type NativeSourceListLine = {
 /**
  * The facts of an authority block row. `declassify_on_shorter`: the first block's Declassify On at `written` gives
  * less protection than the value at `longest`, which it should carry; `written_is_event` says the written value
- * carries an event, which the host must not quote. `source_list_needed`: the first block names one source but the
+ * carries an event, which the host must not quote. `human_source` is where a `50X1-HUM` value is written when a longer
+ * value replaces it, or null: it stays in the source list, because it protects a human source. An engine from before
+ * that check leaves it out. `source_list_needed`: the first block names one source but the
  * document draws on every source in `sources`, in order; the host shows the list, quoting each span, and does not
  * ask the author to write `Multiple Sources`.
  */
 export type NativeAuthorityFacts =
-  | { written: NativeFindingSpan; written_is_event: boolean; longest: NativeFindingSpan }
+  | {
+      written: NativeFindingSpan;
+      written_is_event: boolean;
+      longest: NativeFindingSpan;
+      human_source?: NativeFindingSpan | null;
+    }
   | { sources: NativeSourceListLine[] }
   | NativeRepeatedDeclassifyOnFacts
   | NativeNotApplicableFacts;
 /**
  * The facts of a `declassify_on_not_applicable` row: the first block's Declassify On at `written` must be the `N/A to
- * … portions` sentence, because the document draws on RD, FRD, TFNI or NATO information beside U.S. information,
- * or on TFNI information alone (`N/A to TFNI portions.`).
+ * … portions` sentence, because the document draws on RD, FRD, TFNI or NATO information, which has no
+ * declassification date. The sentence names every kind in `holds`, and ends with `See source list for NSI portions.`
+ * only when the document also draws on other classified information.
  * `written_kind` says what the line holds now: `value`, a date or exemption; `event`, which the host must not quote;
- * or `not_applicable`, an N/A sentence that names the wrong portions. `holds` names each kind of information once,
+ * `not_applicable`, an N/A sentence that names the wrong portions; or `unread`, a value the engine could not read,
+ * which the host must not quote either. `holds` names each kind of information once,
  * with the first place that shows it: a portion mark, or an N/A value in another authority block. `must_say` is the
  * sentence to write. It is null when the engine could not read every portion mark and every Declassify On value, so a
  * person checks the rest.
  */
 export type NativeNotApplicableFacts = {
   written: NativeFindingSpan;
-  written_kind: 'value' | 'event' | 'not_applicable';
+  written_kind: 'value' | 'event' | 'not_applicable' | 'unread';
   holds: { portions: 'RD' | 'FRD' | 'TFNI' | 'NATO'; at: NativeFindingSpan }[];
   must_say: string | null;
 };
@@ -1858,8 +1867,15 @@ function findingFact(x: unknown, where: string, depth = 0): NativeFindingFact {
   for (const name of Object.keys(o)) out[name] = findingFact(o[name], `${where}.${name}`, depth + 1);
   return out;
 }
-const NOT_APPLICABLE =
-  /^N\/A to (?:NATO|(?:RD|FRD|TFNI)(?: and NATO)?) portions\. See source list for NSI portions\.$|^N\/A to TFNI portions\.$/;
+const NOT_APPLICABLE_KINDS = ['RD', 'FRD', 'TFNI', 'NATO'] as const;
+/** The sentences that name exactly the kinds in `holds`: alone, and with the pointer to the source list. */
+function notApplicableSentences(holds: readonly (typeof NOT_APPLICABLE_KINDS)[number][]): string[] {
+  const names = NOT_APPLICABLE_KINDS.filter((kind) => holds.includes(kind));
+  const last = names.at(-1);
+  const joined = names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${last}`;
+  const alone = `N/A to ${joined} portions.`;
+  return [alone, `${alone} See source list for NSI portions.`];
+}
 function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, where: string): void {
   if (template === 'declassify_on_repeated') {
     const o = keys(x, ['first', 'repeat', 'first_kind', 'repeat_kind', 'same_value', 'longest'], where);
@@ -1882,19 +1898,22 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
   if (template === 'declassify_on_not_applicable') {
     const o = keys(x, ['written', 'written_kind', 'holds', 'must_say'], where);
     findingSpan(o.written, `${where}.written`);
-    oneOf(o.written_kind, ['value', 'event', 'not_applicable'] as const, `${where}.written_kind`);
+    oneOf(o.written_kind, ['value', 'event', 'not_applicable', 'unread'] as const, `${where}.written_kind`);
     const holds = arr(o.holds, `${where}.holds`).map((held, i) => {
       const at = `${where}.holds[${i}]`;
       const h = keys(held, ['portions', 'at'], at);
       findingSpan(h.at, `${at}.at`);
-      return oneOf(h.portions, ['RD', 'FRD', 'TFNI', 'NATO'] as const, `${at}.portions`);
+      return oneOf(h.portions, NOT_APPLICABLE_KINDS, `${at}.portions`);
     });
     if (holds.length === 0 || new Set(holds).size !== holds.length) fail(`${where}.holds`);
-    if (o.must_say !== null && !NOT_APPLICABLE.test(str(o.must_say, `${where}.must_say`))) fail(`${where}.must_say`);
+    if (o.must_say !== null) oneOf(o.must_say, notApplicableSentences(holds), `${where}.must_say`);
     return;
   }
   if (template === 'declassify_on_shorter') {
-    const o = keys(x, ['written', 'written_is_event', 'longest'], where);
+    const names = ['written', 'written_is_event', 'longest'];
+    if (Object.hasOwn(object(x, where), 'human_source')) names.push('human_source');
+    const o = keys(x, names, where);
+    if (o.human_source !== undefined && o.human_source !== null) findingSpan(o.human_source, `${where}.human_source`);
     findingSpan(o.written, `${where}.written`);
     findingSpan(o.longest, `${where}.longest`);
     if (typeof o.written_is_event !== 'boolean') fail(`${where}.written_is_event`);

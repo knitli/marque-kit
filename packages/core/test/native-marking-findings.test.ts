@@ -30,6 +30,8 @@ type Fixture =
   | 'authority'
   | 'repeated'
   | 'not-applicable'
+  | 'not-applicable-alone'
+  | 'human-source'
   | 'release-lists'
   | 'required'
   | 'unusual-release'
@@ -569,14 +571,46 @@ void test('a Declassify On that must say N/A names the information and the sente
   const edit = (change: (facts: any) => void) =>
     edited('not-applicable', (w) => change(w.items[w.items.length - 1].facts));
   assert.equal(read(edit((f) => (f.must_say = null))).items.at(-1)!.facts.must_say, null);
-  const short = 'N/A to TFNI portions.';
-  assert.equal(read(edit((f) => (f.must_say = short))).items.at(-1)!.facts.must_say, short);
+  const at = facts.holds[0]!.at;
+  const accepted: [string[], string][] = [
+    [['TFNI'], 'N/A to TFNI portions.'],
+    [['NATO'], 'N/A to NATO portions.'],
+    [['RD', 'FRD'], 'N/A to RD and FRD portions. See source list for NSI portions.'],
+    [['NATO', 'FRD', 'RD'], 'N/A to RD, FRD, and NATO portions. See source list for NSI portions.'],
+  ];
+  for (const [kinds, sentence] of accepted) {
+    const row = edit((f) => {
+      f.holds = kinds.map((portions) => ({ portions, at }));
+      f.must_say = sentence;
+    });
+    assert.equal(read(row).items.at(-1)!.facts.must_say, sentence);
+  }
   const refused: [string, (facts: any) => void, RegExp][] = [
-    ['a sentence the manual does not give', (f) => (f.must_say = 'N/A to RD portions.'), /must_say/],
+    ['a sentence that leaves out a kind it holds', (f) => (f.must_say = 'N/A to RD portions.'), /must_say/],
+    ['a sentence with other words', (f) => (f.must_say = 'Not applicable.'), /must_say/],
     ['no information named', (f) => (f.holds = []), /holds/],
     ['one kind of information named twice', (f) => f.holds.push(f.holds[0]), /holds/],
     ['information the kit does not know', (f) => (f.holds[0].portions = 'CUI'), /portions/],
     ['a line kind the kit does not know', (f) => (f.written_kind = 'date'), /written_kind/],
   ];
   for (const [what, change, error] of refused) assert.throws(() => read(edit(change)), error, what);
+});
+
+void test('a document of only RD and FRD portions gets the sentence with no source list', () => {
+  const row = read(raw('not-applicable-alone')).items.at(-1)!;
+  const facts = row.facts as NativeNotApplicableFacts;
+  assert.equal(facts.must_say, 'N/A to RD and FRD portions.');
+  assert.equal(facts.written_kind, 'unread');
+  assert.deepEqual(row.attention, { outcome: 'available', needs_person: 'none', blocks: 'finalize' });
+});
+
+void test('a 50X1-HUM value that a longer one replaces keeps its place in the text', () => {
+  const at = (w: any) => w.items.findIndex((item: any) => item.template === 'declassify_on_shorter');
+  const row = (text: string) => read(text).items.find((item) => item.template === 'declassify_on_shorter')!;
+  const edit = (change: (facts: any) => void) => edited('human-source', (w) => change(w.items[at(w)].facts));
+  const { facts } = row(raw('human-source'));
+  assert.deepEqual(facts.human_source, facts.written);
+  assert.equal(row(edit((f) => (f.human_source = null))).facts.human_source, null);
+  assert.equal('human_source' in row(edit((f) => delete f.human_source)).facts, false);
+  assert.throws(() => read(edit((f) => (f.human_source = '50X1-HUM'))), /human_source/);
 });
