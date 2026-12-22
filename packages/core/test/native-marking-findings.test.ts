@@ -28,6 +28,7 @@ type Fixture =
   | 'limit'
   | 'authority'
   | 'repeated'
+  | 'release-lists'
   | 'required'
   | 'nato-owner';
 const raw = (name: Fixture): string =>
@@ -140,6 +141,24 @@ void test('a NATO control on a U.S. portion that does not name NATO is a portion
   assert.equal(row.attention, null);
   assert.deepEqual(row.facts.control, row.anchor.span);
   assert.match(row.says.text, /must also carry FGI NATO\.$/);
+});
+
+void test('a REL TO list with no USA is a portion row at the country USA goes before', () => {
+  const row = read(raw('release-lists')).items.find((f) => f.template === 'release_list_without_usa')!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'error');
+  assert.equal(row.attention, null);
+  assert.deepEqual(row.facts.before, row.anchor.span);
+  assert.equal(row.says.text, 'A REL TO list must name USA first, and this one does not name USA.');
+});
+
+void test('a banner that allows display its portions do not support is a banner row naming the countries', () => {
+  const row = read(raw('release-lists')).items.find((f) => f.template === 'displays_wider_than_page')!;
+  assert.equal(row.lane, 'banner');
+  assert.equal(row.severity, 'error');
+  assert.equal(row.attention?.needs_person, 'none');
+  assert.deepEqual(row.facts.countries, ['GBR']);
+  assert.deepEqual(row.facts.banner, row.anchor.span);
 });
 
 void test('the reader refuses findings that disagree with themselves', () => {
