@@ -937,6 +937,7 @@ const MARKING_FINDING_TEMPLATES = [
   'declassify_on_repeated',
   'declassify_on_not_applicable',
   'declassify_on_unread',
+  'authority_line_unread',
 ] as const;
 const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'declassify_on_shorter',
@@ -944,6 +945,7 @@ const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'declassify_on_repeated',
   'declassify_on_not_applicable',
   'declassify_on_unread',
+  'authority_line_unread',
 ];
 const FIRST_PORTION_TEMPLATE = MARKING_FINDING_TEMPLATES.indexOf('missing_opening_parenthesis');
 const findingLane = (template: NativeMarkingFindingTemplate): NativeMarkingFinding['lane'] =>
@@ -1037,7 +1039,8 @@ export type NativeAuthorityFacts =
   | { sources: NativeSourceListLine[] }
   | NativeRepeatedDeclassifyOnFacts
   | NativeNotApplicableFacts
-  | NativeUnreadDeclassifyOnFacts;
+  | NativeUnreadDeclassifyOnFacts
+  | NativeUnreadAuthorityLineFacts;
 /**
  * The facts of a `declassify_on_unread` row: the engine could not read the Declassify On value at `written`, so it
  * did not check it. `reason` says why: `blank`, the line holds nothing; `not_a_date`, it holds eight digits that are
@@ -1048,6 +1051,15 @@ export type NativeAuthorityFacts =
 export type NativeUnreadDeclassifyOnFacts = {
   written: NativeFindingSpan;
   reason: 'blank' | 'not_a_date' | 'undated_code' | 'unrecognized';
+};
+/**
+ * The facts of an `authority_line_unread` row: the engine could not read the `lines` of an authority block as any of
+ * its fields, and the block lacks the lines in `missing`. The row sits on the first of `lines`. The host never quotes
+ * them: their words are content.
+ */
+export type NativeUnreadAuthorityLineFacts = {
+  lines: NativeFindingSpan[];
+  missing: ('classified_by' | 'derived_from_or_reason' | 'declassify_on')[];
 };
 /**
  * The facts of a `declassify_on_not_applicable` row: the first block's Declassify On at `written` must be the `N/A to
@@ -1255,6 +1267,17 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
     const written = findingSpan(o.written, `${where}.written`);
     const reason = oneOf(o.reason, ['blank', 'not_a_date', 'undated_code', 'unrecognized'] as const, `${where}.reason`);
     if ((written.start === written.end) !== (reason === 'blank')) fail(`${where}.reason`);
+    return;
+  }
+  if (template === 'authority_line_unread') {
+    const o = keys(x, ['lines', 'missing'], where);
+    const lines = arr(o.lines, `${where}.lines`).map((line, i) => findingSpan(line, `${where}.lines[${i}]`));
+    if (lines.length === 0) fail(`${where}.lines`);
+    if (lines.some((line, i) => i > 0 && BigInt(lines[i - 1]!.end) > BigInt(line.start))) fail(`${where}.lines`);
+    const missing = arr(o.missing, `${where}.missing`).map((line, i) =>
+      oneOf(line, ['classified_by', 'derived_from_or_reason', 'declassify_on'] as const, `${where}.missing[${i}]`),
+    );
+    if (missing.length === 0 || new Set(missing).size !== missing.length) fail(`${where}.missing`);
     return;
   }
   if (template === 'declassify_on_not_applicable') {
