@@ -456,3 +456,56 @@ void test('the mode and the banner style a proposal was asked with are read, and
   for (const policy of [{ mode: 'live' }, { mode: null }, { banner_basis: 'file' }, { archival: true }])
     assert.throws(() => read(asked(policy)), JSON.stringify(policy));
 });
+
+void test('what a banner rests on in Sentry mode is read, and refused without a mode or a proposal', () => {
+  const pick = {
+    rule: 'protective_reading',
+    scope_id: '3',
+    kept: [{ kind: 'authored', index: '2' }],
+    set_aside: [{ kind: 'authored', index: '0' }],
+    citation: "Marque's own choice.",
+  };
+  const picked = (mode: string | null, decisions: unknown, change: (wire: Record<string, any>) => void = () => {}) =>
+    edited('d328', (wire) => {
+      if (mode) wire.basis.policy.mode = mode;
+      wire.mode_decisions = decisions;
+      change(wire);
+    });
+  assert.deepEqual(read(picked('sentry', [pick])).mode_decisions, [pick]);
+  assert.equal('mode_decisions' in d328, false);
+  const control = { ...pick, kept: [{ kind: 'authored', index: '3' }], set_aside: [] };
+  assert.deepEqual(read(picked('sentry', [pick, control])).mode_decisions, [pick, control], 'a level, then a control');
+  const unread = { ...pick, rule: 'unread_level_system_maximum', kept: [], set_aside: [] };
+  const alone = read(
+    picked('sentry', [unread], (wire) => {
+      wire.proposed.supports = [];
+    }),
+  );
+  assert.deepEqual(alone.mode_decisions, [unread]);
+  const partial = (decisions: unknown) =>
+    edited('d328', (wire) => {
+      wire.basis.policy.mode = 'sentry';
+      wire.basis.completeness = 'partial';
+      if (decisions) wire.mode_decisions = decisions;
+    });
+  assert.notEqual(pageBannerEvaluationBasis(read(partial([unread]))), null);
+  assert.equal(pageBannerEvaluationBasis(read(partial(null))), null);
+  const refused: [string | null, unknown][] = [
+    [null, [pick]],
+    ['sentry', []],
+    ['sentry', [pick, pick]],
+    ['sentry', [{ ...pick, rule: 'other' }]],
+    ['sentry', [{ ...pick, set_aside: pick.kept }]],
+    ['sentry', [{ ...pick, citation: ' ' }]],
+  ];
+  for (const [mode, decisions] of refused)
+    assert.throws(() => read(picked(mode, decisions)), JSON.stringify(decisions));
+  assert.throws(() =>
+    read(
+      picked('sentry', [pick], (wire) => {
+        wire.proposed = { outcome: 'unavailable' };
+        wire.reasons = [];
+      }),
+    ),
+  );
+});
