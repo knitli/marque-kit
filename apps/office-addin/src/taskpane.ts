@@ -6,39 +6,22 @@
 /// <reference types="vite/client" />
 
 /**
- * The Word task pane. With Marque's browser build beside it, the pane checks the open document (live.ts). An
- * installation that supplies a trusted provider keeps its own routes. With neither, the pane shows the fictional
- * memo's findings, read-only.
+ * The Word task pane. With Marque's browser build beside it, the pane checks the open document (live.ts).
+ * Without it, the pane shows the fictional memo's findings, read-only.
  */
 
 import '@knitli/marque-kit/theme.css';
 import '@knitli/marque-kit/kit.css';
 import { mount } from '@knitli/marque-kit';
 import { button, el } from '@knitli/marque-kit/marking';
-import { canWriteAct, canWriteMarking, isDisclosedState, sameBasis } from '@knitli/marque-kit-core/state';
-import type { Doc, LogEntry, State, Subject, Vocab } from '@knitli/marque-kit-core/types';
+import type { Doc, State, Subject, Vocab } from '@knitli/marque-kit-core/types';
 import findingsUrl from '../../../fixtures/memo.findings.json?url';
 import vocabUrl from '../../../fixtures/memo.vocab.json?url';
 import memo from '../../../fixtures/memo.txt?raw';
 import { locate, paragraphAt, written } from './locate.ts';
 import { banner, edits, made, relint, undoneSubject } from './write.ts';
-import { isSameWordDocument } from './workspace.ts';
-import { mountNativeWorkspace } from './native-workspace.ts';
-import { mountOrdinaryCabWorkspace } from './ordinary-cab-workspace.ts';
-import { mountCabPlacementWorkspace } from './cab-placement-workspace.ts';
-import { mountNativeSemanticResultsWorkspace } from './native-semantic-results-workspace.ts';
-import { mountSelectedAudienceWorkspace } from './selected-audience-workspace.ts';
 import { mountLive } from './live.ts';
 import { openEngine } from '../../../tools/engine/open.ts';
-import { mountOfficeSourceMarking } from './source-marking.ts';
-import type {
-  OfficeCurrentEvaluation,
-  OfficeNativeCabPlacementSession,
-  OfficeNativeSemanticResultsSession,
-  OfficeNativeSelectedAudienceSession,
-  OfficeNativeWordSession,
-  OfficeWordSession,
-} from './workspace.ts';
 
 /** In dev, what the pane would say to a console it doesn't have goes to the dev server's .dev.log. */
 const log = (event: 'error' | 'unhandled' | 'not the memo' | 'undone in Word', ...counts: number[]): void => {
@@ -156,101 +139,6 @@ const openSample = ([first = '', ...rest]: string[]): Promise<void> =>
 
 void Office.onReady(async (info) => {
   if (info.host !== Office.HostType.Word) return;
-  const installation = window.marqueOfficeWorkspace;
-  let sourceMarkingMounted = false;
-  const mountPrivilegedSourceMarking = (): void => {
-    if (sourceMarkingMounted || !window.marqueOfficeSourceMarking) return;
-    sourceMarkingMounted = true;
-    const sourceRoot = document.createElement('section');
-    document.querySelector<HTMLElement>('#pane')!.before(sourceRoot);
-    const sourceView = mountOfficeSourceMarking(sourceRoot, window.marqueOfficeSourceMarking);
-    addEventListener('pagehide', () => sourceView.destroy(), { once: true });
-  };
-  if (installation) {
-    let session:
-      | OfficeWordSession
-      | OfficeNativeWordSession
-      | OfficeNativeCabPlacementSession
-      | OfficeNativeSemanticResultsSession
-      | OfficeNativeSelectedAudienceSession
-      | null;
-    let bound = false;
-    try {
-      session = await installation.provider.openWord(installation.wordHost);
-      bound = !!session && (await isSameWordDocument(installation.wordHost, session));
-    } catch {
-      session = null;
-    }
-    if (session && bound && 'kind' in session && session.kind === 'native_semantic_results') {
-      mountNativeSemanticResultsWorkspace(
-        document.querySelector<HTMLElement>('#pane')!,
-        session,
-        installation.wordHost,
-        installation.nativeMaxBytes,
-      );
-      return;
-    }
-    if (session && bound && 'kind' in session && session.kind === 'native_selected_audience') {
-      const audience = mountSelectedAudienceWorkspace(
-        document.querySelector<HTMLElement>('#pane')!,
-        session,
-        installation.wordHost,
-        installation.nativeMaxBytes,
-      );
-      addEventListener('pagehide', () => audience.destroy(), { once: true });
-      return;
-    }
-    if (session && bound && 'kind' in session && session.kind === 'native_cab_placement') {
-      mountCabPlacementWorkspace(
-        document.querySelector<HTMLElement>('#pane')!,
-        session,
-        installation.wordHost,
-        installation.nativeMaxBytes,
-      );
-      return;
-    }
-    // Source markings are privileged provider data. Never mount their binding or
-    // capability beside the restricted semantic-results-only route.
-    if (session && bound && 'kind' in session && session.kind === 'native_cab') {
-      if (session.ordinaryCab) {
-        const ordinaryCab = mountOrdinaryCabWorkspace(
-          document.querySelector<HTMLElement>('#pane')!,
-          session,
-          installation.wordHost,
-          installation.nativeMaxBytes,
-        );
-        addEventListener('pagehide', () => ordinaryCab.destroy(), { once: true });
-      } else {
-        mountPrivilegedSourceMarking();
-        mountNativeWorkspace(
-          document.querySelector<HTMLElement>('#pane')!,
-          session,
-          installation.wordHost,
-          installation.nativeMaxBytes,
-        );
-      }
-      return;
-    }
-    if (
-      session &&
-      bound &&
-      !('kind' in session) &&
-      isDisclosedState(session.state) &&
-      sameBasis(session.doc.document.evaluation?.basis, session.basis)
-    ) {
-      mountPrivilegedSourceMarking();
-      mountWorkspace(session, installation.wordHost);
-      return;
-    }
-    // A failed, stale, or cross-document provider session cannot establish
-    // which privileged views belong here. Keep the pane unavailable and do
-    // not fall through to source marking or Word document reads.
-    document
-      .querySelector<HTMLElement>('#pane')
-      ?.replaceChildren(el('p', 'mq-p', 'This Word workspace is unavailable for the current document.'));
-    return;
-  }
-  mountPrivilegedSourceMarking();
   const engine = await openEngine();
   if (engine) {
     const live = mountLive(document.querySelector<HTMLElement>('#pane')!, engine, () => openSample(memo.split('\n')));
@@ -274,7 +162,7 @@ void Office.onReady(async (info) => {
     el(
       'p',
       'mq-p',
-      'Sample mode only: no trusted workspace is connected. You can inspect and navigate the fictional findings; opening the sample creates a separate document and leaves this one unchanged.',
+      "Sample mode only: Marque isn't installed beside this pane, so it can't check this document. You can look through the fictional findings. Opening the sample creates a separate document and leaves this one unchanged.",
     ),
   );
 
@@ -346,204 +234,3 @@ void Office.onReady(async (info) => {
     void follow();
   });
 });
-
-/** A real-document route: only the injected trusted provider owns history, writes and evaluation. */
-function mountWorkspace(
-  session: OfficeWordSession,
-  wordHost: NonNullable<Window['marqueOfficeWorkspace']>['wordHost'],
-): void {
-  const note = document.querySelector<HTMLElement>('#note')!;
-  note.hidden = false;
-  note.append(
-    el(
-      'p',
-      'mq-p',
-      'This document is connected to its trusted workspace. Its answers and evaluation come from that workspace.',
-    ),
-  );
-  const recovery = el('div', 'mq-pane-foot');
-  recovery.setAttribute('role', 'status');
-  const recoveryText = el('p', 'mq-p');
-  let failedRequestIds = new Set<string>();
-  let recoveryScanFailed = false;
-  const retry = button('ghost', 'Retry document update', () => {
-    if (recoveryScanFailed) {
-      recoveryScanFailed = false;
-      void session
-        .pendingWrites()
-        .then((entries) => {
-          for (const entry of [...entries].sort((a, b) => a.sequence - b.sequence)) {
-            if (entry.requestId) scheduleRecovery(entry.requestId);
-          }
-        })
-        .catch(() => {
-          recoveryScanFailed = true;
-          recoveryText.textContent =
-            'The workspace could not recover saved document work. Nothing was marked complete.';
-        });
-    }
-    for (const requestId of failedRequestIds) scheduleRecovery(requestId);
-  });
-  retry.disabled = true;
-  recovery.append(recoveryText, retry);
-  note.append(recovery);
-  let basis = session.basis;
-  let queue = Promise.resolve();
-  const pendingRecovery = new Set<string>();
-  const recoveryEntries = new Map<string, Pick<LogEntry, 'binding'>>();
-  let pane!: ReturnType<typeof mount>;
-  const stillBound = () => isSameWordDocument(wordHost, session);
-  const canDispatch = (): boolean => {
-    const current = pane?.view();
-    return (
-      !!current &&
-      !pane.host.readOnly &&
-      !('native_evaluation' in current.document) &&
-      !('native_semantic_results' in current.document)
-    );
-  };
-  const applyPending = async (requestId: string): Promise<void> => {
-    if (!canDispatch()) throw new Error('The current view cannot issue document writes.');
-    if (!(await stillBound())) throw new Error('Switch back to the document this action belongs to, then retry.');
-    let entry = recoveryEntries.get(requestId);
-    if (!entry) {
-      const pending = (await session.pendingWrites()).find((item) => item.requestId === requestId);
-      if (!pending) return; // Some actions require no physical write.
-      if (
-        !canWriteAct(pending.value) ||
-        !canWriteMarking(pending.about?.marking) ||
-        !canWriteMarking(pending.about?.result_marking)
-      )
-        throw new Error('The workspace must supply an authorized write for this masked marking.');
-      // A lost evaluation reply can leave the provider's pending list empty on retry.
-      entry = { binding: structuredClone(pending.binding) };
-      recoveryEntries.set(requestId, entry);
-    }
-    if (
-      entry.binding?.documentId !== session.documentId ||
-      entry.binding.chain !== session.chain ||
-      !entry.binding.basis ||
-      !(await stillBound())
-    )
-      throw new Error('This pending action no longer matches the document and evaluation it was taken on.');
-    if (!canDispatch()) throw new Error('The current view cannot issue document writes.');
-    const ack = await session.applyCommitted(requestId, wordHost);
-    if (
-      typeof ack.acknowledgement !== 'string' ||
-      !ack.acknowledgement.trim() ||
-      ack.requestId !== requestId ||
-      ack.documentId !== session.documentId ||
-      !sameBasis(ack.basis, entry.binding.basis) ||
-      !(await stillBound())
-    )
-      throw new Error('The host acknowledgement does not match the saved action.');
-    // The provider persists the acknowledgement before returning; do not start
-    // a new evaluation after the pane has lost write authority.
-    if (!canDispatch()) throw new Error('The write receipt is saved for reconciliation.');
-    const current: OfficeCurrentEvaluation = await session.evaluateCurrent(wordHost);
-    if (
-      current.documentId !== session.documentId ||
-      current.chain !== session.chain ||
-      !sameBasis(current.doc.document.evaluation?.basis, current.basis) ||
-      !(await stillBound())
-    )
-      throw new Error('The workspace did not return a current evaluation for this document.');
-    if (current.confirmedWriteAcks[requestId] !== ack.acknowledgement)
-      throw new Error('The current evaluation has not confirmed the host write.');
-    basis = current.basis;
-    pane.host.currentBasis = current.basis;
-    pane.host.requiredWrites = [...current.requiredWrites];
-    pane.host.requiredAcceptanceChecks = [...current.requiredAcceptanceChecks];
-    pane.host.confirmedWrites = [...current.confirmedWrites];
-    pane.host.acceptanceChecks = { ...current.acceptanceChecks };
-    pane.update({
-      doc: current.doc,
-      currentDisclosureRevision: current.currentDisclosureRevision ?? null,
-      historyDisclosure: current.historyDisclosure ?? null,
-      actBinding: { documentId: session.documentId, chain: session.chain, basis: current.basis },
-    });
-    if (!canDispatch()) {
-      retry.disabled = true;
-      recovery.hidden = true;
-    }
-  };
-  function scheduleRecovery(requestId: string): void {
-    if (!canDispatch() || pendingRecovery.has(requestId)) return;
-    pendingRecovery.add(requestId);
-    queue = queue
-      .then(() => applyPending(requestId))
-      .then(
-        () => {
-          recoveryEntries.delete(requestId);
-          failedRequestIds.delete(requestId);
-          pendingRecovery.delete(requestId);
-          if (!failedRequestIds.size && !recoveryScanFailed) {
-            recoveryText.textContent = '';
-            retry.disabled = true;
-          }
-        },
-        () => {
-          failedRequestIds.add(requestId);
-          pendingRecovery.delete(requestId);
-          if (!canDispatch()) {
-            retry.disabled = true;
-            recovery.hidden = true;
-            return;
-          }
-          recoveryText.textContent =
-            'A saved action still needs a document update or fresh evaluation. It has not been marked complete.';
-          retry.disabled = false;
-        },
-      );
-  }
-  pane = mount(document.querySelector<HTMLElement>('#pane')!, {
-    doc: session.doc,
-    currentDisclosureRevision: session.currentDisclosureRevision,
-    historyDisclosure: session.historyDisclosure,
-    state: session.state,
-    vocab: session.vocab,
-    engine: 'ok',
-    currentBasis: basis,
-    actBinding: { documentId: session.documentId, chain: session.chain, basis },
-    requiredWrites: [...session.requiredWrites],
-    requiredAcceptanceChecks: [...session.requiredAcceptanceChecks],
-    confirmedWrites: [...session.confirmedWrites],
-    acceptanceChecks: { ...session.acceptanceChecks },
-    onJump: (subject) => {
-      if (wordHost.jump)
-        void stillBound().then(async (ok) => {
-          if (ok) await wordHost.jump!(subject.id, session.documentId);
-        });
-    },
-    onAppend: async (request) => {
-      if (!canDispatch()) throw new Error('The current view cannot record actions.');
-      if (!(await stillBound()) || !canDispatch()) throw new Error('The active view changed.');
-      if (request.binding?.documentId !== session.documentId || request.binding.chain !== session.chain) {
-        return { status: 'refused', reason: 'request-id-conflict', state: pane.state };
-      }
-      await session.stageAppend(structuredClone(request));
-      if (!(await stillBound()) || !canDispatch())
-        throw new Error('The active view changed after the intent was saved.');
-      const result = await session.append(request);
-      if (!(await stillBound())) throw new Error('The active Word document changed.');
-      return result;
-    },
-    onChange(_state, act) {
-      if (!act) return;
-      scheduleRecovery(act.requestId);
-    },
-  });
-  // Recover independently persisted committed work after a pane restart.
-  void session
-    .pendingWrites()
-    .then((entries) => {
-      for (const entry of [...entries].sort((a, b) => a.sequence - b.sequence)) {
-        if (entry.requestId) scheduleRecovery(entry.requestId);
-      }
-    })
-    .catch(() => {
-      recoveryScanFailed = true;
-      recoveryText.textContent = 'The workspace could not recover saved document work. Nothing was marked complete.';
-      retry.disabled = false;
-    });
-}
