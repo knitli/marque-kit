@@ -1,0 +1,313 @@
+// SPDX-FileCopyrightText: 2026 Knitli Inc.
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { applyEdits, callOver, review, serveCalls, type CallPort, type EngineCalls } from '../src/engine.ts';
+import { documentReadinessEvaluationBasis, empty, sameBasis } from '../src/state.ts';
+import { sections } from '../src/attention.ts';
+import type { FindingView } from '../src/types.ts';
+import { Session, tape } from './engine-tape.ts';
+
+const memo = readFileSync(new URL('../../../fixtures/memo.txt', import.meta.url), 'utf8');
+const CAB = 'Classified By: J. Doe, Analyst\nDerived From: Example Guide, dated 20200101\nDeclassify On: 20450101';
+const page = (banner: string, ...paragraphs: string[]): string =>
+  [banner, ...paragraphs, CAB, banner].join('\n\n') + '\n';
+const said = (f: FindingView): string[] => (Array.isArray(f.asks?.options) ? f.asks.options.map((o) => o.reading) : []);
+
+void test('the memo goes from its first findings to ready, and every sentence is the engine’s', async () => {
+  const s = await Session.open(await tape('memo'), memo);
+  assert.deepEqual(
+    s.review.doc.findings
+      .filter((f) => f.outcome.result)
+      .map((f) => [f.anchor?.portion, f.marking?.as_written?.text, f.outcome.result?.text]),
+    [
+      [2, '(S//REL TO USA FVEY)', '(S//REL TO USA, FVEY)'],
+      [3, '(//JOINT S AUS GBR//REL TO USA, GBR)', '(//JOINT S AUS GBR USA//REL TO USA, AUS, GBR)'],
+      [5, '(S//NF/REL TO USA, GBR)', '(S//NF)'],
+      [6, '(C//REL TO USA,  GBR)', '(C//REL TO USA, GBR)'],
+    ],
+  );
+  // One card a marking: both of paragraph 3's sentences are on its card.
+  assert.match(s.review.doc.findings.find((f) => f.anchor?.portion === 3)!.says.text, /AUS to its REL TO.*Add `USA`/);
+  // Generated, never shown as applied (MD-0004): each waits for the person.
+  const waiting = sections(s.doc, 'finalize');
+  assert.equal(waiting.done.length, 0);
+  assert.equal(s.ready, false);
+
+  for (const id of s.review.sure) s.act(id, { apply: true });
+  const mark = s.find('missing_portion_mark');
+  assert.equal(mark.anchor?.portion, 4);
+  assert.equal(mark.marking?.shape, 'absent');
+  s.act(mark.id, { free: '(S//NF)' });
+  s.act('banner', { apply: true });
+  await s.write();
+  assert.match(s.text, /^SECRET\/\/FGI AUS GBR\/\/NOFORN\n\n1\. \(U\)/);
+  assert.match(s.text, /\n4\. \(S\/\/NF\) Analysts/);
+  assert.match(s.text, /next month\.\n\nSECRET\/\/FGI AUS GBR\/\/NOFORN\s*$/);
+  assert.equal(s.ready, false);
+
+  // A line at a time: what was typed before stays while the rest is open.
+  s.act('authority-block', { fields: { classified_by: 'J. Doe, Analyst' } });
+  await s.write();
+  assert.equal(s.doc.document.artifacts.find((a) => a.id === 'authority-block')?.fields?.classified_by?.state, 'known');
+  assert.doesNotMatch(s.text, /Classified By/);
+  s.act('authority-block', { fields: { derived_from: 'Example Guide, dated 20200101' } });
+  await s.write();
+  s.act('authority-block', { fields: { declassify_on: '20450101' } });
+  await s.write();
+  assert.match(s.text, new RegExp(`next month\\.\\n\\n${CAB}\\n\\nSECRET//FGI`));
+  assert.equal(s.review.doc.document.native_document_readiness?.status, 'ready');
+  assert.equal(s.ready, true);
+});
+
+void test('a correction taken back puts the text as it was, and only where it still stands', async () => {
+  const s = await Session.open(
+    await tape('take-back'),
+    page('SECRET//NOFORN', '(S//NF) One.', '(S//NF/REL TO USA, GBR) Two.'),
+  );
+  const [id] = s.review.sure;
+  s.act(id!, { apply: true });
+  await s.write();
+  assert.match(s.text, /\(S\/\/NF\) Two/);
+  assert.equal(s.ready, true);
+  s.act(id!, null);
+  await s.write();
+  assert.match(s.text, /\(S\/\/NF\/REL TO USA, GBR\) Two/);
+  assert.equal(s.ready, false);
+});
+
+void test('one question a page, its answers, and an answer that lives through an edit', async () => {
+  const s = await Session.open(await tape('orcon'), page('SECRET//ORCON/NOFORN', '(S//NF) One.', '(C//NF) Two.'));
+  const ask = (): FindingView => s.find('controls_not_on_page');
+  assert.equal(s.doc.findings.filter((f) => f.asks).length, 1);
+  assert.equal(ask().asks?.text, 'Does a portion on this page hold ORCON information?');
+  assert.deepEqual(said(ask()), [
+    'No portion on this page holds ORCON information.',
+    'Paragraph 1, (S//NF), holds it.',
+    'Paragraph 2, (C//NF), holds it.',
+  ]);
+  const { id } = ask();
+  s.pick(ask(), 2);
+  // A reading without a marking of its own leaves none to show.
+  assert.equal(ask().outcome.result, null);
+  await s.write();
+  // Answered: no longer asked, still there to change, and the engine's correction follows from it.
+  assert.equal(ask().id, id);
+  assert.equal(ask().asks, null);
+  assert.deepEqual(
+    s.review.sure.map((x) => s.review.edits[x]![0]!.text),
+    ['(C//OC/NF)'],
+  );
+
+  // A new paragraph above it: the answer is still about the same marking, and nobody is asked again.
+  await s.type(s.text.replace('(S//NF) One.', '(S//NF) One.\n\n(U) New.'));
+  assert.equal(ask().id, id);
+  assert.equal(ask().asks, null);
+  assert.deepEqual(
+    s.review.sure.map((x) => s.review.edits[x]![0]!.text),
+    ['(C//OC/NF)'],
+  );
+
+  // Taken back: the question returns, with the new paragraph among its answers.
+  s.act(id, null);
+  await s.write();
+  assert.equal(said(ask()).length, 4);
+
+  s.pick(ask(), 0);
+  await s.write();
+  for (const x of s.review.sure) s.act(x, { apply: true });
+  await s.write();
+  assert.match(s.text, /^SECRET\/\/NOFORN\n/);
+  assert.match(s.text, /\nSECRET\/\/NOFORN\n$/);
+  assert.equal(s.ready, true);
+});
+
+void test('an answer is asked again when the marking it was about changes', async () => {
+  const s = await Session.open(await tape('asked-again'), page('SECRET//ORCON/NOFORN', '(S//NF) One.', '(C//NF) Two.'));
+  s.pick(s.find('controls_not_on_page'), 0);
+  await s.type(s.text.replaceAll('SECRET//ORCON/NOFORN', 'SECRET//ORCON/PROPIN/NOFORN'));
+  assert.ok(s.find('controls_not_on_page').asks);
+});
+
+void test('the U.S. information question changes the correction beside it', async () => {
+  const s = await Session.open(await tape('us-information'), page('SECRET//TK//FGI GBR//NOFORN', '(//GBR S//TK) One.'));
+  assert.deepEqual(
+    s.review.sure.map((x) => s.review.edits[x]![0]!.text),
+    ['(S//TK//FGI GBR//NF)'],
+  );
+  const q = s.find('us_information_question');
+  assert.equal(q.needs_person, 'optional');
+  s.pick(q, 1);
+  await s.write();
+  assert.equal(s.find('us_information_question').asks, null);
+  assert.ok(s.review.sure.some((x) => s.review.edits[x]![0]!.text === '(//GBR S//TK//NF)'));
+});
+
+void test('a marking Marque could not read holds the document until a person looks (MD-0012)', async () => {
+  const s = await Session.open(await tape('unread'), page('SECRET//NOFORN', '(SX//NF) One.', '(S//NF) Two.'));
+  const q = s.find('unread');
+  assert.deepEqual([q.needs_person, q.blocks], ['required', 'finalize']);
+  assert.equal(q.anchor?.portion, 1);
+  s.pick(q, 0);
+  await s.write();
+  assert.equal(s.ready, true);
+  assert.equal(s.review.doc.document.native_document_readiness?.signed_off_unread.length, 1);
+  s.act(q.id, null);
+  await s.write();
+  assert.equal(s.ready, false);
+  // Or the person types what it should say.
+  s.act(q.id, { free: '(S//NF)' });
+  await s.write();
+  assert.match(s.text, /\(S\/\/NF\) One/);
+  assert.equal(s.ready, true);
+});
+
+void test('text above the system’s level can be said not to be a marking', async () => {
+  const text = page('SECRET//NOFORN', '(S//NF) One.', '| (TS//NF) | exceptionally grave damage |');
+  const s = await Session.open(await tape('not-a-marking', 'secret'), text);
+  const q = s.find('above_system_maximum');
+  assert.equal(q.marking?.as_written?.text, '(TS//NF)');
+  assert.deepEqual(said(q), ['No. This text only describes a marking.']);
+  assert.equal(s.ready, false);
+  // The banner is not raised to it before a person has answered.
+  assert.equal(s.review.sure.length, 0);
+  s.pick(q, 0);
+  await s.write();
+  assert.equal(s.doc.findings.filter((f) => f.marking?.as_written?.text === '(TS//NF)').length, 1);
+  const verdict = s.review.doc.document.native_document_readiness!;
+  assert.equal(verdict.not_markings?.length, 1);
+  assert.ok(sameBasis(documentReadinessEvaluationBasis(verdict), s.review.currentBasis));
+  // It is text now, so it needs a mark of its own like any other.
+  s.act(s.find('missing_portion_mark').id, { free: '(U)' });
+  await s.write();
+  assert.match(s.text, /^\(U\) \| \(TS\/\/NF\) \|/m);
+  assert.equal(s.ready, true);
+  // Nobody is there to say so in Sentry mode.
+  const sentry = await Session.open(await tape('not-a-marking-sentry', 'secret'), text, { mode: 'sentry' });
+  assert.deepEqual(said(sentry.find('above_system_maximum')), []);
+});
+
+void test('each page’s missing banner is its own card, written on that page', async () => {
+  const s = await Session.open(
+    await tape('pages'),
+    `SECRET//NOFORN\n\n(S//NF) One.\n\n${CAB}\n\nSECRET//NOFORN\n\f(C//NF) Second page.\n`,
+  );
+  const missing = s.doc.document.artifacts.filter((a) => a.state === 'absent_but_required');
+  assert.deepEqual(
+    missing.map((a) => a.id),
+    ['banner-page-2'],
+  );
+  s.act('banner-page-2', { apply: true });
+  await s.write();
+  assert.equal(s.text.split('\f')[1], 'CONFIDENTIAL//NOFORN\n\n(C//NF) Second page.\n\nCONFIDENTIAL//NOFORN\n');
+  assert.equal(s.ready, true);
+});
+
+void test('a Declassify On value that would be lost says to write it down first', async () => {
+  const s = await Session.open(await tape('rd'), page('SECRET//RD//NOFORN', '(S//RD//NF) One.', '(S//NF) Two.'));
+  const f = s.find('declassify_on_not_applicable');
+  assert.equal(f.marking?.as_written?.text, '20450101');
+  assert.equal(f.outcome.result?.text, 'N/A to RD portions. See source list for NSI portions.');
+  assert.match(f.says.text, /in the source list first/);
+  assert.ok(!s.review.sure.includes(f.id));
+});
+
+void test('a banner at one edge is corrected and repeated at the other', async () => {
+  const s = await Session.open(await tape('edge'), `SECRET\n\n(S//NF) One.\n\n${CAB}\n`);
+  assert.equal(s.review.sure.length, 2);
+  for (const x of s.review.sure) s.act(x, { apply: true });
+  await s.write();
+  assert.equal(s.text, `SECRET//NOFORN\n\n(S//NF) One.\n\n${CAB}\n\nSECRET//NOFORN\n`);
+  assert.equal(s.ready, true);
+});
+
+void test('an unclassified document with no banner is ready, with a note', async () => {
+  const s = await Session.open(await tape('unclassified'), '(U) One.\n\n(U) Two.\n');
+  assert.equal(s.find('no_banner').marking, undefined);
+  assert.equal(s.ready, true);
+});
+
+void test('an edit made while the pane waits is read before anything is written over it', async () => {
+  const s = await Session.open(
+    await tape('moved-on'),
+    page('SECRET//NOFORN', '(S//NF) One.', '(S//NF/REL TO USA, GBR) Two.'),
+  );
+  const [id] = s.review.sure;
+  s.act(id!, { apply: true });
+  // The person typed a paragraph above it, and the pane has not looked since.
+  s.text = s.text.replace('(S//NF) One.', '(S//NF) One, and more.\n\n(U) New.');
+  await s.write();
+  assert.match(s.text, /\(S\/\/NF\) One, and more\.\n\n\(U\) New\.\n\n\(S\/\/NF\) Two\./);
+  assert.equal(s.ready, true);
+});
+
+void test('a correction that says something else by now is shown again, not written', async () => {
+  const s = await Session.open(
+    await tape('says-else'),
+    page('SECRET//NOFORN', '(S//NF) One.', '(S//REL TO USA,GBR) Two.'),
+  );
+  const f = s.find('list_separator');
+  s.act(f.id, { apply: true });
+  s.text = s.text.replace('(S//REL TO USA,GBR)', '(S//REL TO USA,CAN,GBR)');
+  await s.write();
+  assert.match(s.text, /\(S\/\/REL TO USA,CAN,GBR\) Two/);
+  assert.equal(s.find('list_separator').outcome.result?.text, '(S//REL TO USA, CAN, GBR)');
+});
+
+void test('edits go in by byte offset, insertions first, and never on top of each other', () => {
+  const { text, written } = applyEdits('é(S) x', [
+    { id: 'b', start: 2, end: 5, text: '(S//NF)' },
+    { id: 'a', start: 2, end: 2, text: '→' },
+    { id: 'c', start: 4, end: 6, text: 'lost' },
+  ]);
+  assert.equal(text, 'é→(S//NF) x');
+  assert.deepEqual(
+    written.map((w) => [w.id, w.start, w.end, w.was]),
+    [
+      ['a', 2, 5, ''],
+      ['b', 5, 12, '(S)'],
+    ],
+  );
+});
+
+void test('a worker answers the same calls, and one that dies ends them', async () => {
+  const ends = [new Set<(e: { data: unknown }) => void>(), new Set<(e: { data: unknown }) => void>()] as const;
+  const port = (mine: 0 | 1): CallPort => ({
+    postMessage: (data) =>
+      queueMicrotask(() => ends[mine === 0 ? 1 : 0].forEach((f) => f({ data: structuredClone(data) }))),
+    addEventListener: (_, f) => ends[mine].add(f),
+  });
+  const engine: EngineCalls = {
+    check: (text, request) => `${text} ${request}`,
+    proposals: () => {
+      throw new Error('This text is too long.');
+    },
+  };
+  serveCalls(port(1), engine);
+  const calls = callOver(port(0));
+  assert.deepEqual(await Promise.all([calls.check('a', '1'), calls.check('b', '2')]), ['a 1', 'b 2']);
+  await assert.rejects(async () => calls.proposals('a', ''), /too long/);
+  const open = calls.check('c', '3');
+  calls.fail('The engine stopped.');
+  await assert.rejects(async () => open, /stopped/);
+  await assert.rejects(async () => calls.check('d', '4'), /stopped/);
+});
+
+void test('an answer the kit does not know the shape of is refused, not shown', async () => {
+  const known = await tape('odd-shape');
+  const odd: EngineCalls = { ...known, check: (t, r) => `{"extra":1,${(known.check(t, r) as string).slice(1)}` };
+  await assert.rejects(
+    review(odd, {
+      text: '(U) One.\n\n(U) Two.\n',
+      document: {
+        chain_id: 'review',
+        source_id: 'memo',
+        revision_id: '1',
+        contribution_id: 'body',
+        viewer_id: 'author',
+      },
+      state: empty(),
+    }),
+  );
+});

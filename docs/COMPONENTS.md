@@ -264,6 +264,8 @@ Leave it NOFORN
 Why?CAPCO-2016 §H.8 p145
 Dotted border and a blue stamp: the person can act. The safe reading is one the author wrote, so offering the other is not a new release decision — it's resolving their own contradiction. Leaving it needs no justification; nothing is recorded as an override.
 
+An Advisory card's stamp says what kind of card it is: Correction (Marque offers a corrected marking), Question, Alternative (the marking stands and another reading is possible) or Note (nothing to write). A correction the host hasn't applied shows "Now" and the marking as it stands; "Was" appears only once the change is made.
+
 Action required · a question
 NEEDS YOUParagraph 3
 Who collected or produced this information?

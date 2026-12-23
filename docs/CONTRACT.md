@@ -116,6 +116,8 @@ _K · U_
 
 ### F.1 · The host loop — how acts reach the document
 
+`ReviewSession` (core's `session` export) runs this loop on Marque's browser build, and `mountReview()` (the kit's `review` export) puts the pane and the gate on it. A host supplies three things: how to read the document, how to write a list of edits, and the engine. The session reads the document again before each write and leaves out an edit whose text has changed since the review the person was looking at; that card is offered again. The engine's `check` supplies the findings and the verdict, `proposals` the corrected text. The kit works out neither.
+
 The kit captures; the host transaction appends and writes; Marque re-lints. `packages/core/src/state.ts` and `mount()` in `packages/kit/src/render.ts` implement the interaction loop; `packages/core/test/state.test.ts` records its examples. Readiness migration is pending as stated above.
 
 **Historical markings and answers.** History and receipts show the act and its time. An installation can supply a current display for its details through `historyDisclosure`. Each display belongs to one request, sequence and subject in the active document and chain. Its evaluation basis and viewer disclosure revision must match the host’s current values. The kit withholds the payload on missing, stale or conflicting evidence, including for withdrawn findings. The authenticated workspace keeps the original audit record.
