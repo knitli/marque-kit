@@ -10,7 +10,8 @@ import { docView, effectiveReady, snapshot } from '../src/state.ts';
 import type { Act, ActValue, Doc, FindingView } from '../src/types.ts';
 
 /**
- * Marque's browser build isn't in this repo, so the tests replay what it answered. To record again, build it and run
+ * Marque's browser build isn't in this repo, so the tests replay what it answered. To record again, build it, delete the
+ * `engine-*.fixture` files whose answers changed, and run
  * `MARQUE_ENGINE=/path/to/wasm-pkg pnpm --filter @knitli/marque-kit-core test`; `MARQUE_ENGINE_SECRET` names a build
  * for a system whose highest level is SECRET. A call that was never recorded fails the test.
  */
@@ -29,8 +30,8 @@ function load(folder: string): EngineCalls {
 export async function tape(name: string, build: keyof typeof packages = 'any'): Promise<EngineCalls> {
   const file = join(import.meta.dirname, 'fixtures', `engine-${name}.fixture`);
   const folder = packages[build];
-  const calls = new Map<string, string>(
-    !folder && existsSync(file)
+  const lines = (): [string, string][] =>
+    existsSync(file)
       ? readFileSync(file, 'utf8')
           .split('\n')
           .filter(Boolean)
@@ -38,8 +39,8 @@ export async function tape(name: string, build: keyof typeof packages = 'any'): 
             const [call, text, request, answer] = JSON.parse(line);
             return [JSON.stringify([call, text, request]), JSON.stringify(answer)];
           })
-      : [],
-  );
+      : [];
+  const calls = new Map<string, string>(folder ? [] : lines());
   const live = folder ? load(folder) : null;
   const answer =
     (call: 'check' | 'proposals') =>
@@ -47,8 +48,9 @@ export async function tape(name: string, build: keyof typeof packages = 'any'): 
       const key = JSON.stringify([call, text, JSON.parse(request)]);
       if (live && !calls.has(key)) {
         calls.set(key, live[call](text, request) as string);
-        const lines = [...calls].map(([k, v]) => `[${k.slice(1, -1)},${v}]`);
-        writeFileSync(file, `${lines.join('\n')}\n`);
+        // Tests share tapes, so one adds to what another recorded.
+        const all = [...new Map([...lines(), ...calls])].map(([k, v]) => `[${k.slice(1, -1)},${v}]`);
+        writeFileSync(file, `${all.join('\n')}\n`);
       }
       const said = calls.get(key);
       if (said === undefined) throw new Error(`the tape "${name}" has no ${call} for ${key}`);

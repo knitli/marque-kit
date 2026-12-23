@@ -1248,6 +1248,7 @@ Rules
 4Each item commits on its own. Answering one re-evaluates the rest: an answer that resolves a dependency removes the dependent item, with a one-line note.
 5The cleared gate restates what was decided in words and markings, names what will be written and where, and names what was kept as written. Then Send.
 6Hosts. Web: a panel over the form, non-modal, focus inside. Word: an Office dialog, since the pane may be closed. Outlook: the ItemSend handler shows it and holds the message. Batch: the gate is the row that didn't pass.
+7Something that needs the person but never blocks, such as a paragraph with no portion marking, is listed last as still open. It isn't counted in the heading and doesn't hold the document.
 Engine fields
 `document.evaluation` carries completeness, basis, requirements and snapshot readiness; `document.blocking[]` lists blocking findings; an empty list cannot establish readiness. Findings carry their asks; artifacts carry derived values, fields and placement. The kit computes `effectiveReady(doc, host)` only with a matching current host basis, no accepted work pending, and confirmed required writes and host acceptance checks. The host supplies `currentBasis`, required and confirmed write tokens, and named required/confirmed acceptance checks; each write or acceptance-check confirmation is bound to the evaluation basis. The gate adds no policy: it combines the host's operation moment with the kit's evaluated findings and host confirmations.
 

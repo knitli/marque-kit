@@ -160,7 +160,7 @@ function matchesText(layers: Layer[], text: string): boolean {
 }
 
 /** An unidentified token that carries its letters as written. A concealed token never does. */
-const lettered = (token: Token): boolean => token.mask?.kind === 'unidentified' && token.t !== '';
+export const lettered = (token: Token): boolean => token.mask?.kind === 'unidentified' && token.t !== '';
 
 function placeholder(mask: Mask, length = mask.len): Token {
   const len = length !== undefined && Number.isSafeInteger(length) && length >= 0 ? length : undefined;

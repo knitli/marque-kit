@@ -68,9 +68,9 @@ function visiblyChanged(f: Attention): boolean {
 
 /** An absent marking while the person is still writing is not a demand yet:
  *  dashed, "at finalize", filed under "Before you finalize". It becomes gold
- *  the moment they try to finalize. */
+ *  the moment they try to finalize, whether or not it holds the document. */
 export const waits = (f: Subject, moment?: Moment): boolean =>
-  f.marking?.shape === 'absent' && f.needs_person !== 'none' && f.blocks === 'finalize' && !GATE.has(moment);
+  f.marking?.shape === 'absent' && f.needs_person !== 'none' && f.blocks !== 'now' && !GATE.has(moment);
 
 /** An artifact's rung (docs/COMPONENTS.md, Artifact card): Table 2 when it
  *  needs a person, as for a finding. Otherwise a derived value nobody has

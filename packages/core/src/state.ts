@@ -60,7 +60,7 @@ import type {
   State,
   Subject,
 } from './types.ts';
-import { disclosedMarking } from './marking.ts';
+import { disclosedMarking, lettered } from './marking.ts';
 import { isParsedNativeDocumentReadiness } from './native-wire.ts';
 import type {
   NativeDocumentReadiness,
@@ -894,6 +894,12 @@ export const hasDefinitiveSourceBasis = (
     ].every((part) => typeof part === 'string' && !!part.trim())
   );
 };
+/** Nothing of the marking is hidden: a part Marque doesn't know, with its letters shown, can be compared. */
+export const showsAll = (marking: MarkingLike | null | undefined): boolean =>
+  marking == null ||
+  typeof marking === 'string' ||
+  (!marking.masks?.length &&
+    (marking.layers ?? []).every((layer) => layer.tokens.every((token) => !token.mask || lettered(token))));
 /** Masked displays are not evidence that their hidden sources are the same. */
 const maskedCurrentnessKnown = (entry: LogEntry, subject: Subject): boolean => {
   const markings: (MarkingLike | null | undefined)[] = [
@@ -904,9 +910,7 @@ const maskedCurrentnessKnown = (entry: LogEntry, subject: Subject): boolean => {
     subject.outcome?.result,
     textOf(subject.derived_value) != null ? (subject.derived_value as MarkingLike) : undefined,
   ];
-  return (
-    markings.every(canWriteMarking) || hasDefinitiveSourceBasis(entry.about?.evaluationBasis, subject.evaluationBasis)
-  );
+  return markings.every(showsAll) || hasDefinitiveSourceBasis(entry.about?.evaluationBasis, subject.evaluationBasis);
 };
 /** The finding isn't the one the act was taken on: another marking or question under the same id. */
 const moved = (e: LogEntry, f: Subject): boolean =>

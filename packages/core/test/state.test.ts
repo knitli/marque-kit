@@ -1517,6 +1517,22 @@ for (const act of ['deferred', 'declined'] as const) {
   };
   assert.equal(view(p2, k).overridden, true);
   assert.equal(view(res, k).overridden, undefined);
+  // A part Marque doesn't know hides nothing while its letters are shown, so an act on it stands. With none, it doesn't.
+  const partly = (t: string): FindingView => ({
+    ...p2,
+    marking: {
+      ...p2.marking!,
+      as_written: {
+        text: `(S//${t})`,
+        layers: [{ tokens: [{ t: '(S//' }, { t, mask: { kind: 'unidentified' as const } }, { t: ')' }] }],
+        masks: [],
+      },
+    },
+  });
+  const kept = (f2: FindingView) => record(empty(), P2, 'kept_as_written', null, undefined, snapshot(f2));
+  assert.equal(view(partly('XYZZY'), kept(partly('XYZZY'))).overridden, true);
+  assert.equal(view(partly('PLUGH'), kept(partly('XYZZY'))).overridden, undefined);
+  assert.equal(view(partly(''), kept(partly(''))).overridden, undefined);
 }
 
 console.log('state: ok');
