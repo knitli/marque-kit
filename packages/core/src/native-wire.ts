@@ -1726,6 +1726,7 @@ const MARKING_FINDING_TEMPLATES = [
   'unusual_release',
   'level_below_control',
   'level_unread',
+  'damaged_marking',
   'above_system_maximum',
   'sci_not_supported',
   'outside_system_limits',
@@ -2873,11 +2874,17 @@ const CHANGES = ['sure', 'needs_person', 'none', 'after_portions'] as const;
 export type NativeChange = (typeof CHANGES)[number];
 /** One text to write over a span of the document. An empty span is a place to insert at. */
 export type NativeEdit = { span: NativeFindingSpan; change: 'sure' | 'needs_person'; becomes: string };
+/**
+ * A marking written so Marque could not read it as it stands. With `needs_person`, `choices` lists what it may have
+ * been meant to say, likeliest first. `sentry_pick` marks the text an unattended check goes by.
+ */
+export type NativeRepair = NativeEdit & { choices?: string[]; sentry_pick?: true };
+const MAX_CHOICES = 4;
 /** What the browser build's `proposals` returns: every marking as Marque would write it. */
 export type NativeProposals = {
   /** Why Marque offers nothing. The lists are then empty. */
   withheld: 'processing_limit' | 'hides_a_marking' | null;
-  repairs: NativeEdit[];
+  repairs: NativeRepair[];
   portions: { span: NativeFindingSpan; change: NativeChange; marking: NativeSourceMarkingViewV3 }[];
   banners: {
     lines: { span: NativeFindingSpan; change: NativeChange; becomes?: string }[];
@@ -2894,21 +2901,37 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
     ['withheld', 'repairs', 'portions', 'banners', 'authority', 'banner_edges'],
     where,
   );
-  const edits = (x: unknown, at: string): NativeEdit[] =>
-    arr(x, at).map((raw, i) => {
-      const e = keys(raw, ['span', 'change', 'becomes'], `${at} ${i}`);
-      return {
-        span: findingSpan(e.span, `${at} ${i}.span`),
-        change: oneOf(e.change, ['sure', 'needs_person'] as const, `${at} ${i}.change`),
-        becomes: str(e.becomes, `${at} ${i}.becomes`),
-      };
-    });
+  const edit = (raw: unknown, at: string, more: string[] = []): NativeEdit => {
+    const e = keys(raw, ['span', 'change', 'becomes', ...more], at);
+    return {
+      span: findingSpan(e.span, `${at}.span`),
+      change: oneOf(e.change, ['sure', 'needs_person'] as const, `${at}.change`),
+      becomes: str(e.becomes, `${at}.becomes`),
+    };
+  };
+  const edits = (x: unknown, at: string): NativeEdit[] => arr(x, at).map((raw, i) => edit(raw, `${at} ${i}`));
+  const repair = (raw: unknown, at: string): NativeRepair => {
+    const row = object(raw, at);
+    const more = ['choices', 'sentry_pick'].filter((k) => k in row);
+    const e: NativeRepair = edit(raw, at, more);
+    if ('choices' in row) {
+      const choices = arr(row.choices, `${at}.choices`).map((c) => str(c, `${at}.choices`));
+      const several = new Set(choices).size === choices.length && choices.length >= 1 && choices.length <= MAX_CHOICES;
+      if (!several || e.change !== 'needs_person') fail(`${at}.choices`);
+      e.choices = choices;
+    }
+    if ('sentry_pick' in row) {
+      if (row.sentry_pick !== true) fail(`${at}.sentry_pick`);
+      e.sentry_pick = true;
+    }
+    return e;
+  };
   const view: NativeProposals = {
     withheld:
       o.withheld === null
         ? null
         : oneOf(o.withheld, ['processing_limit', 'hides_a_marking'] as const, `${where}.withheld`),
-    repairs: edits(o.repairs, `${where}.repairs`),
+    repairs: arr(o.repairs, `${where}.repairs`).map((raw, i) => repair(raw, `${where}.repairs ${i}`)),
     portions: arr(o.portions, `${where}.portions`).map((raw, i) => {
       const at = `${where}.portion ${i}`;
       const p = keys(raw, ['span', 'change', 'marking'], at);
