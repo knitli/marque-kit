@@ -21,7 +21,7 @@ It is an embeddable widget, not a box of parts. The model is Stripe Elements: on
 | [`@knitli/marque-kit-web`](packages/web/README.md) | `packages/web` | placeholder | Inline marks on a page's own text. |
 | [`@knitli/marque-kit-word`](packages/word/README.md) | `packages/word` | placeholder | Inline marks in Word: content controls, selection-follow. |
 | [`@knitli/marque-kit-outlook`](packages/outlook/README.md) | `packages/outlook` | placeholder | Marks in the compose body, classification headers, the send gate. |
-| [Office add-in](apps/office-addin/README.md) | `apps/office-addin` | private | The Word task pane: the sample memo, plus views that run only behind a trusted provider. |
+| [Office add-in](apps/office-addin/README.md) | `apps/office-addin` | private | The Word task pane: it checks the open document with Marque's browser build. |
 
 The placeholders are published so their names and versions exist; they export nothing yet. Every package needs Node 24 or later (`engines: >=24`). Working on the repo needs Node 26.
 

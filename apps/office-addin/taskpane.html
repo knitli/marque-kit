@@ -9,13 +9,23 @@ SPDX-License-Identifier: AGPL-3.0-only
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Marque</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--mq-ground);
+      }
+    </style>
     <!-- Office.js comes from Microsoft's CDN, as every add-in loads it; it isn't bundled. -->
     <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
     <script type="module" src="./src/taskpane.ts"></script>
   </head>
   <body class="mq">
-    <div id="sample" hidden></div>
-    <div id="note" role="status" hidden></div>
-    <div id="pane"></div>
+    <main>
+      <h1 class="mq-sr">Marque</h1>
+      <div id="sample" hidden></div>
+      <div id="note" role="status" hidden></div>
+      <div id="pane"></div>
+    </main>
   </body>
 </html>

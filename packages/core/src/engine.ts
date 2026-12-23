@@ -401,6 +401,16 @@ class Reader {
     this.pageQuestions(take);
     for (const r of take((x) => x.asks !== null)) this.rowQuestion(r);
     for (const r of take((x) => x.severity === 'critical')) this.critical(r);
+    const asked = [...this.questions.values()].flatMap((q) => q.places);
+    for (const x of this.offered.repairs) {
+      const at = spanOf(x.span);
+      if ((x.choices?.length ?? 0) > 1 && !asked.some((p) => overlaps(p, at)))
+        this.damaged(
+          at,
+          x.choices!,
+          take((r) => r.lane === 'portion' && overlaps(at, spanOf(r.anchor.span))),
+        );
+    }
     const repaired = this.offered.repairs.map((r) => spanOf(r.span));
     for (const r of take((x) => x.template === 'unread' && !repaired.some((s) => overlaps(s, spanOf(x.anchor.span)))))
       this.unread(r);
@@ -540,6 +550,25 @@ class Reader {
       },
       { needs_person: 'required', blocks: this.checked.readiness.status === 'ready' ? 'never' : 'finalize' },
     ).rows.set('row', r);
+  }
+
+  /** A marking that may have been meant to say one of several things: the person picks one, or types it. */
+  private damaged(s: Span, choices: readonly string[], rows: readonly NativeMarkingFinding[]): void {
+    this.question(
+      rows.find((r) => r.template === 'damaged_marking')?.template ?? rows[0]?.template ?? 'repair',
+      s,
+      {
+        kind: 'portion_marking',
+        text: 'What should this marking say?',
+        says: said(
+          rows,
+          sentences(rows) || 'This marking is not written correctly, and it could mean more than one thing.',
+        ),
+        options: choices.map((text) => ({ reading: 'Write it this way.', result: { text } })),
+        field: PORTION,
+      },
+      { ...attention(rows), needs_person: 'required' },
+    );
   }
 
   /** Only the author knows the answer: they type the marking. */

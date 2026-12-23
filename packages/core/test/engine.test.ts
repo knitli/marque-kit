@@ -375,3 +375,73 @@ void test('a card shows the manual passage its finding rests on', async () => {
   const second = s.review.doc.findings.find((f) => f.anchor?.portion === 2)!;
   assert.ok(!('citation' in second.says));
 });
+
+/** The unread marking's tape, answered as a build that offers `repair` for it would. */
+async function damaged(repair: Record<string, unknown>): Promise<EngineCalls> {
+  const calls = await tape('unread');
+  const at = { start: '16', end: '24' };
+  return {
+    ...calls,
+    check: async (text, body) => {
+      const said = JSON.parse(await calls.check(text, body));
+      for (const r of said.findings.findings?.items ?? said.findings.items)
+        if (r.template === 'unread') Object.assign(r, { template: 'damaged_marking', severity: 'error', facts: {} });
+      return JSON.stringify(said);
+    },
+    proposals: async (text, body) => {
+      const said = JSON.parse(await calls.proposals(text, body));
+      if (text.includes('(SX//NF)')) said.repairs = [{ span: at, ...repair }];
+      return JSON.stringify(said);
+    },
+  };
+}
+const damagedPage = page('SECRET//NOFORN', '(SX//NF) One.', '(S//NF) Two.');
+
+void test('a damaged marking that could mean several things is asked about, and the pick is written', async () => {
+  const s = await Session.open(
+    await damaged({ change: 'needs_person', becomes: '(S//NF)', choices: ['(S//NF)', '(C//NF)'], sentry_pick: true }),
+    damagedPage,
+  );
+  const q = s.find('damaged_marking');
+  assert.equal(q.needs_person, 'required');
+  assert.equal(q.anchor?.portion, 1);
+  // It can't be signed off as it stands: every choice is a marking, or the person types one.
+  const options = q.asks?.options as { result?: { text: string }; asserts?: unknown }[];
+  assert.deepEqual(
+    options.map((o) => [o.result?.text, o.asserts]),
+    [
+      ['(S//NF)', undefined],
+      ['(C//NF)', undefined],
+    ],
+  );
+  assert.equal(q.asks?.free_answer, true);
+  assert.equal(s.review.sure.length, 0);
+  s.pick(q, 0);
+  await s.write();
+  assert.match(s.text, /\(S\/\/NF\) One/);
+  assert.equal(s.ready, true);
+});
+
+void test('a damaged marking with one likely meaning is a correction to put in', async () => {
+  for (const [repair, sure] of [
+    [{ change: 'sure', becomes: '(S//NF)' }, 1],
+    [{ change: 'needs_person', becomes: '(S//NF)', choices: ['(S//NF)'] }, 0],
+  ] as const) {
+    const s = await Session.open(await damaged(repair), damagedPage);
+    const f = s.find('damaged_marking');
+    assert.deepEqual([f.asks, f.outcome.result?.text, s.review.sure.length], [null, '(S//NF)', sure]);
+  }
+});
+
+void test('the choices of a repair are held to their shape', async () => {
+  const base = { change: 'needs_person', becomes: '(S//NF)' };
+  for (const bad of [
+    { ...base, choices: [] },
+    { ...base, choices: ['(S//NF)', '(S//NF)'] },
+    { ...base, choices: ['(U)', '(C)', '(S)', '(TS)', '(R)'] },
+    { ...base, change: 'sure', choices: ['(S//NF)'] },
+    { ...base, sentry_pick: false },
+    { ...base, picked: true },
+  ])
+    await assert.rejects(Session.open(await damaged(bad), damagedPage), JSON.stringify(bad));
+});

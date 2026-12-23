@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import type { Plugin, UserConfig } from 'vite';
 import { defaultClientConditions } from 'vite';
 import { defineConfig } from 'vite-plus';
+import { engine } from '../../tools/engine/vite.ts';
 
 // Office loads a task pane over HTTPS only. office-addin-dev-certs puts a trusted localhost
 // certificate here; installing it is the developer's step (README), since it changes the keychain.
@@ -34,7 +35,7 @@ const devLog: Plugin = {
 };
 
 const config: UserConfig = defineConfig({
-  plugins: [devLog],
+  plugins: [devLog, engine()],
   // The kit and core resolve to their source, as in the demo and the tests.
   resolve: { conditions: ['source', ...defaultClientConditions] },
   // manifest.xml names this origin; Word won't load the pane from another.
