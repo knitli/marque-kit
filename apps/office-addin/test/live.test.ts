@@ -17,6 +17,7 @@ const CAB = [
   'Derived From: Example Guide, dated 20200101',
   'Declassify On: 20450101',
 ];
+type Edit = Parameters<typeof plan>[1][number];
 const size = (s: string): number => new TextEncoder().encode(s).length;
 
 /** A review of a fake Word document, on the engine's recorded answers. */
@@ -98,7 +99,7 @@ const parts: Part[] = [
 
 void test('Word’s sections are Marque’s pages, and its breaks keep every offset', () => {
   const text = textOf(parts);
-  assert.equal(text, 'SECRET//NOFORN\nCafé (S//NF) and\n(S//NF) one. More\n\f2. Two.\nDraft\nSECRET//NOFORN\n');
+  assert.equal(text, 'SECRET//NOFORN\nCafé (S//NF) and\n(S//NF) one. More\n\f2. Two.\nDraft\nSECRET//NOFORN');
   const start = size(text.slice(0, text.lastIndexOf('(S//NF)')));
   assert.deepEqual(find(parts, { start, end: start + 7 }), { part: 1, paragraph: 0, text: '(S//NF)', nth: 1 });
 });
@@ -121,7 +122,7 @@ void test('each kind of edit lands where it belongs, and says where it went', ()
       ['SECRET//NOFORN'],
       ['Café (S//NF) and\v(S//OC/NF) one.\fMore', ''],
       ['SECRET//NOFORN'],
-      ['SECRET//NOFORN'],
+      ['SECRET//NOFORN', ''],
       ['2. (U) Two.'],
       ['Draft', 'SECRET//NOFORN', ''],
     ],
@@ -152,4 +153,82 @@ void test('an edit Word can’t make is left out', () => {
   assert.deepEqual(plan(parts, [{ id: 'a', start: 5, end: 20, text: 'x' }]), []);
   const at = size('SECRET//NOFORN\nCafé (S//NF) ');
   assert.deepEqual(plan(parts, [{ id: 'a', start: at, end: at + 6, text: 'x' }]), []);
+});
+
+void test('nothing is written when a blank paragraph came or went, because every place after it moved', async () => {
+  const word = new FakeWord([{ body: ['(S) One.', 'Unmarked.'] }]);
+  word.install(globalThis as unknown as Record<string, unknown>);
+  const parts = await readWord();
+  const planned = plan(parts, [{ id: 'missing-1', start: 9, end: 9, text: '(U) ' }]);
+  assert.equal(planned.length, 1);
+  word.sections[0]!.body.splice(1, 0, { text: '' });
+  assert.deepEqual(await writeWord(parts, planned), []);
+  assert.deepEqual(word.text('body'), ['(S) One.', '', 'Unmarked.']);
+});
+
+void test('a header two sections share is written once, and only when it is right for both', async () => {
+  const start = (two: string): [FakeWord, (id: string, at: string, text: string) => Edit, Promise<Part[]>] => {
+    const word = new FakeWord([
+      { header: ['Draft'], body: ['(S) One.'] },
+      { body: [two], linked: true },
+    ]);
+    word.install(globalThis as unknown as Record<string, unknown>);
+    const text = `Draft\n(S) One.\fDraft\n${two}`;
+    const put = (id: string, at: string, line: string): Edit => {
+      const from = text.indexOf(at);
+      return { id, start: from, end: from, text: `${line}\n\n` };
+    };
+    return [word, put, readWord()];
+  };
+  const [word, put, read] = start('(S) Two.');
+  const parts = await read;
+  const both = plan(parts, [put('banner-1', '(S) One', 'SECRET'), put('banner-2', '(S) Two', 'SECRET')]);
+  assert.equal((await writeWord(parts, both)).length, 2, 'each section’s card is settled');
+  assert.deepEqual(word.text('header'), ['SECRET', 'Draft']);
+
+  const [other, line, again] = start('(U) Two.');
+  const apart = await again;
+  assert.deepEqual(
+    plan(apart, [line('banner-1', '(S) One', 'SECRET'), line('banner-2', '(U) Two', 'UNCLASSIFIED')]),
+    [],
+    'one header can’t say both',
+  );
+  assert.deepEqual(plan(apart, [line('banner-1', '(S) One', 'SECRET')]), [], 'or change for one section alone');
+  assert.equal(other.writes, 0);
+});
+
+void test('an authority block and a correction written together are both accounted for', async () => {
+  const word = new FakeWord([{ body: ['(S//REL TO USA FVEY) One.', 'Two.'] }]);
+  word.install(globalThis as unknown as Record<string, unknown>);
+  const parts = await readWord();
+  const end = size(textOf(parts));
+  const written = await writeWord(
+    parts,
+    plan(parts, [
+      { id: 'authority-block', start: end, end, text: `\n\n${CAB.join('\n')}` },
+      { id: 'portion-1', start: 0, end: 20, text: '(S//REL TO USA, FVEY)' },
+    ]),
+  );
+  assert.deepEqual(word.text('body'), [...CAB, '(S//REL TO USA, FVEY) One.', 'Two.']);
+  assert.deepEqual(written.map((w) => w.id).toSorted(), ['authority-block', 'portion-1']);
+  const bytes = new TextEncoder().encode(textOf(await readWord()));
+  for (const w of written) assert.equal(new TextDecoder().decode(bytes.subarray(w.start, w.end)), w.text);
+});
+
+void test('an authority block already written takes newer values in place', async () => {
+  const word = new FakeWord([{ body: ['(S) One.'] }]);
+  word.install(globalThis as unknown as Record<string, unknown>);
+  let parts = await readWord();
+  const [put] = await writeWord(
+    parts,
+    plan(parts, [{ id: 'authority-block', start: 0, end: 0, text: `${CAB.join('\n')}\n\n` }]),
+  );
+  parts = await readWord();
+  const newer = [CAB[0]!, 'Derived From: Other Guide, dated 20210101', CAB[2]!];
+  const [again] = await writeWord(
+    parts,
+    plan(parts, [{ id: 'authority-block', start: put!.start, end: put!.end, text: `${newer.join('\n')}\n\n` }]),
+  );
+  assert.deepEqual(word.text('body'), [...newer, '(S) One.']);
+  assert.deepEqual([again!.text, again!.was], [`${newer.join('\n')}\n`, `${CAB.join('\n')}\n`]);
 });

@@ -10,7 +10,7 @@ interface Para {
   text: string;
 }
 type Kind = 'header' | 'body' | 'footer';
-export type FakeSection = Partial<Record<Kind, string[]>> & { firstPage?: string };
+export type FakeSection = Partial<Record<Kind, string[]>> & { firstPage?: string; linked?: true };
 
 export class FakeWord {
   sections: Record<Kind, Para[]>[];
@@ -24,7 +24,14 @@ export class FakeWord {
 
   constructor(sections: FakeSection[]) {
     const paras = (t: string[] = ['']): Para[] => t.map((text) => ({ text }));
-    this.sections = sections.map((s) => ({ header: paras(s.header), body: paras(s.body), footer: paras(s.footer) }));
+    this.sections = [];
+    for (const s of sections) {
+      const { header, footer } = (s.linked && this.sections.at(-1)) || {
+        header: paras(s.header),
+        footer: paras(s.footer),
+      };
+      this.sections.push({ header, body: paras(s.body), footer });
+    }
     this.own = sections.map((s) => s.firstPage);
   }
 
@@ -103,6 +110,10 @@ export class FakeWord {
     });
     const body = (list: Para[]) => ({
       paragraphs: load({ items: list.map((p) => para(list, p)), getFirst: () => para(list, list[0]!) }),
+      getRange: () => ({
+        list,
+        compareLocationWith: (other: { list: Para[] }) => ({ value: other.list === list ? 'Equal' : 'Unrelated' }),
+      }),
       getTrackedChanges: () => load({ items: Array.from({ length: this.tracked }) }),
     });
     const own = (text = '') => load({ text });

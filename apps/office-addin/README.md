@@ -16,7 +16,7 @@ The add-in a Word or Outlook user installs. It is an app, not a library: it ship
 
 With Marque's browser build beside it (see [tools/engine](../../tools/engine/README.md)), the pane checks the document that is open. Everything runs inside the pane; no text leaves Word.
 
-- **Reads** each section as one page: its main header, its body, its main footer. Word repeats a header on every page, so one banner line in the header is a banner line on each of them.
+- **Reads** each section as one page: its main header, its body, its main footer. Word repeats a header on every page, so one banner line in the header is a banner line on each of them. When sections share a header, a change to it is written once, and only if it is right for every one of them.
 - **Writes** only what the person agreed to: a correction they applied, a marking they typed, a banner line, an authority block. `(S//REL TO USA FVEY)` becomes `(S//REL TO USA, FVEY)` in place, with its formatting. A banner line goes in the header and the footer. An authority block goes at the start of the text, because Word doesn't say where the first page ends.
 - **Never writes over newer text.** The document is read again just before each write. If it changed, nothing is written and the card is offered again. After each write it is read once more, to see that it says what it should.
 - **Checks again** when the person stops typing, and when they press **Check again**. **Check before sending** looks once more and shows what still stands in the way.
@@ -40,7 +40,7 @@ No test here runs Word. After a change to `word-host.ts`, check these in the des
 3. Apply the banner. It appears in the header and the footer, centered. Take it back from History. Both are empty again.
 4. Type a paragraph above a marking, then apply that marking's correction. The right marking changes.
 5. Click a row, and the marking is selected. Click in paragraph 5, and its card opens.
-6. In a document with two sections whose headers are linked, apply a missing banner. The line appears once in each header, not twice.
+6. In a document with two sections whose headers are linked, apply a missing banner. The line appears once in each header, not twice. Then make the second section unclassified, so the two need different lines: nothing is written, and the pane says the sections share a header.
 7. Turn on Track Changes and apply a correction. The pane says there are tracked changes.
 8. Turn on "Different first page". The pane says the first page's header isn't checked once that header has text in it.
 

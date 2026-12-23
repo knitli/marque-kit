@@ -20,6 +20,8 @@ const OWN_PAGES =
 const TRACKED =
   'This document has tracked changes. Marque may read deleted words along with the new ones. Accept or reject the changes to markings, then check again.';
 const SKIPPED = 'Word could not make every change. What is left is still listed. Make it by hand, or try again.';
+const SHARED =
+  'Some sections share one header or footer. A banner line is written there only when every section that shares it gets the same one. If they need different lines, turn off “Link to Previous” in Word, then check again.';
 
 export function mountLive(root: HTMLElement, calls: EngineCalls, openSample: () => Promise<void>): MountedReview {
   const top = el('div', 'mq-do');
@@ -64,7 +66,11 @@ export function mountLive(root: HTMLElement, calls: EngineCalls, openSample: () 
 
   async function tell(): Promise<void> {
     const { ownPages, tracked } = await unreadWord().catch(() => ({ ownPages: false, tracked: false }));
-    const said = [...(skipped ? [SKIPPED] : []), ...(ownPages ? [OWN_PAGES] : []), ...(tracked ? [TRACKED] : [])];
+    const said = [
+      ...(skipped ? [SKIPPED, ...(parts.some((p) => p.shared !== undefined) ? [SHARED] : [])] : []),
+      ...(ownPages ? [OWN_PAGES] : []),
+      ...(tracked ? [TRACKED] : []),
+    ];
     const empty = !textOf(parts).trim();
     body.hidden = empty;
     // Said again only when it changes, so a screen reader isn't told the same thing after every check.

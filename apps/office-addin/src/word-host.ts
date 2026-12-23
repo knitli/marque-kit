@@ -7,7 +7,7 @@
 /** Reads and writes the open Word document. What to write is decided in document.ts; this only does it. */
 
 import type { WrittenEdit } from '@knitli/marque-kit-core/engine';
-import { made, says, type Line, type Part, type Planned } from './document.ts';
+import { made, same, textOf, type Line, type Part, type Planned } from './document.ts';
 
 /** Word's search takes at most 255 characters. */
 const LONGEST = 255;
@@ -30,8 +30,21 @@ async function open(ctx: Word.RequestContext): Promise<Opened> {
   ]);
   const lists = found.map(({ body }) => body.paragraphs.load('items/text'));
   await ctx.sync();
+  const parts = found.map(({ section, kind }, i): Part => ({
+    section,
+    kind,
+    paragraphs: lists[i]!.items.map((p) => p.text),
+  }));
+  // A new section's header and footer are the ones before it until the person unlinks them. Word calls those equal.
+  const linked = found.flatMap(({ section, kind, body }, i) =>
+    section > 0 && kind !== 'body' && same([{ ...parts[i]!, section: 0 }], [{ ...parts[i - 3]!, section: 0 }])
+      ? [{ i, is: body.getRange('Whole').compareLocationWith(found[i - 3]!.body.getRange('Whole')) }]
+      : [],
+  );
+  if (linked.length) await ctx.sync();
+  for (const { i, is } of linked) if (is.value === 'Equal') parts[i]!.shared = parts[i - 3]!.shared ?? i - 3;
   return {
-    parts: found.map(({ section, kind }, i) => ({ section, kind, paragraphs: lists[i]!.items.map((p) => p.text) })),
+    parts,
     bodies: found.map((f) => f.body),
     paragraphs: lists.map((l) => l.items),
   };
@@ -46,19 +59,19 @@ export const readWord = (): Promise<Part[]> => Word.run(async (ctx) => (await op
 export const writeWord = (was: readonly Part[], planned: readonly Planned[]): Promise<WrittenEdit[]> =>
   Word.run(async (ctx) => {
     const now = await open(ctx);
-    if (!says(now.parts, was)) return [];
+    if (!same(now.parts, was)) return [];
     const at = (l: Line): Word.Paragraph => now.paragraphs[l.part]![l.paragraph]!;
     // Every place is found before anything is written, because Word keeps a found place right while the text moves.
     const ready = planned.map(({ change: c }) => {
       const text = c.do === 'replace' ? c.find : c.do === 'insert' ? c.after : '';
       return text && text.length <= LONGEST
-        ? (at(c as Line)
-            .search(literal(text), { matchCase: true })
-            .load('items') as Word.RangeCollection)
+        ? (at(c).search(literal(text), { matchCase: true }).load('items') as Word.RangeCollection)
         : null;
     });
     await ctx.sync();
     const did = planned.filter(({ change: c }, i) => {
+      // Written once, in the section that has it. The plan holds the same change for each section that shares it.
+      if (now.parts[c.part]!.shared !== undefined) return c.do !== 'replace' || !!ready[i]?.items[c.nth];
       const place = ready[i]?.items[c.do === 'replace' ? c.nth : 0];
       switch (c.do) {
         case 'replace':
@@ -79,17 +92,23 @@ export const writeWord = (was: readonly Part[], planned: readonly Planned[]): Pr
           for (const text of rest) last = last.insertParagraph(text, 'After');
           return true;
         }
+        case 'rewrite':
+          for (const [k, text] of c.texts.entries())
+            at({ part: c.part, paragraph: c.paragraph + k }).insertText(text, 'Replace');
+          return true;
         case 'remove':
-          for (const l of c.lines)
+          for (let k = 0; k < c.count; k++) {
+            const p = at({ part: c.part, paragraph: c.paragraph + k });
             // Word won't take out a header's only paragraph, but it will empty it.
-            if (now.paragraphs[l.part]!.length === 1) at(l).insertText('', 'Replace');
-            else at(l).delete();
+            if (now.paragraphs[c.part]!.length === 1) p.insertText('', 'Replace');
+            else p.delete();
+          }
           return true;
       }
     });
     await ctx.sync();
     const want = made(was, did);
-    return says((await open(ctx)).parts, want.parts) ? want.written : [];
+    return textOf((await open(ctx)).parts) === textOf(want.parts) ? want.written : [];
   });
 
 /** Select a place, or put the cursor at the start of its paragraph when nothing is written there. */
@@ -97,7 +116,7 @@ export const selectWord = (was: readonly Part[], place: Line & { text: string; n
   Word.run(async (ctx) => {
     const now = await open(ctx);
     const p = now.paragraphs[place.part]?.[place.paragraph];
-    if (!p || !says(now.parts, was)) return;
+    if (!p || !same(now.parts, was)) return;
     const hits =
       place.text && place.text.length <= LONGEST
         ? p.search(literal(place.text), { matchCase: true }).load('items')

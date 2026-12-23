@@ -19,6 +19,8 @@ export interface Part {
   kind: 'header' | 'body' | 'footer';
   /** Each paragraph's text as Word gives it. */
   paragraphs: string[];
+  /** The first part with the very same content, when Word links this header or footer to an earlier section's. */
+  shared?: number;
 }
 
 /** One paragraph: which part it is in, and which of that part's paragraphs it is. */
@@ -35,8 +37,10 @@ export type Change =
   | (Line & { do: 'insert'; after: string; text: string })
   /** Add whole paragraphs beside one, or in a part that is empty. */
   | (Line & { do: 'add'; where: 'Before' | 'After' | 'Into'; texts: string[] })
+  /** Write over whole paragraphs, one text each. */
+  | (Line & { do: 'rewrite'; texts: string[] })
   /** Take whole paragraphs out. */
-  | { do: 'remove'; lines: Line[] };
+  | (Line & { do: 'remove'; count: number });
 
 export interface Planned {
   edit: TextEdit;
@@ -51,9 +55,13 @@ const blank = (p: Part): boolean => p.paragraphs.every((t) => !t.trim());
  *  here, so a page break inside one is only a space. */
 const plain = (s: string): string => s.replaceAll('\f', ' ').replaceAll('\v', '\n');
 
-/** The paragraphs Marque reads, in order. An empty header or footer is left out. */
+/** The paragraphs Marque reads, in order. Empty ones in a header or footer are left out. */
 const lines = (parts: readonly Part[]): Line[] =>
-  parts.flatMap((p, part) => (blank(p) ? [] : p.paragraphs.map((_, paragraph) => ({ part, paragraph }))));
+  parts.flatMap((p, part) =>
+    blank(p)
+      ? []
+      : p.paragraphs.flatMap((t, paragraph) => (p.kind === 'body' || t.trim() ? [{ part, paragraph }] : [])),
+  );
 const words = (parts: readonly Part[], l: Line): string => parts[l.part]!.paragraphs[l.paragraph]!;
 
 /** The text Marque reads. */
@@ -106,7 +114,7 @@ export const lineAt = (parts: readonly Part[], offset: number): Line | null => {
 /** What each edit does in Word. One that Word can't make is left out. */
 export function plan(parts: readonly Part[], edits: readonly TextEdit[]): Planned[] {
   let from = 0;
-  return edits
+  const planned = edits
     .toSorted((a, b) => a.start - b.start || a.end - b.end)
     .flatMap((edit) => {
       if (edit.start < from) return [];
@@ -115,13 +123,20 @@ export function plan(parts: readonly Part[], edits: readonly TextEdit[]): Planne
       from = edit.end;
       return [{ edit, change }];
     });
+  // One header can serve several sections. A change to it has to be right for all of them, or it isn't made.
+  const root = (part: number): number => parts[part]!.shared ?? part;
+  const wants = (part: number): string =>
+    JSON.stringify(planned.filter((p) => p.change.part === part).map((p) => ({ ...p.change, part: root(part) })));
+  return planned.filter(({ change: { part } }) =>
+    parts.every((_, other) => root(other) !== root(part) || wants(other) === wants(part)),
+  );
 }
 
 function changeFor(parts: readonly Part[], edit: TextEdit): Change | null {
   const { start, end, text } = edit;
   if (start === end && text.includes('\n')) return addition(parts, edit);
   const at = find(parts, edit);
-  if (!at) return text ? null : removal(parts, edit);
+  if (!at) return whole(parts, edit);
   if (text.includes('\n') || /[\v\f]/.test(at.text)) return null;
   if (start < end) return { do: 'replace', part: at.part, paragraph: at.paragraph, find: at.text, nth: at.nth, text };
   const line = lineAt(parts, start)!;
@@ -149,40 +164,56 @@ function addition(parts: readonly Part[], { id, start, text }: TextEdit): Change
   return part < 0 || blank(parts[part]!) ? null : { do: 'add', part, paragraph: 0, where: 'Before', texts };
 }
 
-/** Whole paragraphs and the break beside them, as an added line is taken back. */
-function removal(parts: readonly Part[], { start, end }: TextEdit): Change | null {
-  const whole = lines(parts).filter((l) => {
+/** Whole paragraphs and the break beside them: added lines taken back, or written again with newer words. */
+function whole(parts: readonly Part[], { start, end, text }: TextEdit): Change | null {
+  const all = lines(parts).filter((l) => {
     const at = startOf(parts, l)!;
     return at >= start && at + bytes(words(parts, l)) <= end;
   });
-  const size = whole.reduce((n, l) => n + bytes(words(parts, l)) + 1, 0);
-  return whole.length && size === end - start ? { do: 'remove', lines: whole } : null;
+  const size = all.reduce((n, l) => n + bytes(words(parts, l)) + 1, 0);
+  const [first] = all;
+  if (!first || size !== end - start || all.at(-1)!.paragraph - first.paragraph !== all.length - 1) return null;
+  if (all.some((l) => l.part !== first.part)) return null;
+  const texts = text.split('\n').filter((t) => t.trim());
+  if (!texts.length) return { do: 'remove', ...first, count: all.length };
+  return texts.length === all.length ? { do: 'rewrite', ...first, texts } : null;
 }
 
 type Piece = { text: string; by?: Planned };
 
 /** The document with the changes in, and where each one's text now stands. */
 export function made(parts: readonly Part[], planned: readonly Planned[]): { parts: Part[]; written: WrittenEdit[] } {
-  const next: Piece[][][] = parts.map((p) => p.paragraphs.map((text) => [{ text }]));
+  // Each paragraph as it was read, with what is added beside it, so one change never moves another's place.
+  const slots = parts.map((p) =>
+    p.paragraphs.map((text) => ({
+      before: [] as Piece[][],
+      self: [{ text }] as Piece[] | null,
+      after: [] as Piece[][],
+    })),
+  );
   const read = textOf(parts);
   const slice = (s: number, e: number): string => new TextDecoder().decode(encoder.encode(read).subarray(s, e));
-  // From the end, so a paragraph's place holds until its own changes are in.
+  // From the end, so a place inside a paragraph holds until its own change is in.
   for (const by of planned.toReversed()) {
     const { change: c } = by;
+    const list = slots[c.part]!;
+    const slot = list[c.paragraph]!;
     if (c.do === 'remove') {
-      for (const l of c.lines.toReversed()) next[l.part]!.splice(l.paragraph, 1);
-      for (const l of c.lines) if (!next[l.part]!.length) next[l.part]!.push([{ text: '' }]);
+      for (const gone of list.slice(c.paragraph, c.paragraph + c.count)) gone.self = null;
+    } else if (c.do === 'rewrite') {
+      for (const [i, text] of c.texts.entries()) list[c.paragraph + i]!.self = [{ text, by }];
     } else if (c.do === 'add') {
       const added = c.texts.map((text): Piece[] => [{ text, by }]);
-      const at = c.where === 'After' ? c.paragraph + 1 : c.paragraph;
-      next[c.part]!.splice(at, c.where === 'Into' ? next[c.part]!.length : 0, ...added);
+      if (c.where === 'Before') slot.before.unshift(...added);
+      else if (c.where === 'After') slot.after.push(...added);
+      else [slot.self, ...slot.after] = added as [Piece[], ...Piece[][]];
     } else {
       const was = c.do === 'replace' ? c.find : '';
       const old = words(parts, c);
       let at = c.do === 'insert' ? c.after.length : old.indexOf(was);
       if (c.do === 'replace') for (let n = 0; n < c.nth; n++) at = old.indexOf(was, at + 1);
-      const [first, ...rest] = next[c.part]![c.paragraph]!;
-      next[c.part]![c.paragraph] = [
+      const [first, ...rest] = slot.self!;
+      slot.self = [
         { text: first!.text.slice(0, at) },
         { text: c.text, by },
         { text: first!.text.slice(at + was.length) },
@@ -190,6 +221,10 @@ export function made(parts: readonly Part[], planned: readonly Planned[]): { par
       ];
     }
   }
+  const next = slots.map((list) => {
+    const kept = list.flatMap(({ before, self, after }) => [...before, ...(self ? [self] : []), ...after]);
+    return kept.length ? kept : [[{ text: '' }]];
+  });
   const after = parts.map((p, i) => ({ ...p, paragraphs: next[i]!.map((l) => l.map((x) => x.text).join('')) }));
   const written: WrittenEdit[] = [];
   const added = new Map<Planned, WrittenEdit>();
@@ -199,15 +234,18 @@ export function made(parts: readonly Part[], planned: readonly Planned[]): { par
       if (by) {
         const { edit, change } = by;
         const row = { id: edit.id, start: at, end: at + bytes(text), text, was: slice(edit.start, edit.end) };
-        const whole = added.get(by);
-        if (change.do !== 'add') written.push(row);
-        else if (whole) {
+        const group = added.get(by);
+        if (change.do !== 'add' && change.do !== 'rewrite') written.push(row);
+        else if (group) {
           // Paragraphs added together are one piece of text, with the break that sets them apart.
-          const before = whole.text.endsWith('\n');
-          whole.end = row.end + (before ? 1 : 0);
-          whole.text += before ? `${text}\n` : `\n${text}`;
+          const before = group.text.endsWith('\n');
+          group.end = row.end + (before ? 1 : 0);
+          group.text += before ? `${text}\n` : `\n${text}`;
         } else {
-          const after = parts[l.part]!.kind === 'footer' || change.where === 'After';
+          const after =
+            change.do === 'rewrite'
+              ? edit.text.startsWith('\n')
+              : parts[l.part]!.kind === 'footer' || change.where === 'After';
           Object.assign(row, after ? { start: at - 1, text: `\n${text}` } : { end: row.end + 1, text: `${text}\n` });
           written.push(row);
           added.set(by, row);
@@ -219,9 +257,5 @@ export function made(parts: readonly Part[], planned: readonly Planned[]): { par
   return { parts: after, written };
 }
 
-/** Do the two say the same? Word keeps an empty paragraph where a part would have none. */
-export const says = (a: readonly Part[], b: readonly Part[]): boolean => {
-  const full = (parts: readonly Part[]): string =>
-    JSON.stringify(parts.map((p) => p.paragraphs.filter((t) => t.trim())));
-  return full(a) === full(b);
-};
+/** Is this the very same document, down to its empty paragraphs? Then a place planned on one is right on the other. */
+export const same = (a: readonly Part[], b: readonly Part[]): boolean => JSON.stringify(a) === JSON.stringify(b);
