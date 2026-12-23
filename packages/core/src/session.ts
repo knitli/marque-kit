@@ -86,6 +86,11 @@ export class ReviewSession {
       // Read again even when nothing went in: a host that tried may have left the document changed.
       if (edits.length) await this.ask(await this.host.read());
       else if (reviewed === shown || this.state.log.length !== this.review!.linted) await this.ask(text);
+      // The person may have typed during that last look. An act that landed then is still to be written.
+      for (let now = await this.host.read(); now !== this.review!.text; now = await this.host.read()) {
+        const { linted: taken } = this.review!;
+        this.review = { ...(await this.ask(now)), linted: taken };
+      }
     });
   }
 

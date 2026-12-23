@@ -28,6 +28,8 @@ void test('the memo goes from its first findings to ready, and every sentence is
       [6, '(C//REL TO USA,  GBR)', '(C//REL TO USA, GBR)'],
     ],
   );
+  const third = s.review.doc.findings.find((f) => f.anchor?.portion === 3)!;
+  assert.ok(third.marking?.as_written?.layers?.length, 'the engine’s own layers, not ones made from the text');
   // One card a marking: both of paragraph 3's sentences are on its card.
   assert.match(s.review.doc.findings.find((f) => f.anchor?.portion === 3)!.says.text, /AUS to its REL TO.*Add `USA`/);
   // Generated, never shown as applied (MD-0004): each waits for the person.

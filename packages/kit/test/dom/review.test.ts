@@ -7,12 +7,16 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeAll, expect, test, vi } from 'vite-plus/test';
 import { applyEdits, type EngineCalls } from '@knitli/marque-kit-core/engine';
+import { render } from '../../src/marking.ts';
 import { gate } from '../../src/render.ts';
-import { mountReview, type MountedReview } from '../../src/review.ts';
+import { mountReview, type MountedReview, type ReviewOptions } from '../../src/review.ts';
 import { tape } from '../../../core/test/engine-tape.ts';
 
 const memo = readFileSync(join(import.meta.dirname, '../../../../fixtures/memo.txt'), 'utf8');
 const CAB = 'Classified By: J. Doe, Analyst\nDerived From: Example Guide, dated 20200101\nDeclassify On: 20450101';
+const vocab = JSON.parse(
+  readFileSync(join(import.meta.dirname, '../../../../fixtures/memo.vocab.json'), 'utf8'),
+) as NonNullable<ReviewOptions['vocab']>;
 const page = (banner: string, ...paragraphs: string[]): string =>
   [banner, ...paragraphs, CAB, banner].join('\n\n') + '\n';
 
@@ -26,7 +30,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function open(calls: EngineCalls, start: string) {
+async function open(calls: EngineCalls, start: string, options: ReviewOptions = {}) {
   const root = document.body.appendChild(document.createElement('div'));
   let text = start;
   const said: unknown[] = [];
@@ -42,7 +46,7 @@ async function open(calls: EngineCalls, start: string) {
         return did.written;
       },
     },
-    { onReview: (_, error) => error && said.push(error) },
+    { ...options, onReview: (_, error) => error && said.push(error) },
   );
   up = live;
   await live.check();
@@ -94,6 +98,16 @@ test('the memo is corrected card by card, and finalize says what is left', async
   expect(s.live.session.state.log.map((e) => e.value)).toEqual(Array(4).fill({ apply: true }));
   expect(s.seen('.mq-row-item .mq-stamp')).not.toContain('Correction');
   expect(s.root.querySelector('.mq-do button')).toBeNull();
+});
+
+test('a code on the gate has the help it has in the pane', async () => {
+  const s = await open(await tape('pane-gate'), memo, { vocab });
+  await s.live.applySure();
+  await s.live.finalize();
+  s.root.querySelector('.mq-last-look')!.append(render('(S//NF)', { help: ['NF'], vocab }));
+  const code = s.root.querySelector<HTMLElement>('.mq-last .mq-tok')!;
+  code.focus();
+  expect(document.querySelector('.mq-tip[role=tooltip]')?.textContent).toContain(code.dataset.help);
 });
 
 test('the gate checks again first, counts what is left, and keeps focus and what was typed', async () => {

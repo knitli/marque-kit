@@ -11,7 +11,7 @@ import type { Review } from '@knitli/marque-kit-core/engine';
 import { ReviewSession, type ReviewHost } from '@knitli/marque-kit-core/session';
 import { newActRequestId, snapshot } from '@knitli/marque-kit-core/state';
 import type { FindingView } from '@knitli/marque-kit-core/types';
-import { float, why } from './help.ts';
+import { float, tips, why } from './help.ts';
 import { button, el } from './marking.ts';
 import { mount, showGate, type Mounted, type MountOptions } from './render.ts';
 
@@ -79,6 +79,7 @@ export function mountReview(
 
   // In the pane's own kit root, so one theme is checked and holds for all of it.
   root.prepend(bar, last);
+  const untips = options.vocab ? tips(last, options.vocab, pane.host) : () => {};
 
   const sure = (): FindingView[] =>
     pane.view()?.findings.filter((f) => session.review?.sure.includes(f.id) && !f.person && !f.overridden) ?? [];
@@ -148,6 +149,7 @@ export function mountReview(
     applySure,
     destroy() {
       close?.();
+      untips();
       pane.destroy();
       root.replaceChildren();
     },

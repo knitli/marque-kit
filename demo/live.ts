@@ -10,31 +10,20 @@ import { mountReview } from '../packages/kit/src/review.ts';
 import memo from '../fixtures/memo.txt?raw';
 import { openEngine } from '../tools/engine/open.ts';
 
+// Every sample is the memo. One that needs another case adds to it.
+const MEMO = memo.trimEnd();
 const CAB = 'Classified By: J. Doe, Analyst\nDerived From: Example Guide, dated 20200101\nDeclassify On: 20450101';
-const page = (banner: string, ...paragraphs: string[]): string => [banner, ...paragraphs, banner].join('\n\n');
+const marked = (banner: string, ...more: string[]): string =>
+  [banner, 'Date: 4 May 2026', MEMO, ...more, CAB, banner].join('\n\n');
 const SAMPLES: Record<string, string> = {
-  'The memo': memo.trimEnd(),
-  'A control no portion carries': page(
-    'SECRET//ORCON/NOFORN',
-    'Date: 4 May 2026',
-    '(S//NF) The first paragraph.',
-    '(C//NF) The second paragraph.',
-    CAB,
+  'The memo': MEMO,
+  'A control no portion carries': marked('SECRET//FGI AUS GBR//ORCON/NOFORN'),
+  'Foreign information': marked('SECRET//TK//FGI AUS GBR//NOFORN', '7. (//GBR S//TK) British reporting adds detail.'),
+  'A marking Marque can’t read': marked(
+    'SECRET//FGI AUS GBR//NOFORN',
+    '7. (SX//NF) A source is available for further questions.',
   ),
-  'Foreign information': page(
-    'SECRET//TK//FGI GBR//NOFORN',
-    'Date: 4 May 2026',
-    '(//GBR S//TK) A partner report.',
-    CAB,
-  ),
-  'A marking Marque can’t read': page(
-    'SECRET//NOFORN',
-    'Date: 4 May 2026',
-    '(SX//NF) The first paragraph.',
-    '(S//NF) The second paragraph.',
-    CAB,
-  ),
-  'Two pages': `${page('SECRET//NOFORN', 'Date: 4 May 2026', '(S//NF) The first page.', CAB)}\f(C//NF) The second page has no banner.`,
+  'Two pages': `${marked('SECRET//FGI AUS GBR//NOFORN')}\f7. (C//NF) This second page has no banner.`,
 };
 
 const $ = <T extends HTMLElement>(id: string): T => document.querySelector<T>(`#${id}`)!;

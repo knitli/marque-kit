@@ -13,13 +13,11 @@ const PAGE = `SECRET//NOFORN\n\n(S//NF) One.\n\n(S//NF/REL TO USA, GBR) Two.\n\n
 /** A document a person goes on typing in: `during` runs while the engine is working. */
 async function open(name: string) {
   const said = await tape(name);
-  const h = { text: PAGE, writes: 0, during: null as (() => void) | null };
+  const h = { text: PAGE, writes: 0, asked: 0, during: null as ((ask: number) => void) | null };
   const session = new ReviewSession({
     calls: {
       check(text, request) {
-        const now = h.during;
-        h.during = null;
-        now?.();
+        h.during?.(++h.asked);
         return said.check(text, request);
       },
       proposals: said.proposals,
@@ -50,7 +48,9 @@ void test('what is typed while Marque is looking is never lost', async () => {
   const { h, session, apply } = await open('typed-during');
   apply();
   h.text = h.text.replace('One.', 'One, and more.');
-  h.during = () => (h.text = h.text.replace('and more.', 'and more still.'));
+  h.during = (ask) => {
+    if (ask === 1) h.text = h.text.replace('and more.', 'and more still.');
+  };
   await session.check();
   assert.match(h.text, /\(S\/\/NF\) One, and more still\.\n\n\(S\/\/NF\) Two\./);
   assert.equal(session.review?.text, h.text);
@@ -58,8 +58,25 @@ void test('what is typed while Marque is looking is never lost', async () => {
 
 void test('an act that lands while a check is running, with another waiting, is still written', async () => {
   const { h, session, apply } = await open('act-during');
-  h.during = apply;
+  h.during = (ask) => {
+    if (ask === 1) apply();
+  };
   await Promise.all([session.check(), session.check()]);
   assert.equal(h.writes, 1);
   assert.match(h.text, /\(S\/\/NF\) Two\./);
+});
+
+void test('what is typed during the last look is looked at too, and an act beside it is still written', async () => {
+  const { h, session, apply } = await open('typed-last');
+  const read = h.text;
+  h.during = (ask) => {
+    if (ask !== 1) return;
+    h.text = read.replace('One.', 'One.\n\nNo portion mark here.');
+    apply();
+  };
+  await session.check();
+  assert.notEqual(h.text, read);
+  assert.equal(session.review?.text, h.text);
+  await session.check();
+  assert.match(h.text, /No portion mark here\.\n\n\(S\/\/NF\) Two\./);
 });

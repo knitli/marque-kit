@@ -346,11 +346,10 @@ class Reader {
     return n < 0 ? { kind: 'page', page: this.page(s.start), span } : { kind: 'span', portion: n + 1, span };
   }
 
-  /** The marking as written. The engine's own reading of it is used where part of it is masked. */
+  /** The marking as written: the engine's own reading of it, or the bare text where it gave none. */
   written(s: Span): MarkingInput {
     const portion = this.offered.portions.find((p) => spanOf(p.span).start === s.start && spanOf(p.span).end === s.end);
-    const marking = portion?.marking.marking;
-    return marking?.masks.length ? marking : { text: this.bytes.slice(s.start, s.end) };
+    return portion?.marking.marking ?? { text: this.bytes.slice(s.start, s.end) };
   }
 
   read(): void {
