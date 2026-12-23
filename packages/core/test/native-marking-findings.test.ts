@@ -41,7 +41,8 @@ type Fixture =
   | 'relido-conflict'
   | 'nato-owner'
   | 'wrong-markings'
-  | 'leading-slashes';
+  | 'leading-slashes'
+  | 'house-settings';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -725,6 +726,19 @@ void test('a 50X1-HUM value that a longer one replaces keeps its place in the te
   assert.equal(row(edit((f) => (f.human_source = null))).facts.human_source, null);
   assert.equal('human_source' in row(edit((f) => delete f.human_source)).facts, false);
   assert.throws(() => read(edit((f) => (f.human_source = '50X1-HUM'))), /human_source/);
+});
+
+void test('findings under a house’s settings say how many are turned off, and flag a house list name', () => {
+  const view = read(raw('house-settings'));
+  assert.equal(view.turned_off, 1);
+  const [row] = view.items;
+  assert.equal(row!.template, 'house_list_name');
+  assert.equal(row!.lane, 'portion');
+  assert.equal(row!.attention, null);
+  assert.ok(!('turned_off' in read(raw('portions'))));
+  for (const count of [0, -1, 1.5, '1', null, true])
+    assert.throws(() => read(edited('house-settings', (w) => (w.turned_off = count))), TypeError, String(count));
+  assert.throws(() => read(edited('house-settings', (w) => (w.items[0].lane = 'banner'))), TypeError);
 });
 
 void test('findings made for Sentry say so, and an unknown mode is refused', () => {

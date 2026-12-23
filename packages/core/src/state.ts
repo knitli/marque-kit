@@ -65,6 +65,7 @@ import { isParsedNativeDocumentReadiness } from './native-wire.ts';
 import type {
   NativeDocumentReadiness,
   NativeDocumentReadinessBasis,
+  NativeBannerBasis,
   NativeDeploymentMode,
   NativeHoldAnswer,
   NativeSignedOffUnread,
@@ -725,8 +726,16 @@ export interface OutgoingDocument {
   parts: readonly { sourceId: string; revisionId: string; contributionId: string }[];
   /** The scopes the request names. Leave it out when the request names whole parts. */
   scopes?: readonly { contributionId: string; scopeId: string }[] | undefined;
-  /** The settings the request names. Leave `mode` out when it names no deployment mode. */
-  policy: { icd710Default: boolean; archival: boolean; mode?: NativeDeploymentMode | undefined };
+  /**
+   * The settings the request names. Leave `mode` out when it names no deployment mode, and `bannerBasis` when it names
+   * no banner style. A request's `banner_style` is `bannerBasis` here.
+   */
+  policy: {
+    icd710Default: boolean;
+    archival: boolean;
+    mode?: NativeDeploymentMode | undefined;
+    bannerBasis?: NativeBannerBasis | undefined;
+  };
   /** The answers the request carries. */
   answers?: readonly NativeHoldAnswer[] | undefined;
   usInformation?: NativeUsInformation | null | undefined;
@@ -767,6 +776,7 @@ export function outgoingDocumentBasis(
         icd710_default: outgoing.policy.icd710Default,
         archival: outgoing.policy.archival,
         ...(outgoing.policy.mode ? { mode: outgoing.policy.mode } : {}),
+        ...(outgoing.policy.bannerBasis ? { banner_basis: outgoing.policy.bannerBasis } : {}),
       },
       declarations,
       answers: [...(outgoing.answers ?? [])],

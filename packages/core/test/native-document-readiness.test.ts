@@ -15,7 +15,7 @@ import {
 import { missingNoticeLines, openNotices } from '../src/notices.ts';
 import type { Doc, Evaluation } from '../src/types.ts';
 
-type Fixture = 'no-results' | 'not-ready' | 'signed-off' | 'missing-pieces' | 'notices';
+type Fixture = 'no-results' | 'not-ready' | 'signed-off' | 'missing-pieces' | 'notices' | 'banner-style';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-document-readiness-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeDocumentReadinessJson(text, 65_536);
@@ -232,6 +232,20 @@ void test('a verdict made for Sentry keeps its mode, and one made without it is 
   assert.notDeepEqual(documentReadinessEvaluationBasis(sentry), documentReadinessEvaluationBasis(plain));
   for (const mode of ['live', '', null, true])
     assert.throws(() => read(edited('signed-off', (w) => (w.basis.policy.mode = mode))), TypeError, String(mode));
+});
+
+void test('a verdict keeps the banner style it was asked for, and one made without it is another basis', () => {
+  const styled = read(raw('banner-style'));
+  assert.equal(styled.basis?.policy.banner_basis, 'document');
+  const plain = read(edited('banner-style', (w) => delete w.basis.policy.banner_basis));
+  assert.ok(!('banner_basis' in plain.basis!.policy));
+  assert.notDeepEqual(documentReadinessEvaluationBasis(styled), documentReadinessEvaluationBasis(plain));
+  for (const style of ['by-page', '', null, true])
+    assert.throws(
+      () => read(edited('banner-style', (w) => (w.basis.policy.banner_basis = style))),
+      TypeError,
+      String(style),
+    );
 });
 
 void test('a verdict names the markings that leave something out', () => {
