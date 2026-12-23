@@ -34,16 +34,10 @@
  * engine's document as-is.
  */
 
-import { readCabSnapshot } from '@knitli/marque-kit-core/native-cab';
-import type { NativeCabRequest } from '@knitli/marque-kit-core/native-cab';
-import { readNativeSemanticResults } from '@knitli/marque-kit-core/native-results';
-import type { NativeSemanticResultsRequest } from '@knitli/marque-kit-core/native-results';
 import type {
-  NativeField,
   NativeImpliedNotWritten,
   NativeMarkingFinding,
   NativeReadinessStatus,
-  NativeSemanticResultSupportKind,
 } from '@knitli/marque-kit-core/native-wire';
 import { isParsedNativeDocumentReadiness, sourceListFor, sourceListText } from '@knitli/marque-kit-core/native-wire';
 import { missingNoticeLines, openNotices, type NoticeView } from '@knitli/marque-kit-core/notices';
@@ -174,10 +168,6 @@ export interface Update {
   actBinding?: ActAppendBinding | null;
   currentDisclosureRevision?: string | null;
   historyDisclosure?: HistoryDisclosure | null;
-  /** Replace or revoke the independently supplied native CAB scope. */
-  nativeCabRequest?: NativeCabRequest | null;
-  /** Replace or revoke the independently supplied selected-result disclosure. */
-  nativeSemanticResultsRequest?: NativeSemanticResultsRequest | null;
   /** The log length when this lint began. */
   linted?: number | undefined;
   /** The host's request counter. */
@@ -1265,126 +1255,6 @@ function history(doc: Doc, log: readonly LogEntry[], host: Host): HTMLElement {
   return rows;
 }
 
-const CAB_FIELD_LABEL: Record<NativeField, string> = {
-  classified_by: 'Classified by',
-  agency_and_office_of_origin: 'Agency and office of origin',
-  classification_reason: 'Classification reason',
-  derived_from: 'Derived from',
-  declassify_on: 'Declassify on',
-};
-const RESULT_SUPPORT_LABEL: Record<NativeSemanticResultSupportKind, string> = {
-  authored: 'Author-written material',
-  unresolved_occurrence: 'Unresolved source occurrence',
-  implied_usa: 'Implied by U.S. origin',
-  examined_absence: 'Examined absence',
-  rel_receive_implies_show: 'Foreign release relationship',
-  eyes_receive_implies_show: 'EYES receive implies show',
-  preview_answer: 'Preview response',
-  cab_proof: 'Classification authority evidence',
-  sci_proof: 'Sensitive compartmented information evidence',
-  default_policy_proof: 'Default policy evidence',
-};
-const words = (value: string): string => value.replaceAll('_', ' ');
-/** A scoped read, not a finding, document readiness verdict, or writable card. */
-function nativeCab(doc: Doc, host: Host): HTMLElement {
-  const section = el('section', 'mq-section');
-  const heading = el('h2', 'mq-label', 'Classification Authority Block');
-  section.append(heading);
-  const result = host.nativeCabRequest && readCabSnapshot(doc, host.nativeCabRequest);
-  if (!result) {
-    section.append(el('p', 'mq-p', 'The current authority block evaluation is unavailable.'));
-    return section;
-  }
-  const ready = result.readiness.kind === 'supported' ? words(result.readiness.status) : words(result.readiness.kind);
-  section.append(el('p', 'mq-p', `Authority block evaluation is ${ready}.`));
-  section.append(el('p', 'mq-p', `Source coverage is ${words(result.coverage.status)}.`));
-  const list = el('dl', 'mq-rows');
-  for (const req of result.requirements) {
-    if (!req.field) continue;
-    const row = el('div', 'mq-row-item');
-    row.append(el('dt', 'mq-label', CAB_FIELD_LABEL[req.field]), el('dd', 'mq-p', words(req.state)));
-    list.append(row);
-  }
-  if (list.childElementCount) section.append(list);
-  if ('findings' in result) {
-    section.append(el('p', 'mq-p', 'Finding details are partial.'));
-    const findings = el('ul', 'mq-rows');
-    for (const finding of result.findings.items) {
-      const row = el('li', 'mq-row-item');
-      const req =
-        finding.requirement.status === 'resolved' ? result.requirements[Number(finding.requirement.index)] : null;
-      row.append(el('span', 'mq-label', req?.field ? CAB_FIELD_LABEL[req.field] : 'Requirement unavailable'));
-      row.append(
-        el(
-          'span',
-          'mq-p',
-          finding.outcome === 'needs_fact'
-            ? 'Finding reports: Additional information is needed.'
-            : 'Finding outcome is unavailable.',
-        ),
-      );
-      const prompt = finding.question?.prompt ?? finding.requested_action?.requested_fact;
-      if (prompt) row.append(el('span', 'mq-p', prompt));
-      if (finding.identity.status === 'unavailable') row.append(el('span', 'mq-p', 'Finding identity is unavailable.'));
-      if (!finding.question) row.append(el('span', 'mq-p', 'Question identity is unavailable.'));
-      if (!finding.result || !finding.result_revision)
-        row.append(el('span', 'mq-p', 'Result identity is unavailable.'));
-      findings.append(row);
-    }
-    if (findings.childElementCount) section.append(findings);
-  }
-  return section;
-}
-
-/** A bounded read-only projection of only the rows and details the host granted. */
-function nativeSemanticResults(doc: Doc, host: Host): HTMLElement {
-  const section = el('section', 'mq-section');
-  section.append(el('h2', 'mq-label', 'Evaluation results'));
-  const result = readNativeSemanticResults(doc, host.nativeSemanticResultsRequest, host.currentDisclosureRevision);
-  if (!result) {
-    section.append(el('p', 'mq-p', 'The current result disclosure is unavailable.'));
-    return section;
-  }
-  section.append(
-    el(
-      'p',
-      'mq-p',
-      `${plural(result.disclosure.items.length, 'selected result row', 'selected result rows')} are available for this read-only view. Source values and identifiers are not shown.`,
-    ),
-  );
-  if (result.disclosure.coverage)
-    section.append(el('p', 'mq-p', `Result coverage is ${words(result.disclosure.coverage)}.`));
-  const rows = el('ol', 'mq-rows');
-  for (const item of result.disclosure.items) {
-    const row = el('li', 'mq-row-item');
-    const title = item.meaning?.status === 'available' ? CAB_FIELD_LABEL[item.meaning.field] : `Result ${item.ordinal}`;
-    row.append(el('h3', 'mq-label', title));
-    if (!item.meaning || item.meaning.status === 'unavailable')
-      row.append(el('p', 'mq-p', 'Typed meaning is unavailable.'));
-    if (item.support_kinds) {
-      const supportText = item.support_kinds.map((kind) => RESULT_SUPPORT_LABEL[kind]).join('; ');
-      row.append(el('p', 'mq-p', supportText ? `Evidence types: ${supportText}.` : 'No support types were reported.'));
-    }
-    if (item.dependencies) {
-      if (item.dependencies.status === 'unavailable') {
-        row.append(el('p', 'mq-p', 'Dependency information is unavailable.'));
-      } else if (item.dependencies.items.length === 0) {
-        row.append(el('p', 'mq-p', 'No result dependencies were reported.'));
-      } else {
-        const dependencyRows = item.dependencies.items
-          .map((dependency) =>
-            dependency.status === 'resolved' ? `Result ${dependency.row}` : 'An unavailable dependency',
-          )
-          .join('; ');
-        row.append(el('p', 'mq-p', `Depends on: ${dependencyRows}.`));
-      }
-    }
-    rows.append(row);
-  }
-  if (rows.childElementCount) section.append(rows);
-  return section;
-}
-
 export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
   const p = el('div', 'mq-pane');
   const head = el('div', 'mq-pane-head');
@@ -1405,12 +1275,6 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
       ),
     );
     p.append(status(null, host), engineState(host));
-    return p;
-  }
-
-  if ('native_evaluation' in doc.document || 'native_semantic_results' in doc.document) {
-    if ('native_evaluation' in doc.document) p.append(nativeCab(doc, host));
-    if ('native_semantic_results' in doc.document) p.append(nativeSemanticResults(doc, host));
     return p;
   }
 
@@ -2098,8 +1962,6 @@ export function mount(
     actBinding: ActAppendBinding | null;
     currentDisclosureRevision: string | null;
     historyDisclosure: HistoryDisclosure | null;
-    nativeCabRequest: NativeCabRequest | null;
-    nativeSemanticResultsRequest: NativeSemanticResultsRequest | null;
     open: string | null;
     tab: Tab;
     seq: number | null;
@@ -2112,8 +1974,6 @@ export function mount(
     actBinding: host.actBinding ?? null,
     currentDisclosureRevision: host.currentDisclosureRevision ?? null,
     historyDisclosure: host.historyDisclosure ?? null,
-    nativeCabRequest: host.nativeCabRequest ?? null,
-    nativeSemanticResultsRequest: host.nativeSemanticResultsRequest ?? null,
     open: null,
     tab: 'findings',
     seq: null,
@@ -2195,12 +2055,6 @@ export function mount(
     },
     get historyDisclosure() {
       return cur.historyDisclosure ?? undefined;
-    },
-    get nativeCabRequest() {
-      return cur.nativeCabRequest ?? undefined;
-    },
-    get nativeSemanticResultsRequest() {
-      return cur.nativeSemanticResultsRequest ?? undefined;
     },
     get open() {
       return cur.open;
@@ -2441,9 +2295,7 @@ export function mount(
     const v = cur.doc && docView(cur.doc, cur.state);
     let say = '';
     const ok = cur.engine === 'ok';
-    const nativeRoute = !!v && ('native_evaluation' in v.document || 'native_semantic_results' in v.document);
-    if (nativeRoute) recent?.end();
-    if (v && !nativeRoute && (ok || cur.engine === 'checking')) {
+    if (v && (ok || cur.engine === 'checking')) {
       const now = sections(v, cur.moment).must;
       // Keyed by the question too: one asked again under the same id is news.
       const key = (f: Subject): string => `${f.id} ${canon(f.asks ? disclosedAsks(f.asks) : null)}`;
@@ -2465,7 +2317,7 @@ export function mount(
     if (recent) recent.focused = recent.strip.contains(document.activeElement);
     const onTab = body.contains(document.activeElement) && document.activeElement?.closest<HTMLElement>('.mq-tab');
     const view = pane(v, h);
-    if (appendStatus && !nativeRoute && !writeAuthorityRevoked) {
+    if (appendStatus && !writeAuthorityRevoked) {
       const notice = el('div', 'mq-pane-foot');
       notice.setAttribute('role', 'status');
       notice.append(el('p', 'mq-p', appendStatus));
@@ -2575,11 +2427,7 @@ export function mount(
     about: Snapshot | undefined,
     original?: Subject,
   ): Promise<void> {
-    if (
-      writeAuthorityRevoked ||
-      (cur.doc && ('native_evaluation' in cur.doc.document || 'native_semantic_results' in cur.doc.document))
-    )
-      return;
+    if (writeAuthorityRevoked) return;
     if (appendInFlight) return;
     if (!host.onAppend) {
       appendStatus = 'The host cannot record this action. It has not been applied or added to history.';
@@ -2605,11 +2453,7 @@ export function mount(
   }
 
   async function submitAppend(request: ActAppendRequest, original?: Subject): Promise<void> {
-    if (
-      writeAuthorityRevoked ||
-      (cur.doc && ('native_evaluation' in cur.doc.document || 'native_semantic_results' in cur.doc.document))
-    )
-      return;
+    if (writeAuthorityRevoked) return;
     const append = host.onAppend;
     if (!append || appendInFlight) return;
     const ownerBinding = currentAppendBinding();
@@ -2629,7 +2473,6 @@ export function mount(
     const contextIsCurrent = (): boolean =>
       !writeAuthorityRevoked &&
       cur.doc === documentAtRequest &&
-      !(cur.doc && ('native_evaluation' in cur.doc.document || 'native_semantic_results' in cur.doc.document)) &&
       canon(currentAppendBinding()) === bindingKey &&
       canon(cur.doc?.document.evaluation?.basis ?? null) === documentBasisKey;
     const sameOwner = (): boolean =>
@@ -2783,22 +2626,9 @@ export function mount(
         delete next.engine;
         delete next.currentDisclosureRevision;
         delete next.historyDisclosure;
-        delete next.nativeCabRequest;
-        delete next.nativeSemanticResultsRequest;
         actBinding = undefined;
       } else {
         if (lint && seq != null) cur.seq = seq;
-        // A new evaluation must explicitly carry a newly obtained native scope.
-        if (('doc' in next || ('engine' in next && next.engine !== 'ok')) && !('nativeCabRequest' in next))
-          cur.nativeCabRequest = null;
-        if (('doc' in next || ('engine' in next && next.engine !== 'ok')) && !('nativeSemanticResultsRequest' in next))
-          cur.nativeSemanticResultsRequest = null;
-        if (
-          'currentDisclosureRevision' in next &&
-          next.currentDisclosureRevision !== cur.currentDisclosureRevision &&
-          !('nativeSemanticResultsRequest' in next)
-        )
-          cur.nativeSemanticResultsRequest = null;
       }
       if (next.readOnly === true && !cur.readOnly) writeAuthorityRevoked = true;
       if (next.readOnly === false) writeAuthorityRevoked = false;

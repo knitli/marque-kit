@@ -841,14 +841,12 @@ function hostConfirmed(doc: Doc, host: Host, basis: EvaluationBasis): boolean {
  * and keeps its own currentness and confirmed-write checks against the verdict's basis.
  */
 export function effectiveReady(doc: Doc, host: Host = {}): boolean {
-  if ('native_semantic_results' in doc.document) return false;
   const verdict = doc.document.native_document_readiness;
   if (verdict !== undefined) {
     if (!isParsedNativeDocumentReadiness(verdict) || verdict.status !== 'ready') return false;
     const basis = documentReadinessEvaluationBasis(verdict);
     return basis !== null && hostConfirmed(doc, host, basis);
   }
-  if ('native_evaluation' in doc.document) return false;
   const evaluation = doc.document.evaluation;
   if (
     !evaluation ||

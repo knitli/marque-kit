@@ -14,7 +14,7 @@ A UI kit for hosts that show Marque findings to a person: a web page, a Word or 
 
 | Path | Package | What it is |
 |---|---|---|
-| `packages/core` | `@knitli/marque-kit-core` | The logic with no DOM: the contract as types (`types.ts`), the state log (`state.ts`), the rungs and sections (`attention.ts`), the marking's structure and HTML string (`marking.ts`), and readers for the engine's native wire (`native-wire.ts`, `native-cab.ts`, `native-results.ts`). |
+| `packages/core` | `@knitli/marque-kit-core` | The logic with no DOM: the contract as types (`types.ts`), the state log (`state.ts`), the rungs and sections (`attention.ts`), the marking's structure and HTML string (`marking.ts`), and readers for the engine's native wire (`native-wire.ts`, `native-proposal.ts`). |
 | `packages/kit` | `@knitli/marque-kit` | The DOM and the CSS: `render.ts` (card, pane, gate, receipt, `mount()`), `marking.ts`, `help.ts`, `theme.ts`, `theme.css`, `kit.css`. |
 | `packages/web`, `packages/word`, `packages/outlook` | `@knitli/marque-kit-{web,word,outlook}` | Host adapters for inline marks. Placeholders: published, but export nothing yet. |
 | `apps/office-addin` | private | The Word task pane: it checks the open document with Marque's browser build, and shows the sample memo without one. See its README. |

@@ -13,8 +13,6 @@ const config: UserConfig = defineConfig({
       'src/state.ts',
       'src/types.ts',
       'src/native-wire.ts',
-      'src/native-cab.ts',
-      'src/native-results.ts',
       'src/native-proposal.ts',
       'src/notices.ts',
       'src/engine.ts',

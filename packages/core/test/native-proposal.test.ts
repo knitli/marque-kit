@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { parseNativeSourceMarkingJson, parseNativeSourceMarkingV3Json } from '../src/native-wire.ts';
+import { parseNativeSourceMarkingV3Json } from '../src/native-wire.ts';
 import { NOT_CONSUMED, readSourceMarkingProposal, sourceMarkingEvaluationBasis } from '../src/native-proposal.ts';
 import { docView, effectiveReady, empty, linted, record, writeConfirmationToken } from '../src/state.ts';
 import type { Doc, EvaluationBasis } from '../src/types.ts';
@@ -185,7 +185,6 @@ void test('the decoder refuses a v3 view without its basis, with a foreign scope
       }),
     ),
   );
-  assert.throws(() => parseNativeSourceMarkingJson(raw(2005), 65_536), 'the v2 reader does not take v3');
 });
 
 void test('a support that names the rule behind it is read by name; an unknown support kind is refused', () => {
