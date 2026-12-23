@@ -1631,6 +1631,7 @@ const MARKING_FINDING_TEMPLATES = [
   'level_below_control',
   'level_unread',
   'above_system_maximum',
+  'sci_not_supported',
   'relido_conflict',
   'portion_level_form',
   'out_of_order',
