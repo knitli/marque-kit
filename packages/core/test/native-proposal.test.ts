@@ -188,16 +188,16 @@ void test('the decoder refuses a v3 view without its basis, with a foreign scope
   assert.throws(() => parseNativeSourceMarkingJson(raw(2005), 65_536), 'the v2 reader does not take v3');
 });
 
-void test('a support taken from the page banner list is read by name; an unknown support kind is refused', () => {
-  const taken = read(
-    edited(2011, (w) => {
-      w.proposed.supports.push({ kind: 'release_list_from_banner', index: '0' });
-    }),
-  );
-  assert.ok(
-    taken.proposed.outcome === 'generated' &&
-      taken.proposed.supports.some((s) => s.kind === 'release_list_from_banner'),
-  );
+void test('a support that names the rule behind it is read by name; an unknown support kind is refused', () => {
+  // A bare REL's list from the banner, `(//DEU R//EYES)` with no list anywhere, and `(C//ND)`, which needs NOFORN.
+  for (const kind of ['release_list_from_banner', 'release_list_without_countries', 'control_requires_noforn']) {
+    const taken = read(
+      edited(2011, (w) => {
+        w.proposed.supports.push({ kind, index: '0' });
+      }),
+    );
+    assert.ok(taken.proposed.outcome === 'generated' && taken.proposed.supports.some((s) => s.kind === kind), kind);
+  }
   assert.throws(() =>
     read(
       edited(2011, (w) => {

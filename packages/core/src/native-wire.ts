@@ -251,6 +251,8 @@ const PROPOSAL_SUPPORT_KINDS = [
   'nato_implied_release',
   'icd710_release_default',
   'release_list_from_banner',
+  'release_list_without_countries',
+  'control_requires_noforn',
   'examined_absence',
   'preview_answer',
   'cab_proof',
