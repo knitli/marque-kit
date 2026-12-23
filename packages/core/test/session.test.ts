@@ -11,10 +11,10 @@ const CAB = 'Classified By: J. Doe, Analyst\nDerived From: Example Guide, dated 
 const PAGE = `SECRET//NOFORN\n\n(S//NF) One.\n\n(S//NF/REL TO USA, GBR) Two.\n\n${CAB}\n\nSECRET//NOFORN\n`;
 
 /** A document a person goes on typing in: `during` runs while the engine is working. */
-async function open(name: string) {
+async function open(name: string, text = PAGE) {
   const said = await tape(name);
   const h = {
-    text: PAGE,
+    text,
     writes: 0,
     asked: 0,
     during: null as ((ask: number) => void) | null,
@@ -33,7 +33,6 @@ async function open(name: string) {
     read: () => h.text,
     async write(edits, reviewed) {
       h.writes++;
-      null;
       h.writing?.();
       h.writing = null;
       const did = applyEdits(reviewed.text, edits);
@@ -116,4 +115,31 @@ void test('a write that fails is tried again, on a document that moved on too', 
   h.writing = null;
   await session.check();
   assert.match(h.text, /One, and more\.\n\n\(S\/\/NF\) Two\./);
+});
+
+void test('an authority block line changed while the block is being written replaces it, never adds a second', async () => {
+  const { h, session } = await open('block-during', PAGE.replace(`${CAB}\n\n`, ''));
+  const fill = (classified_by: string): void => {
+    session.append({
+      requestId: newActRequestId(),
+      id: 'authority-block',
+      act: 'answered',
+      value: {
+        fields: { classified_by, derived_from: 'Example Guide, dated 20200101', declassify_on: '20450101' },
+      },
+    });
+  };
+  fill('J. Doe, Analyst');
+  h.writing = () => fill('R. Roe, Analyst');
+  await session.check();
+  assert.ok(h.text.includes(CAB));
+  await session.check();
+  assert.equal(h.text.match(/Classified By:/g)?.length, 1);
+  assert.ok(h.text.includes(CAB.replace('J. Doe', 'R. Roe')));
+
+  h.text = h.text.replace('R. Roe', 'Someone else');
+  fill('J. Doe, Analyst');
+  await session.check();
+  assert.equal(h.text.match(/Classified By:/g)?.length, 1);
+  assert.ok(h.text.includes('Someone else'));
 });

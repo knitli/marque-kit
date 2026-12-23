@@ -800,8 +800,11 @@ class Reader {
   }
 }
 
-/** The block the person filled in, once every line has a value. */
-function cabEdit({ at, above }: CabPlace, state: State): TextEdit[] {
+/**
+ * The block the person filled in, once every line has a value. A line changed after the block went in replaces that
+ * block. A block Marque didn't write, or that someone has edited since, is left alone.
+ */
+function cabEdit(reviewed: Review, state: State): TextEdit[] {
   const fields = typedFields(state);
   const lines = Object.entries(CAB_LABEL).map(([line, label]) => [
     label,
@@ -809,7 +812,12 @@ function cabEdit({ at, above }: CabPlace, state: State): TextEdit[] {
   ]);
   if (lines.some(([, value]) => !value)) return [];
   const text = lines.map(([label, value]) => `${label}: ${value}`).join('\n');
-  return [{ id: CAB, start: at, end: at, text: above ? `${text}\n\n` : `\n\n${text}` }];
+  const put = reviewed.written.findLast((w) => w.id === CAB);
+  if (!put && !reviewed.doc.document.artifacts?.some((a) => a.id === CAB)) return [];
+  const { start, end, above } = put
+    ? { ...put, above: !put.text.startsWith('\n') }
+    : { start: reviewed.cab.at, end: reviewed.cab.at, above: reviewed.cab.above };
+  return [{ id: CAB, start, end, text: above ? `${text}\n\n` : `\n\n${text}` }];
 }
 
 /** The authority block fields the person has typed and not taken back. */
@@ -1005,7 +1013,7 @@ export function editsFor(reviewed: Review, state: State): TextEdit[] {
       continue;
     }
     if (id === CAB) {
-      out.unshift(...cabEdit(reviewed.cab, state));
+      out.unshift(...cabEdit(reviewed, state));
       continue;
     }
     if (e.value.apply) {
