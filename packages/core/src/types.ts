@@ -2,14 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type {
-  NativeDocumentReadiness,
-  NativeEnvelope,
-  NativeNotice,
-  NativeSemanticResultsEnvelope,
-} from './native-wire.ts';
-import type { NativeCabRequest } from './native-cab.ts';
-import type { NativeSemanticResultsRequest } from './native-results.ts';
+import type { NativeDocumentReadiness, NativeNotice } from './native-wire.ts';
 
 /**
  * The shapes the kit reads and keeps (docs/CONTRACT.md): what Marque emits,
@@ -449,10 +442,6 @@ export interface DocumentState {
   /** Legacy presentation ids are retained for cards; never used as readiness authority. */
   blocking: string[];
   evaluation?: Evaluation;
-  /** A CAB-only native evaluation cannot authorize whole-document readiness. */
-  native_evaluation?: NativeEnvelope | undefined;
-  /** Source-free native result rows disclosed for one host grant only. */
-  native_semantic_results?: NativeSemanticResultsEnvelope | undefined;
   /**
    * The engine's verdict for the whole document (`parseNativeDocumentReadinessJson`). When present,
    * `effectiveReady` reads its status in place of `evaluation` and checks currentness against its basis.
@@ -705,10 +694,6 @@ export type NoticeRequest =
   | { act: 'declined'; notice: NativeNotice };
 
 export interface Host {
-  /** Independently supplied current scope for the read-only native CAB result. */
-  nativeCabRequest?: NativeCabRequest | undefined;
-  /** Independently supplied current host context and result-specific disclosure grant. */
-  nativeSemanticResultsRequest?: NativeSemanticResultsRequest | undefined;
   /** The host's current viewer/disclosure revision, independently of any historical payload. */
   currentDisclosureRevision?: string | undefined;
   historyDisclosure?: HistoryDisclosure | undefined;

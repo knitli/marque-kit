@@ -102,6 +102,14 @@ await live.finalize();            // checks once more, then shows the gate
 
 For example, `(S//REL TO USA FVEY)` comes back as a card marked "Correction". Nothing is written until the person presses Apply; then `write` gets one edit, `(S//REL TO USA, FVEY)`, and the document is checked again. History is in memory only: a host that has to keep it uses `mount()` and its own workspace. `demo/live.html` in the repo is a working example.
 
+## Upgrading from 0.3
+
+These are gone. Use `mountReview()` instead: Marque's browser build now sends the findings, the corrections and one verdict for the whole document.
+
+- `installSourceMarkingSession()` and `renderSourceMarkingView()`, from `@knitli/marque-kit/marking`.
+- The `nativeCabRequest` option of `mount()`, which showed one authority block's evaluation.
+- The `nativeSemanticResultsRequest` option of `mount()`, which showed one viewer only the results cleared for them. Nothing replaces it.
+
 ## Theme
 
 Hosts may set any `--mq-*` token on the kit root (`.mq`). Light is the default; put `data-mq-theme="dark"` or `"auto"` on the root, not on `<html>`, to opt in. Hosts may not change the rungs, the shapes' meanings, the fit rules, the free answer, "Not my call", or the override record. The tokens and floors are in [docs/THEME.md](https://github.com/knitli/marque-kit/blob/main/docs/THEME.md).

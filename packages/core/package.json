@@ -59,16 +59,6 @@
       "source": "./src/session.ts",
       "types": "./dist/session.d.ts",
       "default": "./dist/session.js"
-    },
-    "./native-cab": {
-      "source": "./src/native-cab.ts",
-      "types": "./dist/native-cab.d.ts",
-      "default": "./dist/native-cab.js"
-    },
-    "./native-results": {
-      "source": "./src/native-results.ts",
-      "types": "./dist/native-results.d.ts",
-      "default": "./dist/native-results.js"
     }
   },
   "publishConfig": {
