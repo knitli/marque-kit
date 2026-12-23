@@ -1725,6 +1725,7 @@ const MARKING_FINDING_TEMPLATES = [
   'sci_not_supported',
   'relido_conflict',
   'portion_level_form',
+  'control_form',
   'out_of_order',
   'leading_slashes_missing',
   'release_list_without_usa',
