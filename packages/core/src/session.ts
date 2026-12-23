@@ -82,15 +82,16 @@ export class ReviewSession {
         // Only what the person saw: a correction that now says something else is shown to them first.
         (e) => reviewed === shown || !reviewed.edits[e.id] || same(reviewed.edits[e.id], shown?.edits[e.id]),
       );
+      // An act that lands while the host is writing is not in these edits: it is still to be written.
+      const taken = this.state.log.length;
       if (edits.length) this.put.push(...(await this.host.write(edits, reviewed)));
       // Read again even when nothing went in: a host that tried may have left the document changed.
-      if (edits.length) await this.ask(await this.host.read());
-      else if (reviewed === shown || this.state.log.length !== this.review!.linted) await this.ask(text);
+      if (edits.length) text = await this.host.read();
+      if (edits.length || reviewed === shown || taken !== this.review!.linted)
+        this.review = { ...(await this.ask(text)), linted: taken };
       // The person may have typed during that last look. An act that landed then is still to be written.
-      for (let now = await this.host.read(); now !== this.review!.text; now = await this.host.read()) {
-        const { linted: taken } = this.review!;
+      for (let now = await this.host.read(); now !== this.review!.text; now = await this.host.read())
         this.review = { ...(await this.ask(now)), linted: taken };
-      }
     });
   }
 

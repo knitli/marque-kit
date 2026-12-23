@@ -441,6 +441,8 @@ export interface Withdrawn {
   id: string;
   about: Snapshot | undefined;
   history: LogEntry[];
+  /** What the last act wrote still stands in the text, so it can be taken back. */
+  written?: true;
 }
 
 export interface DocumentState {
@@ -461,6 +463,8 @@ export interface DocumentState {
   /** Accepted physical changes remain host-confirmation obligations after a re-lint. */
   awaitingWrites?: string[];
   withdrawn?: Withdrawn[];
+  /** Ids of findings settled by a correction whose text still stands: the host can put back what it replaced. */
+  written?: string[];
   /** Read-only, content-free evidence retained by the ordinary lint projection. */
   intake?: DocumentIntake;
 }
@@ -732,6 +736,8 @@ export interface Host {
   /** The person's acts, oldest first. History lists them; without any, there are no tabs. */
   log?: readonly LogEntry[] | undefined;
   onAct?: (f: Subject, act: Act, value?: ActValue | null) => void;
+  /** Put back what a correction replaced, once its finding is gone (`Withdrawn.written`). `mount()` sets it. */
+  onTakeBack?: ((x: Withdrawn) => void) | undefined;
   onHelp?: (req: HelpRequest) => void;
   onJump?: (f: Subject) => void;
   onOpen?: (f: Subject | null) => void;

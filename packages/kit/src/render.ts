@@ -1253,6 +1253,13 @@ function history(doc: Doc, log: readonly LogEntry[], host: Host): HTMLElement {
       if (canWriteDocument(host)) end.append(button('ghost', 'Take back', () => host.onAct?.(x, 'changed', null)));
       li.append(end);
     }
+    // Written, and so no longer a finding: what it replaced can still go back.
+    const gone = x ? undefined : doc.document.withdrawn?.find((w) => w.id === e.id && w.written);
+    if (last && gone && host.onTakeBack && canWriteDocument(host) && !e.value?.fields && e.value != null) {
+      const end = el('div', 'end');
+      end.append(button('ghost', 'Take back', () => host.onTakeBack?.(gone)));
+      li.append(end);
+    }
     rows.append(li);
   });
   return rows;
@@ -2236,6 +2243,7 @@ export function mount(
     onAct: host.onAppend
       ? (f: Subject, act: Act, value: ActValue | null = null) => void submitAct(f, act, value)
       : undefined,
+    onTakeBack: host.onAppend ? (x) => void submit(x.id, 'changed', null, x.about) : undefined,
   };
 
   /** The undo window: for UNDO_MS after an act, the card's place says what was done and offers Undo.
@@ -2558,7 +2566,15 @@ export function mount(
     await submitAppend(pendingRequest, target);
   }
 
-  async function submitAct(f: Subject, act: Act, value: ActValue | null): Promise<void> {
+  const submitAct = (f: Subject, act: Act, value: ActValue | null): Promise<void> =>
+    submit(f.id, act, value, snapshot(f), f);
+  async function submit(
+    id: string,
+    act: Act,
+    value: ActValue | null,
+    about: Snapshot | undefined,
+    original?: Subject,
+  ): Promise<void> {
     if (
       writeAuthorityRevoked ||
       (cur.doc && ('native_evaluation' in cur.doc.document || 'native_semantic_results' in cur.doc.document))
@@ -2578,14 +2594,14 @@ export function mount(
     const binding = currentAppendBinding() ?? undefined;
     const request = disclosedAppendRequest({
       requestId: newActRequestId(),
-      id: f.id,
+      id,
       act,
       value: value == null ? value : structuredClone(value),
       at: new Date().toISOString(),
-      about: snapshot(f),
+      about,
       ...(binding && { binding }),
     });
-    await submitAppend(request, f);
+    await submitAppend(request, original);
   }
 
   async function submitAppend(request: ActAppendRequest, original?: Subject): Promise<void> {

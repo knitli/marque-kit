@@ -71,6 +71,8 @@ All documents and markings in this repo are fictional examples.
 | 5 | `(S//NF/REL TO USA, GBR)` | NOFORN kept, REL TO offered back (§H.8 p145); banner becomes NOFORN (§H.3 p57) | Advisory |
 | 6 | `(C//REL TO USA,  GBR)` | extra space removed | Quiet |
 
+Row 3 is the hand-written oracle. The engine asks no question there: the maintainer decided on 22 December 2026 that Marque completes this marking by itself, as `(//JOINT S AUS GBR USA//REL TO USA, AUS, GBR)`. A pane on the engine shows that as a correction, because the kit shows the engine's answer and doesn't add a question to it.
+
 Banner derived: `SECRET//FGI AUS GBR//NOFORN`, or `…//REL TO USA, GBR` if ¶5's alternative is taken. CAB: Classified By known from identity; Derived From blank; Declassify On waits on Derived From.
 
 `fixtures/memo.findings.json` is a hand-written oracle in the contract's shape. Rule predicate ids in it are illustrative until wired to the engine's catalog; spans are byte offsets into `memo.txt`. When the engine emits this shape, the file becomes a parity test. `packages/core/test/fixtures.test.ts` holds it, and the vocab and manual fixtures, to `packages/core/src/types.ts`: a slot the types don't name fails, so a new field goes in the types first.

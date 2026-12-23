@@ -925,6 +925,13 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
       findings,
       document: {
         blocking: open.map((x) => x.id),
+        // A banner line or authority block Marque added is the document's own once it is in: only a correction goes back.
+        written: [...new Set(written.map((w) => w.id))].filter(
+          (id) =>
+            id !== CAB &&
+            !artifacts.some((a) => a.id === id) &&
+            written.every((w) => w.id !== id || reader.bytes.slice(w.start, w.end) === w.text),
+        ),
         native_document_readiness: readiness,
         artifacts,
       },

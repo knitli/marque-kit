@@ -1169,7 +1169,12 @@ export function docView(doc: Doc, state: State): Doc {
   const withdrawn = [...new Set(state.log.map((e) => e.id))]
     .filter((id) => !all.has(id))
     .map((id) =>
-      structuredClone({ id, about: history(state, id).findLast((e) => e.about)?.about, history: history(state, id) }),
+      structuredClone({
+        id,
+        about: history(state, id).findLast((e) => e.about)?.about,
+        history: history(state, id),
+        ...(doc.document.written?.includes(id) && { written: true as const }),
+      }),
     );
   return {
     ...doc,

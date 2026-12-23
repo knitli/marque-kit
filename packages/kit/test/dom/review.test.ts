@@ -100,6 +100,23 @@ test('the memo is corrected card by card, and finalize says what is left', async
   expect(s.root.querySelector('.mq-do button')).toBeNull();
 });
 
+test('a correction already written is taken back from History', async () => {
+  const start = page('SECRET//NOFORN', '(S//NF) One.', '(S//NF/REL TO USA, GBR) Two.');
+  const s = await open(await tape('pane-history'), start);
+  await s.live.applySure();
+  expect(s.text()).toContain('(S//NF) Two.');
+  const press = (what: string, label: string) =>
+    [...s.root.querySelectorAll<HTMLElement>(what)].find((b) => b.textContent?.startsWith(label))!.click();
+  press('[role=tab]', 'History');
+  press('.mq-history button', 'Take back');
+  await vi.waitFor(() => expect(s.live.session.state.log.at(-1)?.value).toBeNull());
+  await s.live.check();
+  expect(s.text()).toBe(start);
+  expect(s.said).toEqual([]);
+  press('[role=tab]', 'History');
+  expect(s.seen('.mq-history button')).toEqual([]);
+});
+
 test('a code on the gate has the help it has in the pane', async () => {
   const s = await open(await tape('pane-gate'), memo, { vocab });
   await s.live.applySure();

@@ -13,7 +13,13 @@ const PAGE = `SECRET//NOFORN\n\n(S//NF) One.\n\n(S//NF/REL TO USA, GBR) Two.\n\n
 /** A document a person goes on typing in: `during` runs while the engine is working. */
 async function open(name: string) {
   const said = await tape(name);
-  const h = { text: PAGE, writes: 0, asked: 0, during: null as ((ask: number) => void) | null };
+  const h = {
+    text: PAGE,
+    writes: 0,
+    asked: 0,
+    during: null as ((ask: number) => void) | null,
+    writing: null as (() => void) | null,
+  };
   const session = new ReviewSession({
     calls: {
       check(text, request) {
@@ -24,8 +30,11 @@ async function open(name: string) {
     },
     document: { chain_id: 'review', source_id: 'memo', contribution_id: 'body', viewer_id: 'author' },
     read: () => h.text,
-    write(edits, reviewed) {
+    async write(edits, reviewed) {
       h.writes++;
+      null;
+      h.writing?.();
+      h.writing = null;
       const did = applyEdits(reviewed.text, edits);
       h.text = did.text;
       return did.written;
@@ -79,4 +88,15 @@ void test('what is typed during the last look is looked at too, and an act besid
   assert.equal(session.review?.text, h.text);
   await session.check();
   assert.match(h.text, /No portion mark here\.\n\n\(S\/\/NF\) Two\./);
+});
+
+void test('an act taken back while the host is still writing it is written next', async () => {
+  const { h, session, apply } = await open('back-during');
+  const id = session.review!.sure[0]!;
+  apply();
+  h.writing = () => session.append({ requestId: newActRequestId(), id, act: 'changed', value: null });
+  await session.check();
+  assert.match(h.text, /\(S\/\/NF\) Two\./);
+  await session.check();
+  assert.equal(h.text, PAGE);
 });
