@@ -1625,6 +1625,7 @@ const MARKING_FINDING_TEMPLATES = [
   'us_information_question',
   'missing_portion_mark',
   'country_name',
+  'house_list_name',
   'likely_recipient',
   'unusual_release',
   'level_below_control',
@@ -1793,6 +1794,10 @@ export type NativeRepeatedDeclassifyOnFacts = {
 const DEPLOYMENT_MODES = ['sentry'] as const;
 /** `sentry`: nobody is there to answer, so the engine takes the most protective reading and records it. */
 export type NativeDeploymentMode = (typeof DEPLOYMENT_MODES)[number];
+
+const BANNER_BASES = ['page', 'document'] as const;
+/** The banner style a host asked for: each page's banner covers its own page, or every page carries the document's. */
+export type NativeBannerBasis = (typeof BANNER_BASES)[number];
 export type NativeMarkingFindingsBinding = Omit<NativeSourceMarkingBinding, 'scope_id'>;
 /**
  * The banner, portion and authority block findings of one bound source, in source order. A lane is `partial` when
@@ -1815,6 +1820,8 @@ export type NativeMarkingFindingsView = {
   us_information?: NativeUsInformationAnswer[];
   /** The deployment mode the findings were made for. Absent when the host asked for none. */
   mode?: NativeDeploymentMode;
+  /** How many findings the host's settings turned off, which `items` leaves out. Absent when none, and never 0. */
+  turned_off?: number;
   items: NativeMarkingFinding[];
   /**
    * The processing limits the engine reached, when it reached any. Absent otherwise, and never empty. A lane a
@@ -1869,6 +1876,9 @@ function limitFinding(x: unknown, where: string): NativeLimitFinding {
     says: { text },
   };
 }
+
+const turnedOff = (x: unknown): number =>
+  typeof x === 'number' && Number.isSafeInteger(x) && x > 0 ? x : fail('marking findings turned_off');
 
 function heldItem(x: unknown, where: string): NativeHeldItem {
   const o = keys(x, ['kind', 'value'], where);
@@ -2059,7 +2069,7 @@ export function isParsedNativeMarkingFindingsView(value: unknown): value is Nati
  */
 export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): NativeMarkingFindingsView {
   const parsed = object(parseJson(text, maxBytes), 'marking findings envelope');
-  const optional = ['us_information', 'mode', 'limits'].filter((key) => Object.hasOwn(parsed, key));
+  const optional = ['us_information', 'mode', 'turned_off', 'limits'].filter((key) => Object.hasOwn(parsed, key));
   const o = keys(parsed, ['schema', 'binding', 'lanes', 'answers', 'items', ...optional], 'marking findings envelope');
   if (o.schema !== 'knitli.native-marking-findings.v1') fail('marking findings scope');
   const b = keys(
@@ -2113,6 +2123,7 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
     answers,
     ...(usInformation ? { us_information: usInformation } : {}),
     ...(Object.hasOwn(o, 'mode') ? { mode: oneOf(o.mode, DEPLOYMENT_MODES, 'marking findings mode') } : {}),
+    ...(Object.hasOwn(o, 'turned_off') ? { turned_off: turnedOff(o.turned_off) } : {}),
     items,
     ...(limits ? { limits } : {}),
   };
@@ -2311,9 +2322,14 @@ export type NativeDocumentReadinessBasis = {
   operation: 'base';
   /**
    * The ICD 710 setting, the archival mode, which changes which retired markings block, and the deployment mode.
-   * `mode` is absent when the host asked for none.
+   * `mode` is absent when the host asked for none, and so is `banner_basis`, the banner style it asked for.
    */
-  policy: { icd710_default: boolean; archival: boolean; mode?: NativeDeploymentMode };
+  policy: {
+    icd710_default: boolean;
+    archival: boolean;
+    mode?: NativeDeploymentMode;
+    banner_basis?: NativeBannerBasis;
+  };
   declarations: NativeSourceMarkingBasis['declarations'];
   answers: NativeHoldAnswer[];
   us_information: NativeUsInformation | null;
@@ -2482,14 +2498,18 @@ function documentReadinessBasis(x: unknown): NativeDocumentReadinessBasis {
     ['source_revisions', 'contributions', 'scopes', 'operation', 'policy', 'declarations', 'answers', 'us_information'],
     where,
   );
-  const modeKey = Object.hasOwn(object(o.policy, `${where}.policy`), 'mode') ? ['mode'] : [];
-  const rawPolicy = keys(o.policy, ['icd710_default', 'archival', ...modeKey], `${where}.policy`);
+  const asked = object(o.policy, `${where}.policy`);
+  const optional = ['mode', 'banner_basis'].filter((key) => Object.hasOwn(asked, key));
+  const rawPolicy = keys(asked, ['icd710_default', 'archival', ...optional], `${where}.policy`);
   if (typeof rawPolicy.icd710_default !== 'boolean') fail(`${where}.policy.icd710_default`);
   if (typeof rawPolicy.archival !== 'boolean') fail(`${where}.policy.archival`);
   const policy = {
     icd710_default: rawPolicy.icd710_default as boolean,
     archival: rawPolicy.archival as boolean,
-    ...(modeKey.length ? { mode: oneOf(rawPolicy.mode, DEPLOYMENT_MODES, `${where}.policy.mode`) } : {}),
+    ...(optional.includes('mode') ? { mode: oneOf(rawPolicy.mode, DEPLOYMENT_MODES, `${where}.policy.mode`) } : {}),
+    ...(optional.includes('banner_basis')
+      ? { banner_basis: oneOf(rawPolicy.banner_basis, BANNER_BASES, `${where}.policy.banner_basis`) }
+      : {}),
   };
   const { source_revisions, declarations } = sourceMarkingBasis({
     source_revisions: o.source_revisions,

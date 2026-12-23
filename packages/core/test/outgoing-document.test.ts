@@ -186,3 +186,13 @@ void test('a verdict made for Sentry matches only a request that asked for Sentr
   assert.equal(ready(sentry, current(asked)), false);
   assert.equal(ready(read(answer(AS_SENT)), current(withMode)), false);
 });
+
+void test('a verdict made for one banner style matches only a request that asked for it', () => {
+  const byDocument = read(answer(AS_SENT, (basis) => (basis.policy.banner_basis = 'document')));
+  const asked = outgoing();
+  const withStyle = (bannerBasis: 'page' | 'document') => ({ ...asked, policy: { ...asked.policy, bannerBasis } });
+  assert.equal(ready(byDocument, current(withStyle('document'))), true);
+  assert.equal(ready(byDocument, current(withStyle('page'))), false);
+  assert.equal(ready(byDocument, current(asked)), false);
+  assert.equal(ready(read(answer(AS_SENT)), current(withStyle('document'))), false);
+});
