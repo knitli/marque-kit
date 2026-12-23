@@ -11,6 +11,7 @@ import {
 } from '../src/native-proposal.ts';
 import {
   type NativeNotApplicableFacts,
+  type NativeUnreadAuthorityLineFacts,
   answersFor,
   parseNativeMarkingFindingsJson,
   parseNativePageBannerJson,
@@ -41,6 +42,7 @@ type Fixture =
   | 'relido-conflict'
   | 'nato-owner'
   | 'control-use'
+  | 'authority-line-unread'
   | 'wrong-markings'
   | 'leading-slashes'
   | 'house-settings'
@@ -823,6 +825,28 @@ void test('a Declassify On that must say N/A names the information and the sente
     ['one kind of information named twice', (f) => f.holds.push(f.holds[0]), /holds/],
     ['information the kit does not know', (f) => (f.holds[0].portions = 'CUI'), /portions/],
     ['a line kind the kit does not know', (f) => (f.written_kind = 'date'), /written_kind/],
+  ];
+  for (const [what, change, error] of refused) assert.throws(() => read(edit(change)), error, what);
+});
+
+void test('a line the engine could not read in an authority block names what the block lacks, and quotes nothing', () => {
+  const row = authorityRow(read(raw('authority-line-unread')).items)!;
+  assert.equal(row.template, 'authority_line_unread');
+  assert.equal(row.severity, 'warning');
+  assert.equal(row.attention?.needs_person, 'optional');
+  const facts = row.facts as NativeUnreadAuthorityLineFacts;
+  assert.equal(facts.lines.length, 2);
+  assert.deepEqual(facts.lines[0], row.anchor.span);
+  assert.deepEqual(facts.missing, ['derived_from_or_reason']);
+  const edit = (change: (facts: any) => void) =>
+    edited('authority-line-unread', (w) => change(authorityRow<any>(w.items)!.facts));
+  const refused: [string, (facts: any) => void, RegExp][] = [
+    ['no line', (f) => (f.lines = []), /lines/],
+    ['lines out of order', (f) => f.lines.reverse(), /lines/],
+    ['nothing missing', (f) => (f.missing = []), /missing/],
+    ['a line the block does not have', (f) => (f.missing = ['agency']), /missing/],
+    ['one line named twice', (f) => f.missing.push(f.missing[0]), /missing/],
+    ['the words of a line', (f) => (f.text = 'x'), /facts/],
   ];
   for (const [what, change, error] of refused) assert.throws(() => read(edit(change)), error, what);
 });
