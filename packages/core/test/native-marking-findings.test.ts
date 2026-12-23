@@ -264,6 +264,20 @@ void test('a level the engine could not read is a portion finding at the level',
   assert.equal(row.facts.level, 'SECRET');
 });
 
+void test('a JOINT marking that leaves out USA is a portion finding at an owner it names', () => {
+  const text = edited('level-below-control', (w) => {
+    Object.assign(w.items[0], {
+      template: 'joint_without_usa',
+      attention: null,
+      facts: { owner: { start: '39', end: '42' } },
+    });
+  });
+  const row = read(text).items[0]!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'error');
+  assert.deepEqual(row.facts, { owner: { start: '39', end: '42' } });
+});
+
 void test('RELIDO beside a control that rules it out is an error that says what to write', () => {
   const row = read(raw('relido-conflict')).items.find((f) => f.template === 'relido_conflict')!;
   assert.equal(row.lane, 'portion');

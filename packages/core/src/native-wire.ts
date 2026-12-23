@@ -1646,6 +1646,7 @@ const MARKING_FINDING_TEMPLATES = [
   'release_lists_differ',
   'release_list_missing',
   'usa_as_foreign_owner',
+  'joint_without_usa',
   'unknown_control',
   'declassify_on_shorter',
   'source_list_needed',
