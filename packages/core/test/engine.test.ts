@@ -311,3 +311,23 @@ void test('an answer the kit does not know the shape of is refused, not shown', 
     }),
   );
 });
+
+void test('a correction that changes nothing is not offered', async () => {
+  const said = await tape('take-back');
+  const text = page('SECRET//NOFORN', '(S//NF) One.', '(S//NF/REL TO USA, GBR) Two.');
+  const same: EngineCalls = {
+    check: said.check,
+    proposals: (t, request) => {
+      const offered = JSON.parse(said.proposals(t, request) as string);
+      for (const b of offered.banners)
+        for (const l of b.lines) Object.assign(l, { becomes: 'SECRET//NOFORN', change: 'sure' });
+      return JSON.stringify(offered);
+    },
+  };
+  const s = await Session.open(same, text);
+  // Only the paragraph that is really wrong: offering the banner again would never end.
+  assert.deepEqual(
+    s.review.sure.map((id) => s.review.edits[id]![0]!.text),
+    ['(S//NF)'],
+  );
+});

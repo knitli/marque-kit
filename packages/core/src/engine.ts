@@ -573,7 +573,8 @@ class Reader {
     const asked = [...this.questions.values()].filter((q) => q.finding.asks?.kind !== 'us_information');
     const busy = (s: Span): boolean => asked.some((q) => q.places.some((p) => overlaps(p, s)));
     const add = (key: string, s: Span, becomes: MarkingInput, sure: boolean, fallback: string): void => {
-      if (busy(s)) return;
+      // An offer of what is already written would never be done.
+      if (busy(s) || becomes.text === this.bytes.slice(s.start, s.end)) return;
       const rows = take((r) => {
         const at = spanOf(r.anchor.span);
         return s.start === s.end
