@@ -45,7 +45,7 @@ import { render as mark, settle, resettle, relabel, el, say, button } from './ma
 import {
   appendAcknowledgementIssue,
   disclosedReading,
-  canWriteMarking,
+  showsAll,
   hasDefinitiveSourceBasis,
   disclosedAsks,
   disclosedBasis,
@@ -342,7 +342,7 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
       el('p', 'mq-p', 'This document is read-only. You can route the question, but cannot answer it here.'),
     );
     const actions = el('div', 'mq-acts');
-    if (r !== 'blocking' && f.deferred !== 'deferred')
+    if (r !== 'blocking' && !GATE.has(host.moment) && f.deferred !== 'deferred')
       actions.append(button('ghost', 'Ask me at finalize', () => host.onAct?.(f, 'deferred')));
     if (f.deferred !== 'declined') actions.append(button('ghost', 'Not my call', () => host.onAct?.(f, 'declined')));
     if (actions.childElementCount) routes.append(actions);
@@ -389,8 +389,7 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
   const options = a.options === 'outcome.readings' ? (f.outcome.readings ?? []) : a.options || [];
 
   const askedKey = canon({ asked: disclosedAsks(a), basis: f.evaluationBasis && disclosedBasis(f.evaluationBasis) });
-  const maskedQuestion =
-    !canWriteMarking(f.marking?.as_written) || options.some((option) => !canWriteMarking(option.result));
+  const maskedQuestion = !showsAll(f.marking?.as_written) || options.some((option) => !showsAll(option.result));
   const restoreDraft = !maskedQuestion || hasDefinitiveSourceBasis(f.evaluationBasis, f.evaluationBasis);
   const fs = el('fieldset', 'mq-opts');
   fs.append(el('legend', null, a.text));
@@ -441,13 +440,19 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
   fld.append(lab, free, err);
   if (a.field?.waits_on) fld.append(el('div', 'hint', `Waits on ${a.field.waits_on.replace(/_/g, ' ')}.`));
   if (f.deferred === 'declined')
-    fld.append(el('div', 'hint', 'Marked not your call. Someone still has to answer it before the document goes out.'));
+    fld.append(
+      el(
+        'div',
+        'hint',
+        `Marked not your call. Someone still has to answer it${f.blocks === 'never' ? '' : ' before the document goes out'}.`,
+      ),
+    );
   form.append(fld);
 
   const acts = el('div', 'mq-acts');
   acts.append(button('attn', 'Answer', commit));
-  // Blocking is the same card with defer removed (docs/DERIVATION.md).
-  if (r !== 'blocking' && f.deferred !== 'deferred')
+  // Blocking is the same card with defer removed (docs/DERIVATION.md), and at the gate finalize is now.
+  if (r !== 'blocking' && !GATE.has(host.moment) && f.deferred !== 'deferred')
     acts.append(button('ghost', 'Ask me at finalize', () => host.onAct?.(f, 'deferred')));
   if (f.deferred !== 'declined') acts.append(button('ghost', 'Not my call', () => host.onAct?.(f, 'declined')));
   form.append(acts);
@@ -1671,6 +1676,18 @@ function noticeSection(views: NoticeView[], host: Host): HTMLElement {
 }
 
 /* ── C10 · finalize gate ─────────────────────────────────────────────── */
+/** What still needs the person but never holds the document, such as a paragraph with no portion mark. */
+function openSection(open: FindingView[], host: Host): HTMLElement {
+  const sec = el('section', 'mq-section must');
+  const head = el('div', 'mq-section-head');
+  const title = el('span', 'mq-label', 'Still open');
+  title.id = `mq-sec-open-${++uid}`;
+  head.append(title, el('span', 'mq-count-pill', String(open.length)));
+  sec.setAttribute('aria-labelledby', title.id);
+  sec.append(head, el('p', 'mq-p', 'The document can go out without this.'));
+  open.forEach((f) => sec.append(card(f, host)));
+  return sec;
+}
 const AUTHORITY_LINE = {
   classified_by: 'The authority block needs a Classified By line.',
   derived_from_or_reason: 'The authority block needs a Derived From line, or a Reason line.',
@@ -1750,6 +1767,10 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
   const vocab = host.vocab;
   if (vocab) queueMicrotask(() => relabel(g, vocab)); // once its cards are in
   const notices = currentNotices(doc, h);
+  const listed = new Set(holding(doc, host));
+  const open = doc.findings.filter(
+    (f) => f.outcome?.kind !== 'covered_by' && rung(f, h.moment) === 'action' && !listed.has(f.id) && !answered(f),
+  );
   if (!ids.length) {
     // Still the last look before it goes out: what will be written, and what the person answered.
     const n = doc.document.pending?.length;
@@ -1789,6 +1810,7 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
     if (notices.length) g.append(noticeSection(notices, h));
     will.forEach((a) => g.append(artifact(a, h, doc)));
     decided.forEach((f) => g.append(card(f, h)));
+    if (open.length) g.append(openSection(open, h));
     return g;
   }
   // An answer still waiting to be written holds it up too, and so, read-only, does a required artifact nobody can write.
@@ -1807,6 +1829,7 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
     else if (a) g.append(artifact(a, h, doc));
   }
   if (notices.length) g.append(noticeSection(notices, h));
+  if (open.length) g.append(openSection(open, h));
   return g;
 }
 

@@ -145,24 +145,45 @@ test('the gate checks again first, counts what is left, and keeps focus and what
     await s.live.session.check();
     expect(s.said).toEqual([]);
   };
-  expect(heading()).toBe('3 things before this can go out.');
-  expect(document.activeElement?.textContent).toBe(heading());
-
-  // Half typed when another card is settled: it is still there after the redraw.
-  field('authority-block:derived_from').value = 'Example Gui';
+  // A missing portion mark is still asked about at the gate, and never holds the document.
   const mark = s.live.pane.view()!.findings.find((f) => f.asks)!;
-  await enter(field(`${mark.id}:free`), '(S//NF)');
+  expect([mark.needs_person, mark.blocks]).toEqual(['required', 'never']);
+  expect(s.seen('.mq-last .mq-section.must .mq-label')).toContain('Still open');
   expect(heading()).toBe('2 things before this can go out.');
   expect(document.activeElement?.textContent).toBe(heading());
-  expect(field('authority-block:derived_from').value).toBe('Example Gui');
 
+  // Half typed when another field is filled in: it is still there after the redraw.
+  field('authority-block:derived_from').value = 'Example Gui';
+  await enter(field(`${mark.id}:free`), '(S//NF)');
+  expect(heading()).toBe('2 things before this can go out.');
+  expect(s.seen('.mq-last .mq-section.must')).toEqual([]);
   await enter(field('authority-block:classified_by'), 'J. Doe, Analyst');
   expect(document.activeElement).toBe(field('authority-block:derived_from'));
+  expect(field('authority-block:derived_from').value).toBe('Example Gui');
   await enter(field('authority-block:derived_from'), 'Example Guide, dated 20200101');
   await enter(field('authority-block:declassify_on'), '20450101');
   expect(heading()).toBe('One thing before this can go out.');
   [...s.root.querySelectorAll<HTMLButtonElement>('.mq-last button')].find((b) => b.textContent === 'Apply')!.click();
   await vi.waitFor(() => expect(heading()).toBe('Ready to finalize.'));
+});
+
+test('a paragraph with no portion mark stays a note, and the document can go out', async () => {
+  const s = await open(await tape('pane-no-mark'), page('SECRET//NOFORN', '(S//NF) One.', 'Two has no mark.'));
+  expect(s.seen('.mq-section-head .mq-label')).toContain('Before you finalize');
+  await s.live.finalize();
+  expect(s.seen('.mq-last .mq-q')[0]).toBe('Ready to finalize.');
+  expect(s.seen('.mq-last .mq-section.must .mq-card')).toHaveLength(1);
+  // Finalize is now, so the card doesn't offer to ask then.
+  expect(s.seen('.mq-last .mq-acts button')).toEqual(['Answer', 'Not my call']);
+});
+
+test('a control Marque does not know stops holding the document once the person says it is right', async () => {
+  const s = await open(await tape('pane-unknown'), page('SECRET//NOFORN', '(S//XYZZY) One.', '(S//NF) Two.'));
+  const ask = s.live.pane.view()!.findings.find((f) => f.rule.predicate === 'unread')!;
+  expect(ask.blocks).toBe('finalize');
+  await s.press(ask.id, 'Answer', (card) => card.querySelector<HTMLInputElement>('input[type=radio]')!.click());
+  await s.live.finalize();
+  expect(s.seen('.mq-last .mq-q')[0]).toBe('Ready to finalize.');
 });
 
 test('a correction says what it adds where nothing stood, and can be taken back', async () => {
