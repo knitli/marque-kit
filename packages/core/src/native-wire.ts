@@ -337,7 +337,8 @@ export type NativeSourceMarkingBasis = {
   source_revisions: { source_id: string; revision_id: string; contribution_id: string }[];
   scope: NativeScope;
   operation: 'base';
-  policy: { icd710_default: boolean };
+  /** `mode` and `banner_basis` are absent when the host asked for neither; the proposed text can depend on both. */
+  policy: { icd710_default: boolean } & NativeAskedPolicy;
   declarations: {
     source_id: string;
     revision_id: string;
@@ -1341,6 +1342,25 @@ function chosenOver(x: unknown, where: string): NativeChosenOver {
   });
   return { status, dimension: oneOf(o.dimension, ['icd710_source_era'] as const, `${where}.dimension`), items };
 }
+/** Read the policy object's fixed keys, and the mode and banner style the host asked for when it asked. */
+function policyWithAsked(
+  x: unknown,
+  fixed: string[],
+  where: string,
+): { policy: Record<string, unknown>; asked: NativeAskedPolicy } {
+  const given = object(x, where);
+  const optional = ['mode', 'banner_basis'].filter((key) => Object.hasOwn(given, key));
+  const policy = keys(given, [...fixed, ...optional], where);
+  return {
+    policy,
+    asked: {
+      ...(optional.includes('mode') ? { mode: oneOf(policy.mode, DEPLOYMENT_MODES, `${where}.mode`) } : {}),
+      ...(optional.includes('banner_basis')
+        ? { banner_basis: oneOf(policy.banner_basis, BANNER_BASES, `${where}.banner_basis`) }
+        : {}),
+    },
+  };
+}
 function sourceMarkingBasis(x: unknown): NativeSourceMarkingBasis {
   const where = 'source marking basis';
   const o = keys(x, ['source_revisions', 'scope', 'operation', 'policy', 'declarations', 'completeness'], where);
@@ -1356,7 +1376,7 @@ function sourceMarkingBasis(x: unknown): NativeSourceMarkingBasis {
       contribution_id: nonempty(r.contribution_id, `${where}.contribution_id`),
     };
   });
-  const policy = keys(o.policy, ['icd710_default'], `${where}.policy`);
+  const { policy, asked } = policyWithAsked(o.policy, ['icd710_default'], `${where}.policy`);
   if (typeof policy.icd710_default !== 'boolean') fail(`${where}.policy.icd710_default`);
   const declarations = arr(o.declarations, `${where}.declarations`).map((raw) => {
     const d = keys(raw, ['source_id', 'revision_id', 'production_date', 'selected'], `${where}.declaration`);
@@ -1377,7 +1397,7 @@ function sourceMarkingBasis(x: unknown): NativeSourceMarkingBasis {
     source_revisions,
     scope: scope(o.scope, `${where}.scope`),
     operation: oneOf(o.operation, ['base'] as const, `${where}.operation`),
-    policy: { icd710_default: policy.icd710_default as boolean },
+    policy: { icd710_default: policy.icd710_default as boolean, ...asked },
     declarations,
     completeness: oneOf(o.completeness, ['complete', 'partial', 'unavailable'] as const, `${where}.completeness`),
   };
@@ -1803,6 +1823,8 @@ export type NativeDeploymentMode = (typeof DEPLOYMENT_MODES)[number];
 const BANNER_BASES = ['page', 'document'] as const;
 /** The banner style a host asked for: each page's banner covers its own page, or every page carries the document's. */
 export type NativeBannerBasis = (typeof BANNER_BASES)[number];
+/** The settings the host asked for that change an answer. Each is absent when the host asked for none. */
+export type NativeAskedPolicy = { mode?: NativeDeploymentMode; banner_basis?: NativeBannerBasis };
 export type NativeMarkingFindingsBinding = Omit<NativeSourceMarkingBinding, 'scope_id'>;
 /**
  * The banner, portion and authority block findings of one bound source, in source order. A lane is `partial` when
@@ -2329,12 +2351,7 @@ export type NativeDocumentReadinessBasis = {
    * The ICD 710 setting, the archival mode, which changes which retired markings block, and the deployment mode.
    * `mode` is absent when the host asked for none, and so is `banner_basis`, the banner style it asked for.
    */
-  policy: {
-    icd710_default: boolean;
-    archival: boolean;
-    mode?: NativeDeploymentMode;
-    banner_basis?: NativeBannerBasis;
-  };
+  policy: { icd710_default: boolean; archival: boolean } & NativeAskedPolicy;
   declarations: NativeSourceMarkingBasis['declarations'];
   answers: NativeHoldAnswer[];
   us_information: NativeUsInformation | null;
@@ -2503,18 +2520,13 @@ function documentReadinessBasis(x: unknown): NativeDocumentReadinessBasis {
     ['source_revisions', 'contributions', 'scopes', 'operation', 'policy', 'declarations', 'answers', 'us_information'],
     where,
   );
-  const asked = object(o.policy, `${where}.policy`);
-  const optional = ['mode', 'banner_basis'].filter((key) => Object.hasOwn(asked, key));
-  const rawPolicy = keys(asked, ['icd710_default', 'archival', ...optional], `${where}.policy`);
+  const { policy: rawPolicy, asked } = policyWithAsked(o.policy, ['icd710_default', 'archival'], `${where}.policy`);
   if (typeof rawPolicy.icd710_default !== 'boolean') fail(`${where}.policy.icd710_default`);
   if (typeof rawPolicy.archival !== 'boolean') fail(`${where}.policy.archival`);
   const policy = {
     icd710_default: rawPolicy.icd710_default as boolean,
     archival: rawPolicy.archival as boolean,
-    ...(optional.includes('mode') ? { mode: oneOf(rawPolicy.mode, DEPLOYMENT_MODES, `${where}.policy.mode`) } : {}),
-    ...(optional.includes('banner_basis')
-      ? { banner_basis: oneOf(rawPolicy.banner_basis, BANNER_BASES, `${where}.policy.banner_basis`) }
-      : {}),
+    ...asked,
   };
   const { source_revisions, declarations } = sourceMarkingBasis({
     source_revisions: o.source_revisions,

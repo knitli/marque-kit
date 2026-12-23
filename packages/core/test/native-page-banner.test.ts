@@ -443,3 +443,16 @@ void test('an unknown, repeated, empty or malformed open statement is refused', 
     );
   }
 });
+
+void test('the mode and the banner style a proposal was asked with are read, and bind it to them', () => {
+  const asked = (policy: Record<string, unknown>) =>
+    edited('d328', (wire) => {
+      Object.assign(wire.basis.policy, policy);
+    });
+  const sentry = read(asked({ mode: 'sentry', banner_basis: 'document' }));
+  assert.deepEqual(sentry.basis.policy, { icd710_default: true, mode: 'sentry', banner_basis: 'document' });
+  assert.deepEqual(d328.basis.policy, { icd710_default: true });
+  assert.notEqual(pageBannerEvaluationBasis(sentry)?.policyRevision, current.policyRevision);
+  for (const policy of [{ mode: 'live' }, { mode: null }, { banner_basis: 'file' }, { archival: true }])
+    assert.throws(() => read(asked(policy)), JSON.stringify(policy));
+});
