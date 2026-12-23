@@ -20,6 +20,11 @@
       "types": "./dist/render.d.ts",
       "default": "./dist/render.js"
     },
+    "./review": {
+      "source": "./src/review.ts",
+      "types": "./dist/review.d.ts",
+      "default": "./dist/review.js"
+    },
     "./marking": {
       "source": "./src/marking.ts",
       "types": "./dist/marking.d.ts",

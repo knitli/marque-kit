@@ -68,6 +68,7 @@ import type {
   NativeBannerBasis,
   NativeDeploymentMode,
   NativeHoldAnswer,
+  NativeNotMarking,
   NativeSignedOffUnread,
   NativeUsInformation,
 } from './native-wire.ts';
@@ -593,6 +594,24 @@ function writeIntent(state: State, id: string): LogEntry | null {
   return edits(e) && (settled(e) || (e.value == null && !!reversed(state, id, e))) ? e : null;
 }
 
+/**
+ * The answer a person gave to the question this finding asks, whether or not a lint has taken it in, or null when
+ * they took it back or the question, the rule or the marking is another one now. The options may have changed: a
+ * paragraph added since is one more to choose from, not another question.
+ */
+export function standing(state: State, f: FindingView): LogEntry | null {
+  const e = history(state, f.id).findLast((x) => !putOff(x)) ?? null;
+  const was = e?.about;
+  return settled(e) &&
+    maskedCurrentnessKnown(e, f) &&
+    was?.rule === ruleOf(f) &&
+    sameAsWritten(was, f) &&
+    was.asks?.kind === f.asks?.kind &&
+    was.asks?.text === f.asks?.text
+    ? e
+    : null;
+}
+
 /** A token is unique within the host-persisted append-only state. */
 export const writeToken = (e: LogEntry): string => `${e.id}@${e.sequence}`;
 /**
@@ -676,6 +695,7 @@ export const sameOperativeBasis = (a: unknown, b: unknown): boolean => sameBasis
 function documentBasis(
   basis: NativeDocumentReadinessBasis,
   signedOff: readonly NativeSignedOffUnread[],
+  notMarkings: readonly NativeNotMarking[],
 ): EvaluationBasis | null {
   const sourceRevisions: Record<string, string> = {};
   for (const row of basis.source_revisions) {
@@ -700,6 +720,7 @@ function documentBasis(
       ...(basis.answers.length ? { hold_answers: canon(basis.answers) } : {}),
       ...(basis.us_information ? { us_information: basis.us_information } : {}),
       ...(signedOff.length ? { sign_offs: canon(signedOff) } : {}),
+      ...(notMarkings.length ? { not_markings: canon(notMarkings) } : {}),
     },
     artifactRevisions: {},
     replacements: {},
@@ -710,14 +731,17 @@ function documentBasis(
  * Map the engine's document verdict basis onto `EvaluationBasis`. The scope is `document` and the target profile
  * `document_readiness`; the selection, the policy settings and production-date declarations are their own fields; the
  * source and revision each part belongs to are in `relationshipRevision`; the answers and the sign-offs the verdict
- * took are in `questionRevisions`, so a withdrawn sign-off makes the verdict stale. A field the verdict does not
+ * took, and the text a person said is not a marking, are in `questionRevisions`, so a withdrawn one makes the verdict
+ * stale. A field the verdict does not
  * read is `not_consumed`. No basis, or one naming a source at two revisions, gives `null`.
  *
  * This says what the verdict is about. It is never the host's `currentBasis`: compare it with
  * `outgoingDocumentBasis()`, which a host builds from the document it is about to send.
  */
 export function documentReadinessEvaluationBasis(view: NativeDocumentReadiness): EvaluationBasis | null {
-  return isParsedNativeDocumentReadiness(view) && view.basis ? documentBasis(view.basis, view.signed_off_unread) : null;
+  return isParsedNativeDocumentReadiness(view) && view.basis
+    ? documentBasis(view.basis, view.signed_off_unread, view.not_markings ?? [])
+    : null;
 }
 
 /** The document a host is about to send, from the host's own state and never from a verdict. */
@@ -741,6 +765,11 @@ export interface OutgoingDocument {
   usInformation?: NativeUsInformation | null | undefined;
   /** The unread markings the person signed off, in the order the request lists them. */
   signedOffUnread?: readonly NativeSignedOffUnread[] | undefined;
+  /**
+   * The text the person said is not a marking, each row covering the whole text read as one, `(TS//NF)`, and not only
+   * the part the finding named, `TS`.
+   */
+  notMarkings?: readonly NativeNotMarking[] | undefined;
 }
 
 /**
@@ -779,10 +808,12 @@ export function outgoingDocumentBasis(
         ...(outgoing.policy.bannerBasis ? { banner_basis: outgoing.policy.bannerBasis } : {}),
       },
       declarations,
-      answers: [...(outgoing.answers ?? [])],
+      // An answer as it was sent also says where its question stood. The verdict lists it without.
+      answers: (outgoing.answers ?? []).map(({ item, answer, scope_id }) => ({ item, answer, scope_id })),
       us_information: outgoing.usInformation ?? null,
     },
     outgoing.signedOffUnread ?? [],
+    outgoing.notMarkings ?? [],
   );
 }
 
@@ -1011,7 +1042,7 @@ function overlay(f: Subject, state: State): Subject {
       // A typed answer is a marking only when the question asks for one; prose waits for the re-lint.
       const result =
         e.value.reading?.result ??
-        (on.asks?.field?.type === 'marking' ? { text: e.value.free as string } : on.outcome?.result);
+        (on.asks?.field?.type === 'marking' && e.value.free ? { text: e.value.free } : on.outcome?.result);
       // The kind stays the engine's: the answer is generated until the host applies it.
       return {
         ...v,
@@ -1117,13 +1148,16 @@ export function docView(doc: Doc, state: State): Doc {
   // Semantic engine blockers are authoritative. Local presentation overlays never erase them.
   const blocking = doc.document.blocking;
   // Every write since the lint waits for it, blocker or not: an alternative taken moves the banner too.
-  // A write to a finding the lint withdrew has nowhere to go; its acts stay in `withdrawn`.
+  // A write to a finding the lint withdrew has nowhere to go; its acts stay in `withdrawn`. Taking back a correction
+  // that is in the text is still a write.
   const pending = [
     ...new Set([
       ...(doc.document.pending ?? []),
       ...since(state)
         .map((e) => e.id)
-        .filter((id) => all.has(id) && !all.get(id)?.stale && writes(state, id)),
+        .filter((id) =>
+          all.has(id) ? !all.get(id)?.stale && writes(state, id) : !!doc.document.written?.includes(id),
+        ),
     ]),
   ];
   const awaitingWrites = [
@@ -1138,7 +1172,12 @@ export function docView(doc: Doc, state: State): Doc {
   const withdrawn = [...new Set(state.log.map((e) => e.id))]
     .filter((id) => !all.has(id))
     .map((id) =>
-      structuredClone({ id, about: history(state, id).findLast((e) => e.about)?.about, history: history(state, id) }),
+      structuredClone({
+        id,
+        about: history(state, id).findLast((e) => e.about)?.about,
+        history: history(state, id),
+        ...(doc.document.written?.includes(id) && { written: true as const }),
+      }),
     );
   return {
     ...doc,

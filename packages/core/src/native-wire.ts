@@ -1660,6 +1660,11 @@ export type NativeHeldItem = { kind: 'owner' | 'control'; value: string };
  */
 export type NativeHoldAnswer = { item: NativeHeldItem; answer: 'holds' | 'drops'; scope_id: string };
 /**
+ * An answer as the host sends it. `start` is where the finding that asked starts, so the answer still goes to that
+ * marking when text said not to be a marking renumbers the scopes after it. The engine lists the answer without it.
+ */
+export type NativeSentAnswer<T> = T & { start: string };
+/**
  * One answer the person gave to a `us_information_question` row: whether the portion at `scope_id` holds
  * unilaterally produced U.S. information. Build it with `usInformationAnswerFor`.
  */
@@ -2322,11 +2327,16 @@ export function sourceListText(entries: readonly SourceListEntry[]): string {
  * records the person's no, that no portion holds it. A yes there names no portion, so ask it on the portion that
  * holds the item and send that row's answers instead.
  */
-export function answersFor(finding: NativeMarkingFinding): NativeHoldAnswer[] {
+export function answersFor(finding: NativeMarkingFinding): NativeSentAnswer<NativeHoldAnswer>[] {
   const asks = finding.asks;
   if (!asks) return fail('marking finding asks nothing');
   if (asks.answer === 'present_or_absent') return fail('a U.S. information question: use usInformationAnswerFor');
-  return asks.items.map((item) => ({ item: { ...item }, answer: asks.answer, scope_id: asks.scope_id }));
+  return asks.items.map((item) => ({
+    item: { ...item },
+    answer: asks.answer,
+    scope_id: asks.scope_id,
+    start: finding.anchor.span.start,
+  }));
 }
 /**
  * The answer to a `us_information_question` row, at the row's own scope: `present` when the person says the
@@ -2336,11 +2346,15 @@ export function answersFor(finding: NativeMarkingFinding): NativeHoldAnswer[] {
 export function usInformationAnswerFor(
   finding: NativeMarkingFinding,
   answer: NativeUsInformation,
-): NativeUsInformationAnswer {
+): NativeSentAnswer<NativeUsInformationAnswer> {
   const asks = finding.asks;
   if (finding.template !== 'us_information_question' || asks?.answer !== 'present_or_absent')
     return fail('marking finding asks no U.S. information question');
-  return { scope_id: asks.scope_id, answer: oneOf(answer, US_INFORMATION, 'us_information answer') };
+  return {
+    scope_id: asks.scope_id,
+    answer: oneOf(answer, US_INFORMATION, 'us_information answer'),
+    start: finding.anchor.span.start,
+  };
 }
 
 /** One snapshot verdict: `ready`, `not_ready` or `incomplete` (the worst wins, in that order). */
@@ -2446,6 +2460,11 @@ export type NativeSignedOffUnread = {
   end: string | null;
 };
 /**
+ * Text a person said is not a marking, though it reads as one the system is not set up for. The verdict's row covers
+ * the whole text read as a marking, such as `(TS//NF)`; the request named the place of the `critical` finding in it.
+ */
+export type NativeNotMarking = NativeSignedOffUnread & { start: string; end: string };
+/**
  * A marking that leaves out something it must say before the document is final, such as RELIDO on `(S)`: a place by
  * UTF-8 byte span, and `names`, what it leaves out as a marking writes it, or `null` when the engine has no name.
  */
@@ -2473,6 +2492,8 @@ export type NativeDocumentReadiness = {
    */
   implied_not_written?: NativeImpliedNotWritten[];
   signed_off_unread: NativeSignedOffUnread[];
+  /** The text left out because a person said it is not a marking. Absent when there is none, and never empty. */
+  not_markings?: NativeNotMarking[];
   omitted_lanes: NativeReadinessLane[];
 };
 const AUTHORITY_LINES = ['classified_by', 'derived_from_or_reason', 'declassify_on'] as const;
@@ -2681,7 +2702,7 @@ export function isParsedNativeDocumentReadiness(value: unknown): value is Native
 /**
  * Parse the engine's whole-document verdict. The reader refuses a verdict whose status is not the worst of its
  * lanes, a lane both given and omitted, a basis on a verdict that is not one snapshot (or none on one that is),
- * a sign-off without a marking lane or on a source the verdict did not read, a required pieces lane given without
+ * a sign-off or text said not to be a marking without a marking lane or on a source the verdict did not read, a required pieces lane given without
  * the marking lane (or the reverse), missing pieces that disagree with that lane, and a missing notice piece
  * without its required, missing row in `notices` (or the reverse), and a marking that leaves something out beside a
  * `ready` marking lane or none. It also refuses a `ready` verdict whose basis
@@ -2691,6 +2712,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
   const where = 'document readiness';
   const parsed = object(parseJson(text, maxBytes), where);
   const listsImplied = Object.hasOwn(parsed, 'implied_not_written');
+  const listsNotMarkings = Object.hasOwn(parsed, 'not_markings');
   const o = keys(
     parsed,
     [
@@ -2706,6 +2728,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
       'notices',
       ...(listsImplied ? ['implied_not_written'] : []),
       'signed_off_unread',
+      ...(listsNotMarkings ? ['not_markings'] : []),
       'omitted_lanes',
     ],
     where,
@@ -2759,6 +2782,14 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
   const signed_off_unread = basis
     ? signed.map((r, i) => signedOffUnread(r, `${where}.signed_off_unread ${i}`, basis))
     : [];
+  const notMarkings = listsNotMarkings
+    ? filled(o.not_markings, `${where}.not_markings`).map((r, i) => {
+        const at = `${where}.not_markings ${i}`;
+        if (basis === null || marking_findings === null) return fail(`${at}: without a marking lane`);
+        const { start, end, ...place } = signedOffUnread(r, at, basis);
+        return start !== null && end !== null ? { ...place, start, end } : fail(`${at} span`);
+      })
+    : undefined;
   const omitted_lanes = arr(o.omitted_lanes, `${where}.omitted_lanes`).map((l) =>
     oneOf(l, ['authority_block', 'marking_findings', 'required_pieces'] as const, `${where}.omitted_lanes`),
   );
@@ -2793,9 +2824,121 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
     notices,
     ...(implied ? { implied_not_written: implied } : {}),
     signed_off_unread,
+    ...(notMarkings ? { not_markings: notMarkings } : {}),
     omitted_lanes,
   };
   freezeTree(view);
   acceptedDocumentReadiness.add(view);
+  return view;
+}
+
+/** A note about the date of origin a document writes, or lacks. It never changes the verdict. */
+export type NativeDocumentDateNote = {
+  template: (typeof DATE_NOTES)[number];
+  severity: 'info';
+  says: { text: string };
+};
+const DATE_NOTES = ['missing_document_date', 'document_dates_differ'] as const;
+/** What the browser build's `check` returns. */
+export type NativeCheck = {
+  findings: NativeMarkingFindingsView;
+  readiness: NativeDocumentReadiness;
+  document_date: NativeDocumentDateNote | null;
+};
+/** Parse the browser build's `check` answer, each part by its own reader. */
+export function parseNativeCheckJson(text: string, maxBytes: number): NativeCheck {
+  const o = keys(parseJson(text, maxBytes), ['findings', 'readiness', 'document_date'], 'check');
+  const part = (x: unknown): string => JSON.stringify(object(x, 'check part'));
+  let document_date: NativeDocumentDateNote | null = null;
+  if (o.document_date !== null) {
+    const d = keys(o.document_date, ['template', 'severity', 'says'], 'document date');
+    document_date = {
+      template: oneOf(d.template, DATE_NOTES, 'document date.template'),
+      severity: oneOf(d.severity, ['info'] as const, 'document date.severity'),
+      says: { text: str(keys(d.says, ['text'], 'document date.says').text, 'document date.says.text') },
+    };
+  }
+  return {
+    findings: parseNativeMarkingFindingsJson(part(o.findings), maxBytes),
+    readiness: parseNativeDocumentReadinessJson(part(o.readiness), maxBytes),
+    document_date,
+  };
+}
+
+const CHANGES = ['sure', 'needs_person', 'none', 'after_portions'] as const;
+/**
+ * What to do with a proposed text: `sure`, put it in; `needs_person`, only once a person agrees; `none`, leave the
+ * line; `after_portions`, put the portions in first, then ask again.
+ */
+export type NativeChange = (typeof CHANGES)[number];
+/** One text to write over a span of the document. An empty span is a place to insert at. */
+export type NativeEdit = { span: NativeFindingSpan; change: 'sure' | 'needs_person'; becomes: string };
+/** What the browser build's `proposals` returns: every marking as Marque would write it. */
+export type NativeProposals = {
+  /** Why Marque offers nothing. The lists are then empty. */
+  withheld: 'processing_limit' | 'hides_a_marking' | null;
+  repairs: NativeEdit[];
+  portions: { span: NativeFindingSpan; change: NativeChange; marking: NativeSourceMarkingViewV3 }[];
+  banners: {
+    lines: { span: NativeFindingSpan; change: NativeChange; becomes?: string }[];
+    banner: NativePageBannerView;
+  }[];
+  authority: NativeEdit[];
+  banner_edges: NativeEdit[];
+};
+/** Parse the browser build's `proposals` answer, each envelope by its own reader. */
+export function parseNativeProposalsJson(text: string, maxBytes: number): NativeProposals {
+  const where = 'proposals';
+  const o = keys(
+    parseJson(text, maxBytes),
+    ['withheld', 'repairs', 'portions', 'banners', 'authority', 'banner_edges'],
+    where,
+  );
+  const edits = (x: unknown, at: string): NativeEdit[] =>
+    arr(x, at).map((raw, i) => {
+      const e = keys(raw, ['span', 'change', 'becomes'], `${at} ${i}`);
+      return {
+        span: findingSpan(e.span, `${at} ${i}.span`),
+        change: oneOf(e.change, ['sure', 'needs_person'] as const, `${at} ${i}.change`),
+        becomes: str(e.becomes, `${at} ${i}.becomes`),
+      };
+    });
+  const view: NativeProposals = {
+    withheld:
+      o.withheld === null
+        ? null
+        : oneOf(o.withheld, ['processing_limit', 'hides_a_marking'] as const, `${where}.withheld`),
+    repairs: edits(o.repairs, `${where}.repairs`),
+    portions: arr(o.portions, `${where}.portions`).map((raw, i) => {
+      const at = `${where}.portion ${i}`;
+      const p = keys(raw, ['span', 'change', 'marking'], at);
+      return {
+        span: findingSpan(p.span, `${at}.span`),
+        change: oneOf(p.change, CHANGES, `${at}.change`),
+        marking: parseNativeSourceMarkingV3Json(JSON.stringify(object(p.marking, at)), maxBytes),
+      };
+    }),
+    banners: arr(o.banners, `${where}.banners`).map((raw, i) => {
+      const at = `${where}.banner ${i}`;
+      const b = keys(raw, ['lines', 'banner'], at);
+      return {
+        lines: arr(b.lines, `${at}.lines`).map((r, n) => {
+          const change = oneOf(object(r, `${at}.line ${n}`).change, CHANGES, `${at}.line ${n}.change`);
+          const writes = change === 'sure' || change === 'needs_person';
+          const l = keys(r, ['span', 'change', ...(writes ? ['becomes'] : [])], `${at}.line ${n}`);
+          return {
+            span: findingSpan(l.span, `${at}.line ${n}.span`),
+            change,
+            ...(writes ? { becomes: str(l.becomes, `${at}.line ${n}.becomes`) } : {}),
+          };
+        }),
+        banner: parseNativePageBannerJson(JSON.stringify(object(b.banner, at)), maxBytes),
+      };
+    }),
+    authority: edits(o.authority, `${where}.authority`),
+    banner_edges: edits(o.banner_edges, `${where}.banner_edges`),
+  };
+  if (view.withheld && Object.values(view).some((v) => Array.isArray(v) && v.length))
+    fail(`${where}: withheld beside a correction`);
   return view;
 }

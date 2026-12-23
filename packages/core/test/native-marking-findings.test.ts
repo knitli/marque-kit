@@ -73,11 +73,15 @@ void test('an extra banner control asks the banner and each portion, and one ans
   assert.deepEqual(first.anchor.span, { start: '22', end: '29' });
   assert.match(first.says.text, /^This page's banner carries ORCON, but no portion on the page does\./);
   assert.deepEqual(answersFor(first), [
-    { item: { kind: 'control', value: 'ORCON' }, answer: 'holds', scope_id: first.anchor.scope_id },
+    { item: { kind: 'control', value: 'ORCON' }, answer: 'holds', scope_id: first.anchor.scope_id, start: '22' },
   ]);
 
+  // The engine sends an answer back without the place that was sent with it.
   const answered = read(raw('orcon-answered'));
-  assert.deepEqual(answered.answers, answersFor(first));
+  assert.deepEqual(
+    answered.answers,
+    answersFor(first).map(({ start: _, ...answer }) => answer),
+  );
   assert.deepEqual(
     answered.items.map((f) => f.template),
     ['portion_holds_controls'],
@@ -125,7 +129,7 @@ void test('the banner row records that no portion holds the item', () => {
   const banner = read(raw('orcon')).items.find((f) => f.template === 'controls_not_on_page')!;
   assert.match(banner.says.text, /Does a portion on this page hold ORCON information\?/);
   assert.deepEqual(answersFor(banner), [
-    { item: { kind: 'control', value: 'ORCON' }, answer: 'drops', scope_id: banner.anchor.scope_id },
+    { item: { kind: 'control', value: 'ORCON' }, answer: 'drops', scope_id: banner.anchor.scope_id, start: '0' },
   ]);
 });
 
@@ -375,7 +379,11 @@ void test('a U.S. control on a foreign portion is an error, a warning or a quest
     ],
   );
   const row = asked[0]!;
-  assert.deepEqual(usInformationAnswerFor(row, 'present'), { scope_id: row.anchor.scope_id, answer: 'present' });
+  assert.deepEqual(usInformationAnswerFor(row, 'present'), {
+    scope_id: row.anchor.scope_id,
+    answer: 'present',
+    start: row.anchor.span.start,
+  });
 });
 
 void test('RELIDO beside a control that rules it out is an error that says what to write', () => {
@@ -417,10 +425,10 @@ void test('an answered U.S. information question leaves the findings and is echo
   assert.throws(() => answersFor(row), /usInformationAnswerFor/);
   assert.match(row.says.text, /Does it contain unilaterally produced U\.S\. information\?$/);
   const answer = usInformationAnswerFor(row, 'absent');
-  assert.deepEqual(answer, { scope_id: row.anchor.scope_id, answer: 'absent' });
+  assert.deepEqual(answer, { scope_id: row.anchor.scope_id, answer: 'absent', start: '0' });
 
   const answered = read(raw('us-information-answered'));
-  assert.deepEqual(answered.us_information, [answer]);
+  assert.deepEqual(answered.us_information, [{ scope_id: answer.scope_id, answer: 'absent' }]);
   assert.ok(!answered.items.some((f) => f.template === 'us_information_question'));
   assert.throws(() => usInformationAnswerFor(answered.items[0]!, 'present'), /no U\.S\. information question/);
   assert.throws(() => usInformationAnswerFor(row, 'maybe' as never), /answer/);

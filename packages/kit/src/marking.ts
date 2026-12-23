@@ -65,6 +65,19 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   if (text != null) n.textContent = text;
   return n;
 }
+/** A sentence, with what it quotes from the document between backticks set in the mark font. */
+export function say<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  cls: string | null,
+  text: string,
+): HTMLElementTagNameMap[K] {
+  const n = el(tag, cls);
+  const parts = text.split('`');
+  // An odd backtick out is a character like any other.
+  if (parts.length % 2 === 0) n.textContent = text;
+  else n.append(...parts.map((part, i) => (i % 2 ? el('q', 'mq-quoted', part) : part)));
+  return n;
+}
 /** A kit button: never a form submit. */
 export function button(cls: string, text: string, onClick: (e: MouseEvent) => void): HTMLButtonElement {
   const b = el('button', `mq-btn ${cls}`, text);

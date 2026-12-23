@@ -50,6 +50,16 @@
       "types": "./dist/notices.d.ts",
       "default": "./dist/notices.js"
     },
+    "./engine": {
+      "source": "./src/engine.ts",
+      "types": "./dist/engine.d.ts",
+      "default": "./dist/engine.js"
+    },
+    "./session": {
+      "source": "./src/session.ts",
+      "types": "./dist/session.d.ts",
+      "default": "./dist/session.js"
+    },
     "./native-cab": {
       "source": "./src/native-cab.ts",
       "types": "./dist/native-cab.d.ts",

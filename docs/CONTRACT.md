@@ -116,6 +116,8 @@ _K · U_
 
 ### F.1 · The host loop — how acts reach the document
 
+`ReviewSession` (core's `session` export) runs this loop on Marque's browser build, and `mountReview()` (the kit's `review` export) puts the pane and the gate on it. A host supplies three things: how to read the document, how to write a list of edits, and the engine. The session reads the document again before each write and leaves out an edit whose text has changed since the review the person was looking at; that card is offered again. The engine's `check` supplies the findings and the verdict, `proposals` the corrected text. The kit works out neither.
+
 The kit captures; the host transaction appends and writes; Marque re-lints. `packages/core/src/state.ts` and `mount()` in `packages/kit/src/render.ts` implement the interaction loop; `packages/core/test/state.test.ts` records its examples. Readiness migration is pending as stated above.
 
 **Historical markings and answers.** History and receipts show the act and its time. An installation can supply a current display for its details through `historyDisclosure`. Each display belongs to one request, sequence and subject in the active document and chain. Its evaluation basis and viewer disclosure revision must match the host’s current values. The kit withholds the payload on missing, stale or conflicting evidence, including for withdrawn findings. The authenticated workspace keeps the original audit record.
@@ -145,6 +147,7 @@ The kit captures; the host transaction appends and writes; Marque re-lints. `pac
 - Overrides, deferrals and declines may continue to overlay presentation state where the engine has no corresponding act shape; they never erase a semantic blocker or count as a permitted disposition by themselves.
 - An override holds only while the as-written marking and Marque's result still match its snapshot.
 - Acts on ids the lint no longer lists move to `document.withdrawn` for the receipt, with their snapshots. They are never pending.
+- `document.written` names the findings settled by a correction whose text still stands. History offers Take back on their last act: the host puts back the text the correction replaced.
 
 **Viewing and operative settings.** A basis field that only changes how the facts are shown is a viewing setting: today that is `targetProfile`, which carries the display form and the preservation posture (modernize or preserve). Every other field is operative: it can change what a marking must say (the ICD 710 setting, the production date or era, the deployment mode in `evaluationContextRevision`). Confirmation tokens and readiness are judged under the operative fields alone. So switching the display form to look at a document neither makes it ready nor takes readiness away, and a host's recheck made under another display form still confirms the write. Example: a 2012 memo is confirmed while shown modernized; the person switches to the preserve form to compare. The document stays ready. If the person instead turns the ICD 710 setting off, the basis changes and the confirmation must be made again. Question and finding currency still compare the whole basis.
 

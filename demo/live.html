@@ -1,0 +1,115 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Knitli Inc.
+     SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Marque kit — live check</title>
+    <link rel="stylesheet" href="../packages/kit/src/theme.css" />
+    <link rel="stylesheet" href="../packages/kit/src/kit.css" />
+    <style>
+      /* Demo scaffolding only. Nothing below is part of the kit. */
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      body {
+        font-family: var(--mq-font-body, system-ui, sans-serif);
+        background: var(--mq-ground);
+        color: var(--mq-text);
+      }
+      .live {
+        display: grid;
+        grid-template-columns: minmax(320px, 1fr) minmax(280px, 400px);
+        height: 100vh;
+      }
+      .bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        padding: 10px 24px;
+        border-bottom: 1px solid var(--mq-rule);
+        font-size: 13px;
+      }
+      .bar select {
+        font: inherit;
+      }
+      .doc,
+      .side {
+        overflow: auto;
+      }
+      .side {
+        border-left: var(--mq-border, 1.5px) solid var(--mq-rule-strong);
+      }
+      .note {
+        margin: 0;
+        padding: 8px 24px;
+        color: var(--mq-text-muted);
+        font-size: 13px;
+      }
+      .sheets {
+        padding: 8px 24px 24px;
+      }
+      .sheets label {
+        display: block;
+        margin: 12px 0 4px;
+        font-size: 13px;
+      }
+      /* The document is the host's, not the kit's: it stays as it will print, in every theme. */
+      .sheets textarea {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 24px 28px;
+        border: 1px solid #767676;
+        background: #fff;
+        color: #1a1a1a;
+        font: 400 15px/1.6 var(--mq-font-mark, ui-monospace, monospace);
+        resize: vertical;
+      }
+      @media (max-width: 760px) {
+        .live {
+          grid-template-columns: 1fr;
+          grid-template-rows: 1fr 1fr;
+        }
+        .side {
+          border-left: 0;
+          border-top: 1.5px solid var(--mq-rule-strong);
+        }
+      }
+    </style>
+  </head>
+  <body class="mq">
+    <div class="live">
+      <main class="doc" aria-label="The document">
+        <h1 class="mq-sr">Marque kit, live check</h1>
+        <div class="bar">
+          <label
+            >Example
+            <select id="sample"></select
+          ></label>
+          <label
+            >Theme
+            <select id="theme">
+              <option value="">light (default)</option>
+              <option value="dark">dark</option>
+              <option value="auto">auto</option>
+            </select></label
+          >
+          <button id="finalize" class="mq-btn" type="button">Finalize</button>
+        </div>
+        <p class="note">
+          Every example is fictional. Type in the document and Marque checks it again. Nothing is saved.
+        </p>
+        <div id="sheets" class="sheets"></div>
+      </main>
+      <aside class="side" aria-label="Marque">
+        <h2 class="mq-sr">Findings</h2>
+        <div id="pane"></div>
+      </aside>
+    </div>
+    <script type="module" src="./live.ts"></script>
+  </body>
+</html>

@@ -42,11 +42,12 @@ import type {
   NativeField,
   NativeImpliedNotWritten,
   NativeMarkingFinding,
+  NativeReadinessStatus,
   NativeSemanticResultSupportKind,
 } from '@knitli/marque-kit-core/native-wire';
 import { isParsedNativeDocumentReadiness, sourceListFor, sourceListText } from '@knitli/marque-kit-core/native-wire';
 import { missingNoticeLines, openNotices, type NoticeView } from '@knitli/marque-kit-core/notices';
-import { render as mark, settle, resettle, relabel, el, button } from './marking.ts';
+import { render as mark, settle, resettle, relabel, el, say, button } from './marking.ts';
 import {
   appendAcknowledgementIssue,
   disclosedReading,
@@ -90,6 +91,7 @@ import type {
   Doc,
   DocumentIntake,
   EngineState,
+  EvaluationBasis,
   HistoryDisclosure,
   Finding,
   FindingView,
@@ -166,6 +168,8 @@ export interface Update {
   engine?: EngineState;
   moment?: Moment;
   readOnly?: boolean;
+  /** The history, when the host recorded acts of its own, as a button that applies several corrections does. */
+  state?: State;
   /** The host's latest known document/chain/basis binding; null clears it to unknown. */
   actBinding?: ActAppendBinding | null;
   currentDisclosureRevision?: string | null;
@@ -198,6 +202,52 @@ export interface Mounted {
 let uid = 0;
 // Draft comparison keys are private to the form and never belong in a DOM attribute.
 const draftContext = new WeakMap<HTMLElement, { asked: string; reading?: string }>();
+/** What is picked or typed in `body` and not sent, leaving out the card just acted on. */
+const drafts = (body: HTMLElement, acting: string | null = null): Draft[] =>
+  [...body.querySelectorAll<HTMLInputElement>('[data-draft]')]
+    .filter((x) => draftContext.has(x) && (!acting || !x.dataset.draft?.startsWith(`${acting}:`)))
+    // An opened correction counts as soon as it's open, typed in or not.
+    .filter((x) =>
+      x.type === 'radio' ? x.checked : x.dataset.opened || (x.value.trim() && x.value !== x.defaultValue),
+    )
+    .map((x) => ({
+      key: x.dataset.draft ?? '',
+      asked: draftContext.get(x)?.asked,
+      value: x.type === 'radio' ? draftContext.get(x)?.reading : x.value,
+      radio: x.type === 'radio',
+      focused: x === document.activeElement,
+    }));
+/** Put drafts back after a redraw, each only where the same thing is still asked. */
+function restore(body: HTMLElement, list: Draft[], reopen = true): void {
+  const find = (d: Draft): HTMLInputElement | undefined => {
+    const matches = [...body.querySelectorAll<HTMLInputElement>('[data-draft]')].filter(
+      (x) =>
+        x.dataset.draft === d.key &&
+        draftContext.get(x)?.asked === d.asked &&
+        (d.radio ? x.type === 'radio' && draftContext.get(x)?.reading === d.value : x.type !== 'radio'),
+    );
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  for (const d of list) {
+    let n = find(d);
+    // A correction under way to a filled field: open it again for the person.
+    if (!n && !d.radio && reopen) {
+      [...body.querySelectorAll<HTMLElement>('[data-change]')]
+        .find((x) => x.dataset.change === d.key && draftContext.get(x)?.asked === d.asked)
+        ?.click();
+      n = find(d);
+    }
+    if (!n) continue;
+    if (d.radio) {
+      n.checked = true;
+      n.dispatchEvent(new Event('change'));
+    } else {
+      n.value = d.value ?? '';
+      n.dispatchEvent(new Event('input'));
+    }
+    if (d.focused) n.focus();
+  }
+}
 const placed = <T extends HTMLElement>(m: T): T => {
   queueMicrotask(() => settle(m));
   return m;
@@ -262,6 +312,20 @@ const STAMP: Record<Rung, Stamp> = {
   action: ['attn', 'Needs you'],
   blocking: ['attn', 'Blocks finalize'],
 };
+/** A correction Marque has and nobody has applied. */
+const offered = (f: Subject): boolean =>
+  (f.outcome?.kind === 'available' || f.outcome?.kind === 'generated') && !!f.outcome.result;
+/** An advisory card says what it is: a question, a correction to apply, another reading, or something to know. */
+const advisory = (f: Subject): Stamp => [
+  'act',
+  'asks' in f && f.asks
+    ? 'Question'
+    : offered(f)
+      ? 'Correction'
+      : f.outcome?.kind === 'chosen_over'
+        ? 'Alternative'
+        : 'Note',
+];
 const shapeOf = (f: Subject, r: Rung, moment?: Moment): string => (waits(f, moment) ? 'absent' : SHAPE[r]);
 function stampOf(f: Subject, r: Rung, moment?: Moment): Stamp {
   if (f.overridden) return ['quiet', 'Reported'];
@@ -271,7 +335,7 @@ function stampOf(f: Subject, r: Rung, moment?: Moment): Stamp {
   if ((r === 'action' || r === 'advisory') && f.deferred)
     return ['quiet', f.deferred === 'declined' ? 'Not my call' : 'At finalize'];
   if (waits(f, moment)) return ['quiet', 'At finalize'];
-  return STAMP[r];
+  return r === 'advisory' ? advisory(f) : STAMP[r];
 }
 
 /* ── C4 · the asks renderer ──────────────────────────────────────────── */
@@ -363,7 +427,8 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
 
   // Free answer — always (decided 16 Oct: someone must always be able to type one).
   const fld = el('div', 'mq-field');
-  const lab = el('label', null, a.field?.type === 'marking' ? 'Or type the marking' : 'Or type your answer');
+  const type = a.field?.type === 'marking' ? 'ype the marking' : 'ype your answer';
+  const lab = el('label', null, Array.isArray(a.options) && !a.options.length ? `T${type}` : `Or t${type}`);
   lab.htmlFor = `${name}-free`;
   const free = el('input', 'mono');
   free.id = `${name}-free`;
@@ -437,8 +502,8 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
     c.append(el('p', 'mq-p', 'Kept as written. Marque will report it.'));
   } else {
     // Question first (decision: style C). The question is the card; the marking is context.
-    if (f.asks) c.append(el('h3', 'mq-q', f.asks.text));
-    c.append(el('p', 'mq-p', f.says.text));
+    if (f.asks) c.append(say('h3', 'mq-q', f.asks.text));
+    c.append(say('p', 'mq-p', f.says.text));
   }
 
   // As written → result, when there is a result and it differs.
@@ -452,7 +517,8 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
   } else if (f.marking?.as_written && result && !f.overridden) {
     const was = el('div', 'mq-was');
     was.append(
-      el('span', null, 'Was'),
+      // Offered and not yet applied, the document still says it (MD-0004).
+      el('span', null, offered(f) && !answered(f) ? 'Now' : 'Was'),
       placed(mark(f.marking.as_written, { size: 'sm', help })),
       el('span', null, '→'),
     );
@@ -466,6 +532,11 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
       ),
     );
     c.append(was);
+  } else if (!f.marking?.as_written && result && !answered(f) && offered(f) && !f.overridden) {
+    // Nothing stood here: the marking is what would be added.
+    const add = el('div', 'mq-was');
+    add.append(el('span', null, 'To add'), placed(mark(result, { size: 'sm', help })));
+    c.append(add);
   } else if (!f.marking?.as_written && answered(f) && f.outcome?.result) {
     const now = el('div', 'mq-was');
     now.append(el('span', null, 'Now'), placed(mark(f.outcome.result, { size: 'sm' })));
@@ -507,13 +578,16 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
   }
 
   const foot = el('div', 'mq-foot');
-  const why = el('a', 'mq-why', 'Why?');
-  why.href = '#';
-  why.addEventListener('click', (e) => {
-    e.preventDefault();
-    host.onHelp?.({ kind: 'why', finding: f, rung: r, anchor: why });
-  });
-  foot.append(why);
+  // "Why?" is there when there is more to say than the card already does.
+  if (f.says.citation || f.says.caveat || f.outcome?.because || f.outcome?.readings?.length || r === 'noticeable') {
+    const why = el('a', 'mq-why', 'Why?');
+    why.href = '#';
+    why.addEventListener('click', (e) => {
+      e.preventDefault();
+      host.onHelp?.({ kind: 'why', finding: f, rung: r, anchor: why });
+    });
+    foot.append(why);
+  }
   const ct = cite(f.says.citation, host);
   if (ct) foot.append(ct);
   // Back to what Marque said: "Change my answer", "Undo" on a choice the
@@ -532,13 +606,12 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
     foot.append(button('ghost', 'Keep as written', () => host.onAct?.(f, 'kept_as_written')));
   // Available or generated: Marque has the fix and the person applies it (CONTRACT: available → apply); the host
   // writes it. A generated proposal is never shown as applied (MD-0004).
-  const offered = f.outcome?.kind === 'available' || f.outcome?.kind === 'generated';
-  if (canWriteDocument(host) && offered && f.outcome?.result && !answered(f) && !f.overridden) {
+  if (canWriteDocument(host) && offered(f) && !answered(f) && !f.overridden) {
     const acts = el('div', 'mq-acts');
     acts.append(button('act', 'Apply', () => host.onAct?.(f, 'answered', { apply: true })));
     c.append(acts);
   }
-  c.append(foot);
+  if (foot.childElementCount) c.append(foot);
   return c;
 }
 
@@ -569,7 +642,8 @@ export function row(f: Subject, host: Host = {}, doc?: Doc | null): HTMLDivEleme
   li.setAttribute('role', 'button');
   if (!host.narrow) li.setAttribute('aria-expanded', 'false');
   li.append(el('span', 'where', where(f)));
-  const what = el('div', 'what', f.asks ? f.asks.text : f.says.text);
+  const what = el('div', 'what');
+  what.append(say('div', 'say', f.asks ? f.asks.text : f.says.text));
   const m = f.outcome?.result || f.marking?.as_written;
   if (m) what.append(mark(m, { form: 'folded', size: 'xs' }));
   li.append(what);
@@ -645,6 +719,13 @@ const due = (a: ArtifactView): boolean =>
   a.state === 'absent_but_required' && !!a.derived_value && a.fixability === 'fixable';
 /** No automatic artifact placement can be confirmed by a read-only host. */
 const unwritable = (doc: Doc, host: Host): number => (host.readOnly ? doc.document.artifacts.filter(due).length : 0);
+/** What a write is confirmed against: the engine's verdict where there is one, as `effectiveReady` reads it. */
+const confirmedAgainst = (doc: Doc): EvaluationBasis | null | undefined => {
+  const verdict = doc.document.native_document_readiness;
+  return isParsedNativeDocumentReadiness(verdict)
+    ? documentReadinessEvaluationBasis(verdict)
+    : doc.document.evaluation?.basis;
+};
 /** Read-only, nothing can be written, so a due artifact holds the document up. */
 const unconfirmedWrites = (doc: Doc, host: Host): string[] =>
   [
@@ -654,7 +735,7 @@ const unconfirmedWrites = (doc: Doc, host: Host): string[] =>
       ...doc.document.artifacts.filter(due).map((a) => a.id),
     ]),
   ].filter((token) => {
-    const basis = doc.document.evaluation?.basis;
+    const basis = confirmedAgainst(doc);
     const confirmation = basis && writeConfirmationToken(token, basis);
     return !confirmation || !(host.confirmedWrites ?? []).includes(confirmation);
   });
@@ -672,7 +753,7 @@ const holding = (doc: Doc, host: Host = {}): string[] => [
     ...unconfirmedWrites(doc, host),
     ...(host.requiredAcceptanceChecks ?? [])
       .filter((id) => {
-        const basis = doc.document.evaluation?.basis;
+        const basis = confirmedAgainst(doc);
         const confirmation = basis && writeConfirmationToken(id, basis);
         return !confirmation || host.acceptanceChecks?.[id] !== confirmation;
       })
@@ -691,8 +772,13 @@ export function status(doc: Doc | null, host: Host = {}): HTMLDivElement {
     s.append(el('span', 'mq-ui', '—'), el('span', 'mq-stamp quiet', ENGINE[host.engine ?? ''] || 'Not checked'));
     return s;
   }
-  const banner = doc.document.artifacts.find((a) => a.kind === 'front_marking');
-  if (banner && isMarking(banner.derived_value)) s.append(placed(mark(banner.derived_value, { size: 'lg' })));
+  // One marking speaks for the document only when every page has the same one.
+  const banners = doc.document.artifacts.flatMap((a) =>
+    a.kind === 'front_marking' && isMarking(a.derived_value) ? [a.derived_value] : [],
+  );
+  const text = (m: MarkingLike): string => (typeof m === 'string' ? m : m.text);
+  if (banners[0] && banners.every((b) => text(b) === text(banners[0]!)))
+    s.append(placed(mark(banners[0], { size: 'lg' })));
 
   const g = sections(doc, host.moment);
   const overrides = doc.findings.filter((f) => f.overridden).length;
@@ -1167,6 +1253,13 @@ function history(doc: Doc, log: readonly LogEntry[], host: Host): HTMLElement {
       if (canWriteDocument(host)) end.append(button('ghost', 'Take back', () => host.onAct?.(x, 'changed', null)));
       li.append(end);
     }
+    // Written, and so no longer a finding: what it replaced can still go back.
+    const gone = x ? undefined : doc.document.withdrawn?.find((w) => w.id === e.id && w.written);
+    if (last && gone && host.onTakeBack && canWriteDocument(host) && !e.value?.fields && e.value != null) {
+      const end = el('div', 'end');
+      end.append(button('ghost', 'Take back', () => host.onTakeBack?.(gone)));
+      li.append(end);
+    }
     rows.append(li);
   });
   return rows;
@@ -1400,10 +1493,12 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
   if (notices.length && findings) out.append(noticeSection(notices, host));
 
   const foot = el('div', 'mq-pane-foot');
+  // Only what this host can do: a button that does nothing is worse than none.
+  const { onGate, onLookup, onReceipt } = host;
   foot.append(
-    button('ghost', 'Check before sending', () => host.onGate?.()),
-    button('ghost', 'Look up a code', (e) => host.onLookup?.(e.currentTarget as HTMLElement)),
-    button('ghost', 'Receipt', () => host.onReceipt?.()),
+    ...(onGate ? [button('ghost', 'Check before sending', () => onGate())] : []),
+    ...(onLookup ? [button('ghost', 'Look up a code', (e) => onLookup(e.currentTarget as HTMLElement))] : []),
+    ...(onReceipt ? [button('ghost', 'Receipt', () => onReceipt())] : []),
   );
   p.append(foot);
   return p;
@@ -1465,7 +1560,7 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
   const [tone, word] = artStamp(a, r, host.moment);
   head.append(el('span', `mq-stamp ${tone}`, word));
   c.append(head);
-  c.append(el('p', 'mq-p', a.says.text));
+  c.append(say('p', 'mq-p', a.says.text));
   if (a.derived_value) {
     // Typed notice content isn't a marking: its words are the host's to show. Either way it can be applied.
     c.append(
@@ -1607,16 +1702,18 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
     c.append(dep);
   }
   const foot = el('div', 'mq-foot');
-  const why = el('a', 'mq-why', a.derivation ? 'How Marque got here' : 'Why?');
-  why.href = '#';
-  why.addEventListener('click', (e) => {
-    e.preventDefault();
-    host.onHelp?.({ kind: a.derivation ? 'derivation' : 'why', artifact: a, anchor: why });
-  });
-  foot.append(why);
+  if (a.derivation || a.says.citation || a.says.caveat) {
+    const why = el('a', 'mq-why', a.derivation ? 'How Marque got here' : 'Why?');
+    why.href = '#';
+    why.addEventListener('click', (e) => {
+      e.preventDefault();
+      host.onHelp?.({ kind: a.derivation ? 'derivation' : 'why', artifact: a, anchor: why });
+    });
+    foot.append(why);
+  }
   const ct = cite(a.says.citation, host);
   if (ct) foot.append(ct);
-  c.append(foot);
+  if (foot.childElementCount) c.append(foot);
   return c;
 }
 
@@ -1728,14 +1825,25 @@ function leftOut(rows: readonly NativeImpliedNotWritten[]): string[] {
       : `${n} markings leave out ${what === 'something it must say' ? 'something they must say' : what}.`,
   );
 }
+/** What the verdict says of the markings themselves, when no card asks for the person. */
+function markingLines(doc: Doc, status: NativeReadinessStatus | null): string[] {
+  if (status === 'incomplete')
+    return [
+      'Marque could not finish checking the markings. Rewrite any marking it can’t read, or ask your security office.',
+    ];
+  return status === 'not_ready' && doc.findings.some((f) => offered(f) && !answered(f))
+    ? ['Some markings are still wrong. Apply the corrections Marque offers, or fix them by hand.']
+    : [];
+}
 /** What the engine's verdict says the document still lacks, in plain words: its page banners, its authority block
  *  lines, its required warnings and notices, and what its markings leave out. */
-function missingPieces(doc: Doc, host: Host): { pieces: string[]; left: string[] } {
-  const none = { pieces: [], left: [] };
+function missingPieces(doc: Doc, host: Host): { markings: string[]; pieces: string[]; left: string[] } {
+  const none = { markings: [], pieces: [], left: [] };
   const verdict = doc.document.native_document_readiness;
   if (!isParsedNativeDocumentReadiness(verdict)) return none;
   const implied = verdict.implied_not_written ?? [];
-  if (!verdict.missing_pieces.length && !implied.length) return none;
+  const markings = markingLines(doc, verdict.marking_findings);
+  if (!verdict.missing_pieces.length && !implied.length && !markings.length) return none;
   // A verdict on another revision may name a piece the person has since written: say nothing it cannot stand behind.
   const basis = documentReadinessEvaluationBasis(verdict);
   if (basis === null || !sameOperativeBasis(basis, host.currentBasis)) return none;
@@ -1746,10 +1854,14 @@ function missingPieces(doc: Doc, host: Host): { pieces: string[]; left: string[]
     ...[...new Set(lines)].map((line) => AUTHORITY_LINE[line]),
     ...missingNoticeLines(verdict),
   ];
-  return { pieces, left: leftOut(implied) };
+  return { markings, pieces, left: leftOut(implied) };
 }
 
-function lacksHeading(missing: number, notices: number, left: number): string {
+function lacksHeading(markings: number, missing: number, notices: number, left: number): string {
+  if (markings)
+    return missing || left
+      ? 'Not ready. The markings need work, and the document is missing pieces.'
+      : 'Not ready. The markings need work.';
   if (left) {
     return missing
       ? 'Not ready. The document is missing pieces it has to have.'
@@ -1786,8 +1898,8 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
     const stuck = unwritable(doc, host);
     const isReady = ready(doc, h);
     const outstanding = holding(doc, host).length;
-    const { pieces, left } = isReady ? { pieces: [], left: [] } : missingPieces(doc, h);
-    const missing = [...pieces, ...left];
+    const { markings, pieces, left } = isReady ? { markings: [], pieces: [], left: [] } : missingPieces(doc, h);
+    const missing = [...markings, ...pieces, ...left];
     g.append(
       el(
         'h3',
@@ -1801,7 +1913,7 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
               : outstanding
                 ? `Not ready. ${plural(outstanding, 'write or check is', 'writes or checks are')} waiting for confirmation.`
                 : missing.length
-                  ? lacksHeading(pieces.length, notices.filter((v) => v.must).length, left.length)
+                  ? lacksHeading(markings.length, pieces.length, notices.filter((v) => v.must).length, left.length)
                   : 'Not ready. Marque needs to check the current document and confirm that changes were saved.',
       ),
     );
@@ -1832,6 +1944,27 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
   }
   if (notices.length) g.append(noticeSection(notices, h));
   return g;
+}
+
+/**
+ * Draw the gate in `root`, or draw it again after an act or a new review: what was typed and not sent stays, and
+ * focus stays on the card it was on. Once that card is settled, focus goes to the heading, which says what is left.
+ */
+export function showGate(root: HTMLElement, doc: Doc, host: Host = {}): void {
+  const within = root.contains(document.activeElement);
+  const key = (c: HTMLElement | null | undefined) => c?.dataset.finding ?? c?.dataset.artifact;
+  const CARD = '[data-finding], [data-artifact]';
+  const on = key(document.activeElement?.closest<HTMLElement>(CARD));
+  const kept = drafts(root);
+  const next = gate(doc, host);
+  root.replaceChildren(next);
+  // A field just filled in is not opened again.
+  restore(root, kept, false);
+  if (!within || root.contains(document.activeElement)) return;
+  const heading = next.querySelector<HTMLElement>('.mq-q');
+  heading?.setAttribute('tabindex', '-1');
+  const card = on ? [...next.querySelectorAll<HTMLElement>(CARD)].find((c) => key(c) === on) : null;
+  (card?.querySelector<HTMLElement>('input') ?? card?.querySelector<HTMLElement>('button') ?? heading)?.focus();
 }
 
 /* ── C11 · derivation panel ──────────────────────────────────────────── */
@@ -2110,6 +2243,7 @@ export function mount(
     onAct: host.onAppend
       ? (f: Subject, act: Act, value: ActValue | null = null) => void submitAct(f, act, value)
       : undefined,
+    onTakeBack: host.onAppend ? (x) => void submit(x.id, 'changed', null, x.about) : undefined,
   };
 
   /** The undo window: for UNDO_MS after an act, the card's place says what was done and offers Undo.
@@ -2294,51 +2428,6 @@ export function mount(
       : '';
   let appendRetryable = !!pendingRequest;
   let appendInFlight: string | null = null;
-  const drafts = (): Draft[] =>
-    [...body.querySelectorAll<HTMLInputElement>('[data-draft]')]
-      .filter((x) => draftContext.has(x) && (!acting || !x.dataset.draft?.startsWith(`${acting}:`)))
-      // An opened correction counts as soon as it's open, typed in or not.
-      .filter((x) =>
-        x.type === 'radio' ? x.checked : x.dataset.opened || (x.value.trim() && x.value !== x.defaultValue),
-      )
-      .map((x) => ({
-        key: x.dataset.draft ?? '',
-        asked: draftContext.get(x)?.asked,
-        value: x.type === 'radio' ? draftContext.get(x)?.reading : x.value,
-        radio: x.type === 'radio',
-        focused: x === document.activeElement,
-      }));
-  function restore(list: Draft[]): void {
-    const find = (d: Draft): HTMLInputElement | undefined => {
-      const matches = [...body.querySelectorAll<HTMLInputElement>('[data-draft]')].filter(
-        (x) =>
-          x.dataset.draft === d.key &&
-          draftContext.get(x)?.asked === d.asked &&
-          (d.radio ? x.type === 'radio' && draftContext.get(x)?.reading === d.value : x.type !== 'radio'),
-      );
-      return matches.length === 1 ? matches[0] : undefined;
-    };
-    for (const d of list) {
-      let n = find(d);
-      // A correction under way to a filled field: open it again for the person.
-      if (!n && !d.radio) {
-        [...body.querySelectorAll<HTMLElement>('[data-change]')]
-          .find((x) => x.dataset.change === d.key && draftContext.get(x)?.asked === d.asked)
-          ?.click();
-        n = find(d);
-      }
-      if (!n) continue;
-      if (d.radio) {
-        n.checked = true;
-        n.dispatchEvent(new Event('change'));
-      } else {
-        n.value = d.value ?? '';
-        n.dispatchEvent(new Event('input'));
-      }
-      if (d.focused) n.focus();
-    }
-  }
-
   // `fresh`: the person just acted, so what they had in the form went with it.
   let parked: Draft[] = [];
   let writeAuthorityRevoked = false;
@@ -2346,7 +2435,7 @@ export function mount(
   function draw(focusId?: string | null, { fresh = false }: { fresh?: boolean } = {}): void {
     if (dead) return;
     // While History shows, what was picked or typed on Findings is held for when it comes back.
-    const got = fresh ? [] : body.querySelector('.mq-history') ? parked : drafts();
+    const got = fresh ? [] : body.querySelector('.mq-history') ? parked : drafts(body, acting);
     const kept = cur.tab === 'history' ? [] : got;
     parked = cur.tab === 'history' ? got : [];
     const v = cur.doc && docView(cur.doc, cur.state);
@@ -2396,7 +2485,7 @@ export function mount(
     if (kept.length)
       queueMicrotask(() =>
         queueMicrotask(() => {
-          if (gen === mine) restore(kept);
+          if (gen === mine) restore(body, kept);
         }),
       );
   }
@@ -2477,7 +2566,15 @@ export function mount(
     await submitAppend(pendingRequest, target);
   }
 
-  async function submitAct(f: Subject, act: Act, value: ActValue | null): Promise<void> {
+  const submitAct = (f: Subject, act: Act, value: ActValue | null): Promise<void> =>
+    submit(f.id, act, value, snapshot(f), f);
+  async function submit(
+    id: string,
+    act: Act,
+    value: ActValue | null,
+    about: Snapshot | undefined,
+    original?: Subject,
+  ): Promise<void> {
     if (
       writeAuthorityRevoked ||
       (cur.doc && ('native_evaluation' in cur.doc.document || 'native_semantic_results' in cur.doc.document))
@@ -2497,14 +2594,14 @@ export function mount(
     const binding = currentAppendBinding() ?? undefined;
     const request = disclosedAppendRequest({
       requestId: newActRequestId(),
-      id: f.id,
+      id,
       act,
       value: value == null ? value : structuredClone(value),
       at: new Date().toISOString(),
-      about: snapshot(f),
+      about,
       ...(binding && { binding }),
     });
-    await submitAppend(request, f);
+    await submitAppend(request, original);
   }
 
   async function submitAppend(request: ActAppendRequest, original?: Subject): Promise<void> {
@@ -2624,7 +2721,8 @@ export function mount(
     const inPane = body.contains(document.activeElement);
     recent?.end();
     if (back) {
-      cur.open = entry.id;
+      // A field filled in at the gate has its card open there already.
+      if (inPane || !entry.value?.fields) cur.open = entry.id;
       cur.tab = 'findings';
     } else {
       cur.open = null;
@@ -2670,7 +2768,8 @@ export function mount(
       if (added) root.classList.remove('mq');
       if (mirrors && mine) root.removeAttribute('data-mq-theme');
     },
-    update({ linted: upTo, seq, open, actBinding, ...next }: Update) {
+    update({ linted: upTo, seq, open, actBinding, state: recorded, ...next }: Update) {
+      if (recorded) adoptHostState(recorded);
       // A lint that began before the one already shown is stale: keep the newer document.
       // `seq` orders lints that began at the same point in the log. A stale lint's
       // failure is as stale as its document: neither replaces the newer one.
