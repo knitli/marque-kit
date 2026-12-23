@@ -43,7 +43,8 @@ type Fixture =
   | 'control-use'
   | 'wrong-markings'
   | 'leading-slashes'
-  | 'house-settings';
+  | 'house-settings'
+  | 'foreign-controls';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -349,6 +350,32 @@ void test('a control out of place says what to remove or write, and a country in
   const [both] = rows('country_in_both_lists');
   assert.equal(both?.attention?.needs_person, 'required');
   assert.equal(both?.attention?.blocks, 'finalize');
+});
+
+void test('a U.S. control on a foreign portion is an error, a warning or a question', () => {
+  const items = read(raw('foreign-controls')).items;
+  const rows = (template: string) => items.filter((f) => f.template === template);
+  assert.deepEqual(
+    rows('us_control_on_foreign').map((f) => [f.lane, f.severity]),
+    [['portion', 'error']],
+  );
+  assert.deepEqual(
+    rows('relido_on_foreign').map((f) => [f.lane, f.severity, f.facts.write_noforn]),
+    [
+      ['portion', 'error', true],
+      ['portion', 'warning', false],
+    ],
+  );
+  const asked = rows('us_information_question');
+  assert.deepEqual(
+    asked.map((f) => [f.facts.sci === null, f.facts.proposal, f.attention?.blocks]),
+    [
+      [true, false, 'never'],
+      [false, true, 'never'],
+    ],
+  );
+  const row = asked[0]!;
+  assert.deepEqual(usInformationAnswerFor(row, 'present'), { scope_id: row.anchor.scope_id, answer: 'present' });
 });
 
 void test('RELIDO beside a control that rules it out is an error that says what to write', () => {
