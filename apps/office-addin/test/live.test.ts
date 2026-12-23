@@ -232,3 +232,28 @@ void test('an authority block already written takes newer values in place', asyn
   assert.deepEqual(word.text('body'), [...newer, '(S) One.']);
   assert.deepEqual([again!.text, again!.was], [`${newer.join('\n')}\n`, `${CAB.join('\n')}\n`]);
 });
+
+void test('a banner is taken back whole when the body ends with an empty paragraph', async () => {
+  const word = new FakeWord([{ body: ['', '(S) One.', ''] }]);
+  word.install(globalThis as unknown as Record<string, unknown>);
+  let parts = await readWord();
+  const text = textOf(parts);
+  const put = await writeWord(
+    parts,
+    plan(parts, [
+      { id: 'banner', start: 0, end: 0, text: 'SECRET\n\n' },
+      { id: 'banner', start: size(text), end: size(text), text: '\n\nSECRET' },
+    ]),
+  );
+  assert.deepEqual([word.text('header'), word.text('footer'), put.length], [['SECRET'], ['SECRET'], 2]);
+  parts = await readWord();
+  await writeWord(
+    parts,
+    plan(
+      parts,
+      put.map(({ id, start, end }) => ({ id, start, end, text: '' })),
+    ),
+  );
+  assert.deepEqual([word.text('header'), word.text('footer')], [[''], ['']]);
+  assert.deepEqual(word.text('body'), ['', '(S) One.', '']);
+});

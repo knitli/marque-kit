@@ -166,14 +166,22 @@ function addition(parts: readonly Part[], { id, start, text }: TextEdit): Change
 
 /** Whole paragraphs and the break beside them: added lines taken back, or written again with newer words. */
 function whole(parts: readonly Part[], { start, end, text }: TextEdit): Change | null {
-  const all = lines(parts).filter((l) => {
+  // The break is before the lines or after them. An empty paragraph on its far side is not part of the edit.
+  const read = encoder.encode(textOf(parts));
+  const breaks = (at: number): boolean => read[at] === 0x0a || read[at] === 0x0c;
+  const from = breaks(start) ? start + 1 : start;
+  const to = from === start ? end - 1 : end;
+  if (from === start && !breaks(to)) return null;
+  const spans = lines(parts).map((l) => {
     const at = startOf(parts, l)!;
-    return at >= start && at + bytes(words(parts, l)) <= end;
+    return { l, at, end: at + bytes(words(parts, l)) };
   });
-  const size = all.reduce((n, l) => n + bytes(words(parts, l)) + 1, 0);
-  const [first] = all;
-  if (!first || size !== end - start || all.at(-1)!.paragraph - first.paragraph !== all.length - 1) return null;
-  if (all.some((l) => l.part !== first.part)) return null;
+  const own = spans.filter((x) => x.at >= from && x.end <= to);
+  if (own[0]?.at !== from || own.at(-1)!.end !== to) return null;
+  const all = own.map((x) => x.l);
+  const first = all[0]!;
+  // One run of paragraphs in one part, so a count says which.
+  if (all.some((l, i) => l.part !== first.part || l.paragraph !== first.paragraph + i)) return null;
   const texts = text.split('\n').filter((t) => t.trim());
   if (!texts.length) return { do: 'remove', ...first, count: all.length };
   return texts.length === all.length ? { do: 'rewrite', ...first, texts } : null;
