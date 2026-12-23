@@ -23,6 +23,10 @@ const SAMPLES: Record<string, string> = {
     'SECRET//FGI AUS GBR//NOFORN',
     '7. (SX//NF) A source is available for further questions.',
   ),
+  'A mistyped country': marked(
+    'SECRET//FGI AUS GBR//NOFORN',
+    '7. (S//REL TO USA, CAN, GBB) A partner asked for a copy of this summary.',
+  ),
   'Two pages': `${marked('SECRET//FGI AUS GBR//NOFORN')}\f7. (C//NF) This second page has no banner.`,
 };
 

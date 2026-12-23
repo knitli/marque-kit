@@ -404,7 +404,7 @@ class Reader {
     const asked = [...this.questions.values()].flatMap((q) => q.places);
     for (const x of this.offered.repairs) {
       const at = spanOf(x.span);
-      if ((x.choices?.length ?? 0) > 1 && !asked.some((p) => overlaps(p, at)))
+      if (x.change === 'needs_person' && (x.choices?.length ?? 0) > 1 && !asked.some((p) => overlaps(p, at)))
         this.damaged(
           at,
           x.choices!,

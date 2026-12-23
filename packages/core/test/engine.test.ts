@@ -387,83 +387,94 @@ void test('a damaged marking Marque can put right is a correction, not a questio
     [
       ['(S/NF)', '(S//NF)', null],
       ['(S//NF', '(S//NF)', null],
-      ['(SECERT//NF)', '(SECRET//NF)', null],
-      ['(S//NOFRON)', '(S//NOFORN)', null],
+      ['(SECERT//NF)', '(S//NF)', null],
+      ['(S//NOFRON)', '(S//NF)', null],
     ],
   );
   assert.equal(s.review.sure.length, 4);
   assert.equal(s.ready, false);
   for (const id of s.review.sure) s.act(id, { apply: true });
   await s.write();
-  assert.match(s.text, /\(S\/\/NF\) One/);
-});
-
-/** The unread marking's tape, answered as a build that offers `repair` for it would. */
-async function damaged(repair: Record<string, unknown>): Promise<EngineCalls> {
-  const calls = await tape('unread');
-  const at = { start: '16', end: '24' };
-  return {
-    ...calls,
-    check: async (text, body) => {
-      const said = JSON.parse(await calls.check(text, body));
-      for (const r of said.findings.findings?.items ?? said.findings.items)
-        if (r.template === 'unread') Object.assign(r, { template: 'damaged_marking', severity: 'error', facts: {} });
-      return JSON.stringify(said);
-    },
-    proposals: async (text, body) => {
-      const said = JSON.parse(await calls.proposals(text, body));
-      if (text.includes('(SX//NF)')) said.repairs = [{ span: at, ...repair }];
-      return JSON.stringify(said);
-    },
-  };
-}
-const damagedPage = page('SECRET//NOFORN', '(SX//NF) One.', '(S//NF) Two.');
-
-void test('a damaged marking that could mean several things is asked about, and the pick is written', async () => {
-  const s = await Session.open(
-    await damaged({ change: 'needs_person', becomes: '(S//NF)', choices: ['(S//NF)', '(C//NF)'], sentry_pick: true }),
-    damagedPage,
-  );
-  const q = s.find('damaged_marking');
-  assert.equal(q.needs_person, 'required');
-  assert.equal(q.anchor?.portion, 1);
-  // It can't be signed off as it stands: every choice is a marking, or the person types one.
-  const options = q.asks?.options as { result?: { text: string }; asserts?: unknown }[];
-  assert.deepEqual(
-    options.map((o) => [o.result?.text, o.asserts]),
-    [
-      ['(S//NF)', undefined],
-      ['(C//NF)', undefined],
-    ],
-  );
-  assert.equal(q.asks?.free_answer, true);
-  assert.equal(s.review.sure.length, 0);
-  s.pick(q, 0);
-  await s.write();
-  assert.match(s.text, /\(S\/\/NF\) One/);
+  assert.match(s.text, /\(S\/\/NF\) One\.\n\n\(S\/\/NF\) Two\.\n\n\(S\/\/NF\) Three\.\n\n\(S\/\/NF\) Four\./);
   assert.equal(s.ready, true);
 });
 
+void test('a damaged marking that could mean several things is asked about, and the pick is written', async () => {
+  const s = await Session.open(
+    await tape('damaged-choices'),
+    page('SECRET//NOFORN', '(S//EODIS) One.', '(S//NF) Two.'),
+  );
+  const [q, ...more] = s.review.doc.findings.filter((f) => f.asks);
+  assert.equal(more.length, 0);
+  assert.equal(q?.needs_person, 'required');
+  assert.equal(q?.anchor?.portion, 1);
+  // It can't be signed off as it stands: every choice is a marking, or the person types one.
+  const options = q!.asks!.options as { result?: { text: string }; asserts?: unknown }[];
+  assert.deepEqual(
+    options.map((o) => [o.result?.text, o.asserts]),
+    [
+      ['(S//XD)', undefined],
+      ['(S//ND)', undefined],
+    ],
+  );
+  assert.equal(q!.asks!.free_answer, true);
+  assert.equal(s.review.sure.length, 0);
+  assert.equal(s.ready, false);
+  s.pick(q!, 1);
+  await s.write();
+  assert.match(s.text, /\(S\/\/ND\) One/);
+});
+
+void test('a mistyped country offers each country it is close to', async () => {
+  const s = await Session.open(await tape('damaged-choices'), page('SECRET', '(S//REL TO USA, CAN, GBB) One.'));
+  const q = s.review.doc.findings.find((f) => f.anchor?.portion === 1 && f.asks);
+  assert.deepEqual(
+    (q!.asks!.options as { result?: { text: string } }[]).map((o) => o.result?.text),
+    ['GBR', 'GAB', 'GMB', 'GNB'].map((c) => `(S//REL TO USA, CAN, ${c})`),
+  );
+  assert.equal(q!.marking?.as_written?.text, '(S//REL TO USA, CAN, GBB)');
+});
+
+void test('an unattended check picks for itself, so the kit shows a correction and asks nothing', async () => {
+  const text = page('SECRET', '(S//REL TO USA, CAN, GBB) One.');
+  const { review: r } = await Session.open(await tape('damaged-choices'), text, { mode: 'sentry' });
+  const f = r.doc.findings.find((x) => x.anchor?.portion === 1);
+  assert.deepEqual([f?.asks, f?.outcome.result?.text], [null, '(S//REL TO USA, CAN)']);
+  assert.ok(r.sure.includes(f!.id));
+});
+
 void test('a damaged marking with one likely meaning is a correction to put in', async () => {
-  for (const [repair, sure] of [
-    [{ change: 'sure', becomes: '(S//NF)' }, 1],
-    [{ change: 'needs_person', becomes: '(S//NF)', choices: ['(S//NF)'] }, 0],
-  ] as const) {
-    const s = await Session.open(await damaged(repair), damagedPage);
-    const f = s.find('damaged_marking');
-    assert.deepEqual([f.asks, f.outcome.result?.text, s.review.sure.length], [null, '(S//NF)', sure]);
-  }
+  const s = await Session.open(await tape('damaged-choices'), page('SECRET', '(S NF) One.'));
+  const f = s.find('damaged_marking');
+  assert.deepEqual([f.asks, f.outcome.result?.text, s.review.sure.includes(f.id)], [null, '(S//NF)', true]);
 });
 
 void test('the choices of a repair are held to their shape', async () => {
+  const text = page('SECRET', '(S NF) One.');
+  const calls = await tape('damaged-choices');
   const base = { change: 'needs_person', becomes: '(S//NF)' };
+  const with_ = (repair: Record<string, unknown>): Promise<unknown> =>
+    Session.open(
+      {
+        ...calls,
+        proposals: async (t, body) => {
+          const said = JSON.parse(await calls.proposals(t, body));
+          said.repairs = [{ span: said.repairs[0].span, ...repair }];
+          return JSON.stringify(said);
+        },
+      },
+      text,
+    );
+  await with_({ ...base, choices: ['(S//NF)'] });
   for (const bad of [
     { ...base, choices: [] },
     { ...base, choices: ['(S//NF)', '(S//NF)'] },
     { ...base, choices: ['(U)', '(C)', '(S)', '(TS)', '(R)'] },
     { ...base, change: 'sure', choices: ['(S//NF)'] },
+    { ...base, change: 'sure', sentry_pick: true },
+    { ...base, choices: ['(S//NF)'], sentry_pick: true },
     { ...base, sentry_pick: false },
     { ...base, picked: true },
   ])
-    await assert.rejects(Session.open(await damaged(bad), damagedPage), JSON.stringify(bad));
+    await assert.rejects(with_(bad), JSON.stringify(bad));
 });
