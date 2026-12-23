@@ -41,6 +41,7 @@ import type {
   MarkingInput,
   NeedsPerson,
   Reading,
+  Says,
   State,
 } from './types.ts';
 
@@ -234,6 +235,11 @@ const attention = (rows: readonly NativeMarkingFinding[]): { needs_person: Needs
 
 const sentences = (rows: readonly NativeMarkingFinding[]): string =>
   [...new Set(rows.map((r) => r.says.text))].join(' ');
+/** What a card made from these rows says, with the first passage of the manual that any of them rests on. */
+const said = (rows: readonly NativeMarkingFinding[], text = sentences(rows)): Says => {
+  const citation = rows.find((r) => r.citation)?.citation;
+  return { text, ...(citation ? { citation } : {}) };
+};
 const held = (rows: NativeMarkingFinding['asks']): string => {
   const items = rows?.items ?? [];
   const list = items.map((i) => i.value).join(', ');
@@ -423,7 +429,7 @@ class Reader {
   private question(
     template: string,
     s: Span,
-    q: { kind: string; text: string; says: string; options: Reading[]; field: AskField },
+    q: { kind: string; text: string; says: Says; options: Reading[]; field: AskField },
     at: { needs_person: NeedsPerson; blocks: Blocks },
     places: Span[] = [s],
     as_written: MarkingInput | null = this.written(s),
@@ -433,7 +439,7 @@ class Reader {
       rule: { scheme: 'capco', predicate: template },
       anchor: this.anchor(s),
       marking: { as_written, shape: as_written ? 'recognized' : 'absent' },
-      says: { text: q.says, template },
+      says: { ...q.says, template },
       outcome: { kind: 'needs_fact', result: null },
       asks: { kind: q.kind, text: q.text, options: q.options, field: q.field, free_answer: true },
       ...at,
@@ -482,7 +488,7 @@ class Reader {
         {
           kind: `holds ${items(first)}`,
           text: `Does a portion on this page hold ${what}?`,
-          says: first.says.text,
+          says: said(same, first.says.text),
           options,
           field: BANNER,
         },
@@ -510,7 +516,7 @@ class Reader {
             text: `Does this portion hold ${held(r.asks)}?`,
             options: [reading(`Yes. This portion holds ${held(r.asks)}.`, { says: 'holds', at: 'row' })],
           };
-    this.question(r.template, s, { ...q, says: r.says.text, field }, attention([r])).rows.set('row', r);
+    this.question(r.template, s, { ...q, says: said([r]), field }, attention([r])).rows.set('row', r);
   }
 
   private critical(r: NativeMarkingFinding): void {
@@ -523,7 +529,7 @@ class Reader {
     this.question(
       r.template,
       s,
-      { kind: 'not_marking', text: 'Is this a marking?', says: r.says.text, options, field: PORTION },
+      { kind: 'not_marking', text: 'Is this a marking?', says: said([r]), options, field: PORTION },
       attention([r]),
     ).rows.set('row', r);
   }
@@ -538,7 +544,7 @@ class Reader {
       {
         kind: 'sign_off',
         text: 'What should this marking say?',
-        says: r.says.text,
+        says: said([r]),
         options: [reading('I checked it. Leave it as it is written.', { says: 'sign_off' })],
         field: PORTION,
       },
@@ -554,7 +560,10 @@ class Reader {
       {
         kind: 'portion_marking',
         text: 'What should this marking say?',
-        says: sentences(rows) || 'This marking is not written correctly, and it could mean more than one thing.',
+        says: said(
+          rows,
+          sentences(rows) || 'This marking is not written correctly, and it could mean more than one thing.',
+        ),
         options: choices.map((text) => ({ reading: 'Write it this way.', result: { text } })),
         field: PORTION,
       },
@@ -576,7 +585,7 @@ class Reader {
         {
           kind: 'portion_marking',
           text: 'What portion marking does this text need?',
-          says: r.says.text,
+          says: said([r]),
           options: [],
           field: PORTION,
         },
@@ -595,7 +604,7 @@ class Reader {
       {
         kind: 'portion_marking',
         text: 'What should this portion marking say?',
-        says: r.says.text,
+        says: said([r]),
         options: result ? [{ reading: 'Write it as Marque corrected it.', result }] : [],
         field: PORTION,
       },
@@ -628,6 +637,7 @@ class Reader {
         anchor: this.anchor(s),
         marking: { as_written: s.start === s.end ? null : this.written(s), shape: 'recognized' },
         says: {
+          ...said(rows),
           text: [
             sentences(rows) || fallback,
             ...(lost
@@ -706,7 +716,7 @@ class Reader {
       rule: { scheme: 'capco', predicate: r.template },
       anchor: quoted ? this.anchor(span) : { kind: 'page', page: this.page(span.start), span: [span.start, span.end] },
       ...(quoted && s.end - s.start <= 200 ? { marking: { as_written: this.written(s), shape: 'recognized' } } : {}),
-      says: { text: r.says.text, template: r.template },
+      says: { ...said([r]), template: r.template },
       outcome: { kind: r.attention?.outcome === 'covered_by' ? 'covered_by' : 'withheld', result: null },
       asks: null,
       ...attention([r]),

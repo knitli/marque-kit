@@ -976,6 +976,8 @@ export type NativeFindingFact =
 export type NativeFindingAsk =
   | { items: NativeHeldItem[]; answer: NativeHoldAnswer['answer']; scope_id: string }
   | { items: []; answer: 'present_or_absent'; scope_id: string };
+/** Where the manual states a finding's rule: `H.8`, page 145, and the manual's words, verbatim. */
+export type NativeFindingCitation = { source: 'capco_2016'; section: string; page: number; short: string };
 /**
  * One banner, portion or authority block finding. `says.text` is the sentence `marque check` prints, without line
  * numbers and without quoting the source: the host quotes the marking at `anchor.span`. The rung is the kit's to
@@ -995,6 +997,11 @@ export type NativeMarkingFinding = {
   } | null;
   anchor: { scope_id: string | null; span: NativeFindingSpan };
   says: { text: string };
+  /**
+   * The passage of the CAPCO manual the finding rests on, in the manual's own words. Null when no passage states the
+   * rule; an engine from before citations leaves it out.
+   */
+  citation?: NativeFindingCitation | null;
   /** For a banner classification finding, the level the banner line should say. */
   proposed_level: string | null;
   facts: { readonly [name: string]: NativeFindingFact };
@@ -1287,12 +1294,20 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
     if (l.declassify_on !== null) documentPlace(l.declassify_on, `${at}.declassify_on`, bound);
   });
 }
+function findingCitation(x: unknown, where: string): NativeFindingCitation {
+  const o = keys(x, ['source', 'section', 'page', 'short'], where);
+  const section = str(o.section, `${where}.section`);
+  if (!/^[A-H](\.[1-9]\d?)?$/.test(section)) fail(`${where}.section`);
+  const { page } = o;
+  if (typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1) return fail(`${where}.page`);
+  const short = str(o.short, `${where}.short`);
+  if (!short.trim()) fail(`${where}.short`);
+  return { source: oneOf(o.source, ['capco_2016'] as const, `${where}.source`), section, page, short };
+}
 function markingFinding(x: unknown, where: string, bound: string): NativeMarkingFinding {
-  const o = keys(
-    x,
-    ['lane', 'template', 'severity', 'attention', 'anchor', 'says', 'proposed_level', 'facts', 'asks'],
-    where,
-  );
+  const names = ['lane', 'template', 'severity', 'attention', 'anchor', 'says', 'proposed_level', 'facts', 'asks'];
+  if (Object.hasOwn(object(x, where), 'citation')) names.push('citation');
+  const o = keys(x, names, where);
   const template = oneOf(o.template, MARKING_FINDING_TEMPLATES, `${where}.template`);
   const lane = oneOf(o.lane, ['banner', 'portion', 'authority'] as const, `${where}.lane`);
   if (findingLane(template) !== lane) fail(`${where}.lane`);
@@ -1343,6 +1358,9 @@ function markingFinding(x: unknown, where: string, bound: string): NativeMarking
     attention,
     anchor: { scope_id: scopeId, span: findingSpan(anchor.span, `${where}.anchor.span`) },
     says: { text },
+    ...(o.citation === undefined
+      ? {}
+      : { citation: o.citation === null ? null : findingCitation(o.citation, `${where}.citation`) }),
     proposed_level: nullableString(o.proposed_level, `${where}.proposed_level`),
     facts: facts as { readonly [name: string]: NativeFindingFact },
     asks,
