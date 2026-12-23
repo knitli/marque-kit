@@ -40,6 +40,7 @@ type Fixture =
   | 'level-below-control'
   | 'relido-conflict'
   | 'nato-owner'
+  | 'control-use'
   | 'wrong-markings'
   | 'leading-slashes'
   | 'house-settings';
@@ -306,6 +307,26 @@ void test('a JOINT marking that leaves out USA is a portion finding at an owner 
   assert.equal(row.lane, 'portion');
   assert.equal(row.severity, 'error');
   assert.deepEqual(row.facts, { owner: { start: '39', end: '42' } });
+});
+
+void test('a control out of place says what to remove or write, and a country in two lists needs a person', () => {
+  const items = read(raw('control-use')).items;
+  const rows = (template: string) => items.filter((f) => f.template === template);
+  const aside = rows('control_set_aside');
+  assert.deepEqual(
+    aside.map((f) => [f.lane, f.severity, f.facts.sigma]),
+    [
+      ['portion', 'error', false],
+      ['portion', 'error', true],
+    ],
+  );
+  assert.deepEqual(
+    rows('unclassified_only_control').map((f) => f.facts.write),
+    ['NF and LES', null],
+  );
+  const [both] = rows('country_in_both_lists');
+  assert.equal(both?.attention?.needs_person, 'required');
+  assert.equal(both?.attention?.blocks, 'finalize');
 });
 
 void test('RELIDO beside a control that rules it out is an error that says what to write', () => {
