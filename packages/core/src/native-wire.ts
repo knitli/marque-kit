@@ -2073,7 +2073,8 @@ export type NativeChange = (typeof CHANGES)[number];
 export type NativeEdit = { span: NativeFindingSpan; change: 'sure' | 'needs_person'; becomes: string };
 /**
  * A marking written so Marque could not read it as it stands. With `needs_person`, `choices` lists what it may have
- * been meant to say, likeliest first. `sentry_pick` marks the text an unattended check goes by.
+ * been meant to say, likeliest first. In an unattended check nobody can pick, so the engine takes the most protective
+ * text itself: the row is then `sure`, `sentry_pick` is true, and `choices` still lists what a person would have seen.
  */
 export type NativeRepair = NativeEdit & { choices?: string[]; sentry_pick?: true };
 const MAX_CHOICES = 4;
@@ -2114,13 +2115,15 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
     if ('choices' in row) {
       const choices = arr(row.choices, `${at}.choices`).map((c) => str(c, `${at}.choices`));
       const several = new Set(choices).size === choices.length && choices.length >= 1 && choices.length <= MAX_CHOICES;
-      if (!several || e.change !== 'needs_person') fail(`${at}.choices`);
+      if (!several) fail(`${at}.choices`);
       e.choices = choices;
     }
     if ('sentry_pick' in row) {
       if (row.sentry_pick !== true) fail(`${at}.sentry_pick`);
       e.sentry_pick = true;
     }
+    // Only an unattended pick settles several choices, and a pick always says what it chose among.
+    if (e.sentry_pick ? !e.choices || e.change !== 'sure' : e.choices && e.change === 'sure') fail(`${at}.sentry_pick`);
     return e;
   };
   const view: NativeProposals = {
