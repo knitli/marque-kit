@@ -1148,13 +1148,16 @@ export function docView(doc: Doc, state: State): Doc {
   // Semantic engine blockers are authoritative. Local presentation overlays never erase them.
   const blocking = doc.document.blocking;
   // Every write since the lint waits for it, blocker or not: an alternative taken moves the banner too.
-  // A write to a finding the lint withdrew has nowhere to go; its acts stay in `withdrawn`.
+  // A write to a finding the lint withdrew has nowhere to go; its acts stay in `withdrawn`. Taking back a correction
+  // that is in the text is still a write.
   const pending = [
     ...new Set([
       ...(doc.document.pending ?? []),
       ...since(state)
         .map((e) => e.id)
-        .filter((id) => all.has(id) && !all.get(id)?.stale && writes(state, id)),
+        .filter((id) =>
+          all.has(id) ? !all.get(id)?.stale && writes(state, id) : !!doc.document.written?.includes(id),
+        ),
     ]),
   ];
   const awaitingWrites = [

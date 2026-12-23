@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyEdits } from '../src/engine.ts';
 import { ReviewSession } from '../src/session.ts';
-import { newActRequestId } from '../src/state.ts';
+import { docView, effectiveReady, newActRequestId, writeToken } from '../src/state.ts';
 import { tape } from './engine-tape.ts';
 
 const CAB = 'Classified By: J. Doe, Analyst\nDerived From: Example Guide, dated 20200101\nDeclassify On: 20450101';
@@ -50,7 +50,12 @@ async function open(name: string, text = PAGE) {
       value: { apply: true },
     });
   };
-  return { h, session, apply };
+  const view = () => docView(session.review!.doc, { ...session.state, linted: session.review!.linted });
+  const ready = () => {
+    const { currentBasis, confirmedWrites } = session.review!;
+    return effectiveReady(view(), { currentBasis: currentBasis ?? undefined, confirmedWrites });
+  };
+  return { h, session, apply, view, ready };
 }
 
 void test('what is typed while Marque is looking is never lost', async () => {
@@ -91,12 +96,18 @@ void test('what is typed during the last look is looked at too, and an act besid
 });
 
 void test('an act taken back while the host is still writing it is written next', async () => {
-  const { h, session, apply } = await open('back-during');
+  const { h, session, apply, view, ready } = await open('back-during');
   const id = session.review!.sure[0]!;
   apply();
   h.writing = () => session.append({ requestId: newActRequestId(), id, act: 'changed', value: null });
   await session.check();
   assert.match(h.text, /\(S\/\/NF\) Two\./);
+  // The correction is in, and taking it back is not: nothing says it is written, and the document waits for it.
+  assert.deepEqual(view().document.pending, [id]);
+  assert.equal(ready(), false);
+  const [applied, back] = session.state.log.map(writeToken);
+  assert.ok(session.review!.done.includes(applied!));
+  assert.ok(!session.review!.done.includes(back!));
   await session.check();
   assert.equal(h.text, PAGE);
 });
@@ -118,7 +129,7 @@ void test('a write that fails is tried again, on a document that moved on too', 
 });
 
 void test('an authority block line changed while the block is being written replaces it, never adds a second', async () => {
-  const { h, session } = await open('block-during', PAGE.replace(`${CAB}\n\n`, ''));
+  const { h, session, view, ready } = await open('block-during', PAGE.replace(`${CAB}\n\n`, ''));
   const fill = (classified_by: string): void => {
     session.append({
       requestId: newActRequestId(),
@@ -133,6 +144,8 @@ void test('an authority block line changed while the block is being written repl
   h.writing = () => fill('R. Roe, Analyst');
   await session.check();
   assert.ok(h.text.includes(CAB));
+  assert.deepEqual(view().document.pending, ['authority-block']);
+  assert.equal(ready(), false);
   await session.check();
   assert.equal(h.text.match(/Classified By:/g)?.length, 1);
   assert.ok(h.text.includes(CAB.replace('J. Doe', 'R. Roe')));

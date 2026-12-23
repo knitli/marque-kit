@@ -90,6 +90,8 @@ export interface ReviewRequest {
   previous?: Review | null;
   /** What `write()` put in since that review. */
   written?: readonly WrittenEdit[];
+  /** How many log lines the text takes in; the rest are still to be written. All of them when left out. */
+  taken?: number;
 }
 
 /** `[start, end)` in UTF-8 bytes. */
@@ -149,9 +151,11 @@ const spanOf = (s: { start: string; end: string }): Span => ({ start: Number(s.s
 const within = (inner: Span, outer: Span): boolean => inner.start >= outer.start && inner.end <= outer.end;
 const overlaps = (a: Span, b: Span): boolean => a.start < b.end && b.start < a.end;
 
-/** Insertions go in before a change that starts at the same place; the order given is kept otherwise. */
-const inOrder = <T extends Span>(edits: readonly T[]): T[] =>
-  edits.toSorted((a, b) => a.start - b.start || (a.start === a.end ? 0 : 1) - (b.start === b.end ? 0 : 1));
+/** At one place, a whole line goes in above, then what goes into the line there, then a change to that text. */
+const rank = (e: Span & { text: string }): number => (e.start < e.end ? 2 : e.text.endsWith('\n') ? 0 : 1);
+/** The order given is kept between two alike. */
+const inOrder = <T extends Span & { text: string }>(edits: readonly T[]): T[] =>
+  edits.toSorted((a, b) => a.start - b.start || rank(a) - rank(b));
 
 /** Put edits into a text. One that overlaps an earlier one is left out, so `written` says what went in. */
 export function applyEdits(text: string, edits: readonly TextEdit[]): { text: string; written: WrittenEdit[] } {
@@ -913,8 +917,9 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
           readiness.basis.declarations,
         )
       : null;
+  const taken = request.taken ?? state.log.length;
   for (const w of request.written ?? []) {
-    const e = state.log.findLast((x) => x.id === w.id);
+    const e = state.log.findLast((x, i) => x.id === w.id && i < taken);
     if (e) done.add(writeToken(e));
   }
   const moved = request.previous
@@ -927,12 +932,18 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
     }),
     ...(request.written ?? []),
   ];
+  // A block line changed since the block went in: there is no card left to say that it waits.
+  const block =
+    written.some((w) => w.id === CAB) &&
+    !artifacts.some((a) => a.id === CAB) &&
+    state.log.some((e, i) => e.id === CAB && i >= taken);
   return {
     text,
     doc: {
       findings,
       document: {
         blocking: open.map((x) => x.id),
+        ...(block ? { pending: [CAB] } : {}),
         // A banner line or authority block Marque added is the document's own once it is in: only a correction goes back.
         written: [...new Set(written.map((w) => w.id))].filter(
           (id) =>
@@ -948,7 +959,7 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
     confirmedWrites: currentBasis
       ? [...done].map((t) => writeConfirmationToken(t, currentBasis)).filter((t) => t !== null)
       : [],
-    linted: state.log.length,
+    linted: taken,
     edits: reader.edits,
     places: Object.fromEntries([...reader.questions].map(([id, q]) => [id, q.places])),
     cab: reader.cab(),

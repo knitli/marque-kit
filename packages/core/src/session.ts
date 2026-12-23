@@ -114,15 +114,15 @@ export class ReviewSession {
   private async ask(text: string, linted: number): Promise<Review> {
     const { calls, document } = this.host;
     if (text !== this.review?.text) this.revision++;
-    const said = await review(calls, {
+    this.review = await review(calls, {
       text,
       document: { ...document, revision_id: String(this.revision) },
       ...(this.settings ? { settings: this.settings } : {}),
       state: this.state,
       previous: this.review,
       written: this.put,
+      taken: linted,
     });
-    this.review = { ...said, linted };
     this.put = [];
     return this.review;
   }

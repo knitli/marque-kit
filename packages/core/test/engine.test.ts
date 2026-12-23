@@ -333,3 +333,13 @@ void test('a correction that changes nothing is not offered', async () => {
     ['(S//NF)'],
   );
 });
+
+void test('a banner line goes in above a portion mark at the same place, whichever was agreed first', () => {
+  const mark = { id: 'm', start: 0, end: 0, text: '(S//NF) ' };
+  const banner = { id: 'b', start: 0, end: 0, text: 'SECRET//NOFORN\n\n' };
+  for (const edits of [
+    [mark, banner],
+    [banner, mark],
+  ])
+    assert.equal(applyEdits('First.', edits).text, 'SECRET//NOFORN\n\n(S//NF) First.');
+});

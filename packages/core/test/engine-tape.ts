@@ -92,7 +92,7 @@ export class Session {
     return this.turns.review!;
   }
   get doc(): Doc {
-    return docView(this.review.doc, this.turns.state);
+    return docView(this.review.doc, { ...this.turns.state, linted: this.review.linted });
   }
   get ready(): boolean {
     const { currentBasis, confirmedWrites } = this.review;
