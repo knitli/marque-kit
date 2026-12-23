@@ -239,7 +239,7 @@ void test('a marking above the highest level the system supports is critical and
     Object.assign(w.items[0], {
       template: 'above_system_maximum',
       severity: 'critical',
-      attention: { outcome: 'withheld', needs_person: 'required', blocks: 'finalize' },
+      attention: { outcome: 'needs_fact', needs_person: 'required', blocks: 'finalize' },
       facts: { level: 'TOP SECRET', maximum: 'SECRET' },
     });
   });
@@ -248,6 +248,22 @@ void test('a marking above the highest level the system supports is critical and
   assert.equal(row.severity, 'critical');
   assert.equal(row.attention?.blocks, 'finalize');
   assert.deepEqual(row.facts, { level: 'TOP SECRET', maximum: 'SECRET' });
+});
+
+void test('an SCI marking on a system without SCI is critical at the control', () => {
+  const text = edited('level-below-control', (w) => {
+    Object.assign(w.items[0], {
+      template: 'sci_not_supported',
+      severity: 'critical',
+      attention: { outcome: 'needs_fact', needs_person: 'required', blocks: 'finalize' },
+      facts: { control: { start: '31', end: '33' } },
+    });
+  });
+  const row = read(text).items[0]!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'critical');
+  assert.equal(row.attention?.blocks, 'finalize');
+  assert.deepEqual(row.facts, { control: { start: '31', end: '33' } });
 });
 
 void test('a level the engine could not read is a portion finding at the level', () => {
