@@ -10,6 +10,7 @@ import {
 } from './native-wire.ts';
 import type {
   NativeBannerReason,
+  NativeModeDecision,
   NativeOpenStatement,
   NativePageBannerTarget,
   NativePageBannerView,
@@ -22,13 +23,14 @@ export const NOT_CONSUMED = 'not_consumed';
 
 /**
  * Map a v3 source view's basis onto the kit's thirteen-field `EvaluationBasis`. Fields the projection did not
- * read are `not_consumed`, never empty. A partial or unavailable projection has no basis: it cannot be current.
+ * read are `not_consumed`, never empty. A partial or unavailable projection has no basis: it cannot be current,
+ * unless a Sentry `mode_decisions` row settles what the engine could not read.
  * The answers the view took are question revisions (`hold_answers`, in order, and `us_information`), so a
  * proposal that rests on an answer the person changed or withdrew is not current.
  */
 export function sourceMarkingEvaluationBasis(view: NativeSourceMarkingViewV3): EvaluationBasis | null {
   if (!isParsedNativeSourceMarkingViewV3(view)) return null;
-  const basis = evaluationBasis(view.basis, 'canonical_portion');
+  const basis = evaluationBasis(view, 'canonical_portion');
   if (!basis || (!view.answers && !view.us_information)) return basis;
   return {
     ...basis,
@@ -39,8 +41,13 @@ export function sourceMarkingEvaluationBasis(view: NativeSourceMarkingViewV3): E
   };
 }
 
-function evaluationBasis(basis: NativeSourceMarkingBasis, targetProfile: string): EvaluationBasis | null {
-  if (basis.completeness !== 'complete') return null;
+/** In Sentry mode a decision settles what the engine couldn't read, so the proposal stands on a partial basis. */
+function evaluationBasis(
+  { basis, mode_decisions }: { basis: NativeSourceMarkingBasis; mode_decisions?: NativeModeDecision[] },
+  targetProfile: string,
+): EvaluationBasis | null {
+  const settled = basis.completeness === 'partial' && mode_decisions !== undefined;
+  if (basis.completeness !== 'complete' && !settled) return null;
   const sourceRevisions: Record<string, string> = {};
   for (const row of basis.source_revisions) {
     const known = sourceRevisions[row.source_id];
@@ -97,13 +104,13 @@ export function readSourceMarkingProposal(
 
 /**
  * Map a page banner view's basis onto `EvaluationBasis`, as for a source view, with the target profile
- * `canonical_banner`. A partial or unavailable roll-up has no basis. A v2 view's answers, in order, are the
+ * `canonical_banner`, and the same rule for a partial roll-up. A v2 view's answers, in order, are the
  * `hold_answers` question revision, so a banner that rests on an answer the person changed or withdrew is not
  * current, even when every source revision is the same.
  */
 export function pageBannerEvaluationBasis(view: NativePageBannerView): EvaluationBasis | null {
   if (!isParsedNativePageBannerView(view)) return null;
-  const basis = evaluationBasis(view.basis, 'canonical_banner');
+  const basis = evaluationBasis(view, 'canonical_banner');
   if (!basis || !view.answers?.length) return basis;
   return { ...basis, questionRevisions: { hold_answers: canon(view.answers) } };
 }
@@ -156,6 +163,8 @@ export interface PageBannerProposal {
   marking: Marking;
   /** Why the line differs from what a portion wrote, for the host to explain; empty when nothing was set aside. */
   reasons: NativeBannerReason[];
+  /** What the line rests on because the host asked for Sentry mode, for the host to explain; empty otherwise. */
+  mode_decisions: NativeModeDecision[];
   /**
    * First-page statements the material under this line needs and the line does not supply, for the host to show
    * beside it. Empty when it needs none.
@@ -193,6 +202,7 @@ export function readPageBannerProposal(
     text: view.proposed.text,
     marking: { text: view.proposed.text, layers: view.proposed.layers, masks: [] },
     reasons: view.reasons,
+    mode_decisions: view.mode_decisions ?? [],
     open_statements: view.open_statements.map((statement) => ({ statement, ...OPEN_STATEMENT_TEXT[statement] })),
     needs_person: 'optional',
     blocks: 'never',

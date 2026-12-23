@@ -337,7 +337,8 @@ export type NativeSourceMarkingBasis = {
   source_revisions: { source_id: string; revision_id: string; contribution_id: string }[];
   scope: NativeScope;
   operation: 'base';
-  policy: { icd710_default: boolean };
+  /** `mode` and `banner_basis` are absent when the host asked for neither; the proposed text can depend on both. */
+  policy: { icd710_default: boolean } & NativeAskedPolicy;
   declarations: {
     source_id: string;
     revision_id: string;
@@ -355,6 +356,8 @@ export type NativeSourceMarkingViewV3 = SourceMarkingBody & {
    * portion wrote nothing in conflict. A banner over this portion repeats each one as a reason.
    */
   decisions: NativeBannerReason[];
+  /** What the proposed text rests on because the host asked for Sentry mode. Absent when nothing does. */
+  mode_decisions?: NativeModeDecision[];
   basis: NativeSourceMarkingBasis;
   /**
    * The person's answers the engine took for this view, in order, when the host sent any. A `hold_answer` support's
@@ -391,6 +394,8 @@ export type NativePageBannerView = {
   proposed: NativeSourceMarkingProposal;
   /** Why the banner differs from what a portion wrote. Empty when nothing was set aside, or with no proposal. */
   reasons: NativeBannerReason[];
+  /** What the line rests on because the host asked for Sentry mode. Absent when nothing does. */
+  mode_decisions?: NativeModeDecision[];
   basis: NativeSourceMarkingBasis;
   /**
    * The first-page statements the material under this banner needs, each once. Empty when it needs none: the engine
@@ -415,6 +420,29 @@ const BANNER_REASON_RULES = ['no_foreign_over_foreign_audience', 'control_supers
  */
 export type NativeBannerReason = {
   rule: (typeof BANNER_REASON_RULES)[number];
+  scope_id: string;
+  kept: NativeProposalSupport[];
+  set_aside: NativeProposalSupport[];
+  citation: string;
+};
+const MODE_DECISION_RULES = [
+  'protective_reading',
+  'unfinished_list_closed',
+  'owner_beside_fgi_concealed',
+  'unread_portion_noforn',
+  'unread_level_system_maximum',
+] as const;
+/**
+ * A choice the engine made because the host asked for Sentry mode, where nobody can be asked. `protective_reading`:
+ * the banner line and the portions disagree, so the more protective marking stays: `TOP SECRET` over only `(S//NF)`
+ * stays TOP SECRET. `unread_portion_noforn`: part of a portion can't be read, so the line says NOFORN.
+ * `unread_level_system_maximum`: a portion's level can't be read, so the line takes the system's highest level.
+ * `unfinished_list_closed`: a country list stops early, so it ends where the author stopped.
+ * `owner_beside_fgi_concealed`: FGI stands beside a country code, so the owner is treated as concealed. `kept` and
+ * `set_aside` may each be empty. These are Marque's own choices, not a manual's rule, and `citation` says so.
+ */
+export type NativeModeDecision = {
+  rule: (typeof MODE_DECISION_RULES)[number];
   scope_id: string;
   kept: NativeProposalSupport[];
   set_aside: NativeProposalSupport[];
@@ -1202,6 +1230,27 @@ function bannerReason(x: unknown, where = 'page banner reason'): NativeBannerRea
     citation,
   };
 }
+function modeDecisions(x: unknown, outcome: string, mode: unknown, view: string): NativeModeDecision[] {
+  const where = `${view} mode decision`;
+  if (outcome !== 'generated') fail(`${where} without a proposal`);
+  if (mode === undefined) fail(`${where} without a mode`);
+  const decided = new Set<string>();
+  return filled(x, `${where}s`).map((raw) => {
+    const o = keys(raw, ['rule', 'scope_id', 'kept', 'set_aside', 'citation'], where);
+    const rule = oneOf(o.rule, MODE_DECISION_RULES, `${where}.rule`);
+    const scope_id = safeDecimal(o.scope_id, `${where}.scope_id`);
+    const kept = proposalSupports(o.kept, `${where}.kept`, true);
+    const set_aside = proposalSupports(o.set_aside, `${where}.set_aside`, true);
+    const keptKeys = new Set(kept.map(supportKey));
+    if (set_aside.some((s) => keptKeys.has(supportKey(s)))) fail(`${where}: a support both kept and set aside`);
+    const citation = str(o.citation, `${where}.citation`);
+    if (!citation.trim()) fail(`${where}.citation`);
+    const same = JSON.stringify([rule, scope_id, kept, set_aside]);
+    if (decided.has(same)) fail(`${where} listed twice`);
+    decided.add(same);
+    return { rule, scope_id, kept, set_aside, citation };
+  });
+}
 const supportKey = (s: NativeProposalSupport): string => `${s.kind}#${s.index}`;
 const reasonKey = (r: NativeBannerReason): string =>
   JSON.stringify([r.rule, r.scope_id, r.kept.map(supportKey), r.set_aside.map(supportKey), r.citation]);
@@ -1212,8 +1261,16 @@ const reasonKey = (r: NativeBannerReason): string =>
  * decision kept supports it, and what it set aside does not. For example, a decision moved onto its sibling
  * portion's scope repeats that scope, and a winner copied from the sibling decision names one authored claim twice:
  * both are refused.
+ *
+ * A Sentry choice can settle the text without what a portion's decision kept, so with `mode_decisions` a kept support
+ * need not appear: over `(SX//NF)` and `(S//NF/REL TO USA, GBR)` the line says NOFORN because of the unread level.
  */
-function decisionsAgree(reasons: NativeBannerReason[], supports: NativeProposalSupport[] | null, where: string): void {
+function decisionsAgree(
+  reasons: NativeBannerReason[],
+  supports: NativeProposalSupport[] | null,
+  where: string,
+  picked: boolean,
+): void {
   const proposal = supports && new Set(supports.map(supportKey));
   const decided = new Set<string>();
   const authored = new Set<string>();
@@ -1235,13 +1292,14 @@ function decisionsAgree(reasons: NativeBannerReason[], supports: NativeProposalS
           authored.add(k);
         }
         if (!proposal) continue;
-        if (side === 'kept' && !proposal.has(k)) fail(`${where}: a kept support the proposal does not rest on`);
+        if (side === 'kept' && !picked && !proposal.has(k))
+          fail(`${where}: a kept support the proposal does not rest on`);
         if (side === 'set_aside' && proposal.has(k)) fail(`${where}: a set-aside support the proposal rests on`);
       }
     }
   }
 }
-function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
+function sourceMarkingProposal(x: unknown, picked: boolean): NativeSourceMarkingProposal {
   const where = 'source marking proposal';
   const outcome = oneOf(object(x, where).outcome, ['generated', 'unavailable'] as const, `${where}.outcome`);
   if (outcome === 'unavailable') {
@@ -1252,7 +1310,7 @@ function sourceMarkingProposal(x: unknown): NativeSourceMarkingProposal {
   const text = str(o.text, `${where}.text`);
   if (!text.trim()) fail(`${where}.text`);
   const layers = proposalLayers(o.layers, text, `${where}.layers`);
-  const supports = proposalSupports(o.supports, `${where}.supports`);
+  const supports = proposalSupports(o.supports, `${where}.supports`, picked);
   let proposal: NativeProposalRef | null = null;
   if (o.proposal !== null) {
     const p = keys(o.proposal, ['subject_chain', 'subject_serial', 'serial'], `${where}.proposal`);
@@ -1341,6 +1399,25 @@ function chosenOver(x: unknown, where: string): NativeChosenOver {
   });
   return { status, dimension: oneOf(o.dimension, ['icd710_source_era'] as const, `${where}.dimension`), items };
 }
+/** Read the policy object's fixed keys, and the mode and banner style the host asked for when it asked. */
+function policyWithAsked(
+  x: unknown,
+  fixed: string[],
+  where: string,
+): { policy: Record<string, unknown>; asked: NativeAskedPolicy } {
+  const given = object(x, where);
+  const optional = ['mode', 'banner_basis'].filter((key) => Object.hasOwn(given, key));
+  const policy = keys(given, [...fixed, ...optional], where);
+  return {
+    policy,
+    asked: {
+      ...(optional.includes('mode') ? { mode: oneOf(policy.mode, DEPLOYMENT_MODES, `${where}.mode`) } : {}),
+      ...(optional.includes('banner_basis')
+        ? { banner_basis: oneOf(policy.banner_basis, BANNER_BASES, `${where}.banner_basis`) }
+        : {}),
+    },
+  };
+}
 function sourceMarkingBasis(x: unknown): NativeSourceMarkingBasis {
   const where = 'source marking basis';
   const o = keys(x, ['source_revisions', 'scope', 'operation', 'policy', 'declarations', 'completeness'], where);
@@ -1356,7 +1433,7 @@ function sourceMarkingBasis(x: unknown): NativeSourceMarkingBasis {
       contribution_id: nonempty(r.contribution_id, `${where}.contribution_id`),
     };
   });
-  const policy = keys(o.policy, ['icd710_default'], `${where}.policy`);
+  const { policy, asked } = policyWithAsked(o.policy, ['icd710_default'], `${where}.policy`);
   if (typeof policy.icd710_default !== 'boolean') fail(`${where}.policy.icd710_default`);
   const declarations = arr(o.declarations, `${where}.declarations`).map((raw) => {
     const d = keys(raw, ['source_id', 'revision_id', 'production_date', 'selected'], `${where}.declaration`);
@@ -1377,7 +1454,7 @@ function sourceMarkingBasis(x: unknown): NativeSourceMarkingBasis {
     source_revisions,
     scope: scope(o.scope, `${where}.scope`),
     operation: oneOf(o.operation, ['base'] as const, `${where}.operation`),
-    policy: { icd710_default: policy.icd710_default as boolean },
+    policy: { icd710_default: policy.icd710_default as boolean, ...asked },
     declarations,
     completeness: oneOf(o.completeness, ['complete', 'partial', 'unavailable'] as const, `${where}.completeness`),
   };
@@ -1390,7 +1467,7 @@ export function isParsedNativeSourceMarkingViewV3(value: unknown): value is Nati
 /** Parse a v3 source view: the marking as written, the engine's proposal for its scope, and the basis read. */
 export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): NativeSourceMarkingViewV3 {
   const parsed = object(parseJson(text, maxBytes), 'source marking envelope');
-  const optional = ['answers', 'us_information'].filter((key) => Object.hasOwn(parsed, key));
+  const optional = ['mode_decisions', 'answers', 'us_information'].filter((key) => Object.hasOwn(parsed, key));
   const o = keys(
     parsed,
     ['schema', 'binding', 'marking', 'proposed', 'decisions', 'basis', ...optional],
@@ -1399,7 +1476,7 @@ export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): 
   if (o.schema !== 'knitli.native-source-marking.v3') fail('source marking scope');
   const binding = sourceMarkingBinding(o.binding);
   const marking = sourceMarking(o.marking);
-  const proposed = sourceMarkingProposal(o.proposed);
+  const proposed = sourceMarkingProposal(o.proposed, 'mode_decisions' in o);
   const answers = Object.hasOwn(o, 'answers')
     ? filled(o.answers, 'source marking answers').map((a, i) => holdAnswer(a, `source marking answer ${i}`))
     : undefined;
@@ -1409,7 +1486,8 @@ export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): 
   holdAnswerSupports(proposed, answers?.length ?? 0, 'source marking');
   const decisions = arr(o.decisions, 'source marking decisions').map((d) => bannerReason(d, 'source marking decision'));
   if (decisions.some((d) => d.scope_id !== binding.scope_id)) fail('source marking decision on another scope');
-  decisionsAgree(decisions, proposed.outcome === 'generated' ? proposed.supports : null, 'source marking decisions');
+  const supports = proposed.outcome === 'generated' ? proposed.supports : null;
+  decisionsAgree(decisions, supports, 'source marking decisions', 'mode_decisions' in o);
   const basis = sourceMarkingBasis(o.basis);
   if (basis.scope.contribution_id !== binding.contribution_id || basis.scope.scope_id !== binding.scope_id)
     fail('source marking basis scope');
@@ -1422,6 +1500,10 @@ export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): 
     )
   )
     fail('source marking basis source');
+  const picks =
+    'mode_decisions' in o
+      ? modeDecisions(o.mode_decisions, proposed.outcome, basis.policy.mode, 'source marking')
+      : undefined;
   if (proposed.outcome === 'generated' && marking.layers.some((l) => l.tokens.some((t) => t.mask)))
     fail('source marking proposal over a mask');
   const result: NativeSourceMarkingViewV3 = {
@@ -1430,6 +1512,7 @@ export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): 
     marking,
     proposed,
     decisions,
+    ...(picks ? { mode_decisions: picks } : {}),
     basis,
     ...(answers ? { answers } : {}),
     ...(usInformation ? { us_information: usInformation } : {}),
@@ -1468,6 +1551,7 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
       'reasons',
       'basis',
       ...(v2 ? ['answers'] : []),
+      ...('mode_decisions' in parsed ? ['mode_decisions'] : []),
       ...('open_statements' in parsed ? ['open_statements'] : []),
     ],
     'page banner envelope',
@@ -1485,14 +1569,15 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
   );
   const { target: rawTarget, ...rest } = b;
   const binding: NativePageBannerBinding = { ...sourceMarkingBinding(rest), target: pageBannerTarget(rawTarget) };
-  const proposed = sourceMarkingProposal(o.proposed);
+  const proposed = sourceMarkingProposal(o.proposed, 'mode_decisions' in o);
   const answers = v2
     ? arr(o.answers, 'page banner answers').map((a, i) => holdAnswer(a, `page banner answer ${i}`))
     : [];
   holdAnswerSupports(proposed, answers.length, 'page banner');
   const reasons = arr(o.reasons, 'page banner reasons').map((r) => bannerReason(r));
   if (proposed.outcome === 'unavailable' && reasons.length > 0) fail('page banner reasons without a proposal');
-  if (proposed.outcome === 'generated') decisionsAgree(reasons, proposed.supports, 'page banner reasons');
+  if (proposed.outcome === 'generated')
+    decisionsAgree(reasons, proposed.supports, 'page banner reasons', 'mode_decisions' in o);
   const basis = sourceMarkingBasis(o.basis);
   if (basis.scope.contribution_id !== binding.contribution_id || basis.scope.scope_id !== binding.scope_id)
     fail('page banner basis scope');
@@ -1505,9 +1590,14 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
     )
   )
     fail('page banner basis source');
+  const picks =
+    'mode_decisions' in o
+      ? { mode_decisions: modeDecisions(o.mode_decisions, proposed.outcome, basis.policy.mode, 'page banner') }
+      : {};
+  const body = { binding, proposed, reasons, ...picks, basis, open_statements };
   const result: NativePageBannerView = v2
-    ? { schema: 'knitli.native-page-banner.v2', binding, proposed, reasons, basis, open_statements, answers }
-    : { schema: 'knitli.native-page-banner.v1', binding, proposed, reasons, basis, open_statements };
+    ? { schema: 'knitli.native-page-banner.v2', ...body, answers }
+    : { schema: 'knitli.native-page-banner.v1', ...body };
   freezeTree(result);
   acceptedPageBannerViews.add(result);
   return result;
@@ -1804,6 +1894,8 @@ export type NativeDeploymentMode = (typeof DEPLOYMENT_MODES)[number];
 const BANNER_BASES = ['page', 'document'] as const;
 /** The banner style a host asked for: each page's banner covers its own page, or every page carries the document's. */
 export type NativeBannerBasis = (typeof BANNER_BASES)[number];
+/** The settings the host asked for that change an answer. Each is absent when the host asked for none. */
+export type NativeAskedPolicy = { mode?: NativeDeploymentMode; banner_basis?: NativeBannerBasis };
 export type NativeMarkingFindingsBinding = Omit<NativeSourceMarkingBinding, 'scope_id'>;
 /**
  * The banner, portion and authority block findings of one bound source, in source order. A lane is `partial` when
@@ -2330,12 +2422,7 @@ export type NativeDocumentReadinessBasis = {
    * The ICD 710 setting, the archival mode, which changes which retired markings block, and the deployment mode.
    * `mode` is absent when the host asked for none, and so is `banner_basis`, the banner style it asked for.
    */
-  policy: {
-    icd710_default: boolean;
-    archival: boolean;
-    mode?: NativeDeploymentMode;
-    banner_basis?: NativeBannerBasis;
-  };
+  policy: { icd710_default: boolean; archival: boolean } & NativeAskedPolicy;
   declarations: NativeSourceMarkingBasis['declarations'];
   answers: NativeHoldAnswer[];
   us_information: NativeUsInformation | null;
@@ -2504,18 +2591,13 @@ function documentReadinessBasis(x: unknown): NativeDocumentReadinessBasis {
     ['source_revisions', 'contributions', 'scopes', 'operation', 'policy', 'declarations', 'answers', 'us_information'],
     where,
   );
-  const asked = object(o.policy, `${where}.policy`);
-  const optional = ['mode', 'banner_basis'].filter((key) => Object.hasOwn(asked, key));
-  const rawPolicy = keys(asked, ['icd710_default', 'archival', ...optional], `${where}.policy`);
+  const { policy: rawPolicy, asked } = policyWithAsked(o.policy, ['icd710_default', 'archival'], `${where}.policy`);
   if (typeof rawPolicy.icd710_default !== 'boolean') fail(`${where}.policy.icd710_default`);
   if (typeof rawPolicy.archival !== 'boolean') fail(`${where}.policy.archival`);
   const policy = {
     icd710_default: rawPolicy.icd710_default as boolean,
     archival: rawPolicy.archival as boolean,
-    ...(optional.includes('mode') ? { mode: oneOf(rawPolicy.mode, DEPLOYMENT_MODES, `${where}.policy.mode`) } : {}),
-    ...(optional.includes('banner_basis')
-      ? { banner_basis: oneOf(rawPolicy.banner_basis, BANNER_BASES, `${where}.policy.banner_basis`) }
-      : {}),
+    ...asked,
   };
   const { source_revisions, declarations } = sourceMarkingBasis({
     source_revisions: o.source_revisions,
