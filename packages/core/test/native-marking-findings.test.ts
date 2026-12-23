@@ -898,3 +898,22 @@ void test('findings made for Sentry say so, and an unknown mode is refused', () 
   assert.ok(!('mode' in read(raw('portions'))));
   assert.throws(() => read(edited('portions', (w) => (w.mode = 'live'))), TypeError);
 });
+
+void test('a finding carries the manual passage it rests on, or says there is none', () => {
+  const passage = { source: 'capco_2016', section: 'H.8', page: 145, short: 'Cannot be used with REL TO.' };
+  const cited = (citation: unknown) => read(edited('portions', (w) => (w.items[0].citation = citation))).items[0]!;
+  assert.deepEqual(cited(passage).citation, passage);
+  assert.deepEqual(cited({ ...passage, section: 'C' }).citation?.section, 'C');
+  assert.equal(cited(null).citation, null);
+  assert.ok(!('citation' in read(edited('portions', (w) => delete w.items[0].citation)).items[0]!));
+  for (const wrong of [
+    'H.8 p145',
+    { ...passage, source: 'ism' },
+    { ...passage, section: '§H.8' },
+    { ...passage, page: '145' },
+    { ...passage, page: 0 },
+    { ...passage, short: ' ' },
+    { ...passage, rule: 'x' },
+  ])
+    assert.throws(() => cited(wrong), TypeError, JSON.stringify(wrong));
+});

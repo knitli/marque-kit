@@ -354,3 +354,24 @@ void test('a banner line goes in above a portion mark at the same place, whichev
   ])
     assert.equal(applyEdits('First.', edits).text, 'SECRET//NOFORN\n\n(S//NF) First.');
 });
+
+void test('a card shows the manual passage its finding rests on', async () => {
+  const passage = { source: 'capco_2016', section: 'H.8', page: 145, short: 'Cannot be used with REL TO.' };
+  const engine = await tape('memo');
+  const citing: EngineCalls = {
+    ...engine,
+    check: (text, request) => {
+      const answer = JSON.parse(engine.check(text, request) as string);
+      for (const item of answer.findings.items)
+        item.citation =
+          item.template === 'missing_portion_mark' || item.template === 'release_conflict' ? passage : null;
+      return JSON.stringify(answer);
+    },
+  };
+  const s = await Session.open(citing, memo);
+  assert.deepEqual(s.find('missing_portion_mark').says.citation, passage);
+  const fifth = s.review.doc.findings.find((f) => f.anchor?.portion === 5)!;
+  assert.deepEqual(fifth.says.citation, passage);
+  const second = s.review.doc.findings.find((f) => f.anchor?.portion === 2)!;
+  assert.ok(!('citation' in second.says));
+});

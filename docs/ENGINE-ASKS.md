@@ -32,7 +32,7 @@ Until these land, the kit renders from a hand-written oracle in the contract's s
 | `member_of` on the engine's vocab trigraph lookup | The lookup shows which groups a country is in; today `answer()` inverts every tetragraph's members itself. |
 | Serve the cited CAPCO-2016 section with the quote's offsets | Tier 3 lands on the quoted sentence. Until then hosts have only `fixtures/memo.manual.json`. |
 
-| A citation on every marking finding | `knitli.native-marking-findings.v1` names the finding and says why in words, but not the manual's passage. Without it the card has no citation and "Why?" has nothing to open. The kit doesn't add one of its own. |
+| A citation on every marking finding | `knitli.native-marking-findings.v1` names the finding and says why in words, but not the manual's passage. Without it the card has no citation and "Why?" has nothing to open. The kit doesn't add one of its own. It reads a finding's `citation` as soon as the engine sends one. |
 | One answer on a missing portion mark | The finding says it blocks finalize (`blocks: finalize`), but the document verdict for the same text is `ready`. The kit goes by the finding and holds the document. |
 | A way out of an unread control | When a person signs off `(S//XYZZY)` as read and correct, the verdict stays `incomplete`, so the document can never be ready. `(XX//NF)` signed off the same way becomes ready. |
 
