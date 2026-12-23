@@ -376,6 +376,28 @@ void test('a card shows the manual passage its finding rests on', async () => {
   assert.ok(!('citation' in second.says));
 });
 
+void test('a damaged marking Marque can put right is a correction, not a question', async () => {
+  const s = await Session.open(
+    await tape('damaged-sure'),
+    page('SECRET//NOFORN', '(S/NF) One.', '(S//NF Two.', '(SECERT//NF) Three.', '(S//NOFRON) Four.'),
+  );
+  const cards = s.review.doc.findings.filter((f) => f.anchor?.portion);
+  assert.deepEqual(
+    cards.map((f) => [f.marking?.as_written?.text, f.outcome.result?.text, f.asks]),
+    [
+      ['(S/NF)', '(S//NF)', null],
+      ['(S//NF', '(S//NF)', null],
+      ['(SECERT//NF)', '(SECRET//NF)', null],
+      ['(S//NOFRON)', '(S//NOFORN)', null],
+    ],
+  );
+  assert.equal(s.review.sure.length, 4);
+  assert.equal(s.ready, false);
+  for (const id of s.review.sure) s.act(id, { apply: true });
+  await s.write();
+  assert.match(s.text, /\(S\/\/NF\) One/);
+});
+
 /** The unread marking's tape, answered as a build that offers `repair` for it would. */
 async function damaged(repair: Record<string, unknown>): Promise<EngineCalls> {
   const calls = await tape('unread');
