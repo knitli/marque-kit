@@ -234,6 +234,36 @@ void test('a portion below the level its control requires is an error that names
   assert.match(row.says.text, /requires at least TOP SECRET/);
 });
 
+void test('a marking above the highest level the system supports is critical and holds the document', () => {
+  const text = edited('level-below-control', (w) => {
+    Object.assign(w.items[0], {
+      template: 'above_system_maximum',
+      severity: 'critical',
+      attention: { outcome: 'withheld', needs_person: 'required', blocks: 'finalize' },
+      facts: { level: 'TOP SECRET', maximum: 'SECRET' },
+    });
+  });
+  const row = read(text).items[0]!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'critical');
+  assert.equal(row.attention?.blocks, 'finalize');
+  assert.deepEqual(row.facts, { level: 'TOP SECRET', maximum: 'SECRET' });
+});
+
+void test('a level the engine could not read is a portion finding at the level', () => {
+  const text = edited('level-below-control', (w) => {
+    Object.assign(w.items[0], {
+      template: 'level_unread',
+      attention: { outcome: 'needs_fact', needs_person: 'required', blocks: 'finalize' },
+      facts: { written: { start: '31', end: '33' }, level: 'SECRET', cause: { start: '35', end: '37' } },
+    });
+  });
+  const row = read(text).items[0]!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'error');
+  assert.equal(row.facts.level, 'SECRET');
+});
+
 void test('RELIDO beside a control that rules it out is an error that says what to write', () => {
   const row = read(raw('relido-conflict')).items.find((f) => f.template === 'relido_conflict')!;
   assert.equal(row.lane, 'portion');
