@@ -1745,6 +1745,8 @@ const MARKING_FINDING_TEMPLATES = [
   'control_set_aside',
   'unclassified_only_control',
   'country_in_both_lists',
+  'us_control_on_foreign',
+  'relido_on_foreign',
   'declassify_on_shorter',
   'source_list_needed',
   'declassify_on_repeated',
