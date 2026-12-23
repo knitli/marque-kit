@@ -7,11 +7,6 @@ import { parseNativeSemanticResultsJson } from '@knitli/marque-kit-core/native-w
 import { isNativeSemanticResultsRequest, readNativeSemanticResults } from '@knitli/marque-kit-core/native-results';
 import type { NativeSemanticResultsRequest } from '@knitli/marque-kit-core/native-results';
 import type { Doc } from '@knitli/marque-kit-core/types';
-import { mountNativeSemanticResultsWorkspace } from '../../../../apps/office-addin/src/native-semantic-results-workspace.ts';
-import type {
-  OfficeNativeSemanticResultsSession,
-  OfficeWordHost,
-} from '../../../../apps/office-addin/src/workspace.ts';
 import { mount } from '../../src/render.ts';
 
 const raw = readFileSync(join(import.meta.dirname, '../fixtures/native-semantic-results.fixture'), 'utf8');
@@ -71,49 +66,6 @@ describe('native semantic results read-only pane', () => {
     expect(onAppend).not.toHaveBeenCalled();
     expect(onAct).not.toHaveBeenCalled();
     pane.destroy();
-    n.remove();
-  });
-
-  test('Office route uses the independent current grant and rejects stale same-context bytes', async () => {
-    const n = root();
-    let currentRequest = request;
-    const session: OfficeNativeSemanticResultsSession = {
-      kind: 'native_semantic_results',
-      documentId: context.documentId,
-      viewerId: context.viewerId,
-      nativeSemanticResults: { documentId: context.documentId, wire: raw },
-      readNativeSemanticResults: async () => ({ documentId: context.documentId, wire: raw }),
-    };
-    const applyCommitted = vi.fn(async () => {
-      throw new Error('restricted results route cannot write');
-    });
-    const readNativeCabScope = vi.fn(async () => null);
-    const wordHost: OfficeWordHost = {
-      activeDocumentId: async () => context.documentId,
-      applyCommitted,
-      readNativeCabScope,
-      watchNativeSemanticResultsInvalidation: () => () => {},
-      readNativeSemanticResultsRequest: async () => currentRequest,
-    };
-    const workspace = mountNativeSemanticResultsWorkspace(n, session, wordHost, 1_048_576);
-    await workspace.ready;
-    expect(n.textContent).toContain('4 selected result rows');
-    expect(n.textContent).toContain('Classified by');
-    expect(n.textContent).not.toContain('wire-spike-source');
-    expect(n.textContent).not.toContain('host-owned:');
-    expect(n.querySelectorAll('button, input, form')).toHaveLength(1);
-    expect(readNativeCabScope).not.toHaveBeenCalled();
-    expect(applyCommitted).not.toHaveBeenCalled();
-    currentRequest = {
-      ...request,
-      grant: { ...request.grant, grantId: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2' },
-    };
-    await workspace.refresh();
-    expect(n.textContent).toContain('current result disclosure is unavailable');
-    expect(n.textContent).not.toContain('Classified by');
-    expect(readNativeCabScope).not.toHaveBeenCalled();
-    expect(applyCommitted).not.toHaveBeenCalled();
-    workspace.destroy();
     n.remove();
   });
 

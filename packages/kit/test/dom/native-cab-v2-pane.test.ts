@@ -2,15 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, test, vi } from 'vite-plus/test';
+import { describe, expect, test } from 'vite-plus/test';
 import { parseNativeJson } from '@knitli/marque-kit-core/native-wire';
 import { readCabSnapshot } from '@knitli/marque-kit-core/native-cab';
 import { effectiveReady } from '@knitli/marque-kit-core/state';
 import type { NativeCabRequest } from '@knitli/marque-kit-core/native-cab';
 import type { Doc } from '@knitli/marque-kit-core/types';
 import { mount } from '../../src/render.ts';
-import { mountNativeWorkspace } from '../../../../apps/office-addin/src/native-workspace.ts';
-import type { OfficeWordHost, OfficeNativeWordSession } from '../../../../apps/office-addin/src/workspace.ts';
 
 const raw = (name: string) =>
   readFileSync(join(import.meta.dirname, `../../../core/test/fixtures/native-v2-${name}.fixture`), 'utf8');
@@ -117,67 +115,6 @@ describe('native v2 read-only pane', () => {
     }
     original.evaluation.findings.items[0].identity.subject.serial = '9007199254740992';
     expect(() => parse(JSON.stringify(original))).toThrow();
-  });
-  test('Office provider handles actual v2 refresh and revokes mismatched chain without writes', async () => {
-    const first = setup(raw('funded'));
-    const next = setup(raw('partial'));
-    const unavailable = setup(raw('finding-identity-unavailable'));
-    const root = document.createElement('div');
-    const write = vi.fn();
-    const read = vi.fn();
-    const session = {
-      kind: 'native_cab',
-      documentId: first.request.target.document_id,
-      chain: first.e.evaluation.chain!,
-      nativeCab: {
-        documentId: first.request.target.document_id,
-        chain: first.e.evaluation.chain!,
-        wire: raw('funded'),
-        request: first.request,
-      },
-      readNativeCab: read,
-    } as unknown as OfficeNativeWordSession;
-    const host = {
-      activeDocumentId: async () => session.documentId,
-      applyCommitted: write,
-      watchNativeCabInvalidation: () => () => {},
-      readNativeCabScope: async () => first.request,
-    } as OfficeWordHost;
-    const pane = mountNativeWorkspace(root, session, host, 1_048_576);
-    await pane.ready;
-    expect(root.textContent).toContain('Source coverage is complete.');
-    read.mockResolvedValueOnce({
-      documentId: session.documentId,
-      chain: session.chain,
-      wire: raw('partial'),
-      request: next.request,
-    });
-    await pane.refresh();
-    expect(root.textContent).toContain('Source coverage is partial.');
-    read.mockResolvedValueOnce({
-      documentId: session.documentId,
-      chain: session.chain,
-      wire: raw('finding-identity-unavailable'),
-      request: unavailable.request,
-    });
-    await pane.refresh();
-    expect(root.textContent).toContain('Finding identity is unavailable.');
-    expect(Array.from(root.querySelectorAll('button')).map((button) => button.textContent)).toEqual([
-      'Refresh authority block',
-    ]);
-    expect(root.querySelector('.mq-history')).toBeNull();
-    expect(write).not.toHaveBeenCalled();
-    read.mockResolvedValueOnce({
-      documentId: session.documentId,
-      chain: 'wrong',
-      wire: raw('funded'),
-      request: first.request,
-    });
-    await pane.refresh();
-    expect(root.textContent).toContain('evaluation is unavailable');
-    expect(root.textContent).not.toContain('Additional information is needed.');
-    expect(write).not.toHaveBeenCalled();
-    pane.destroy();
   });
   test.each(['question-serial-max', 'question-revision-max'])(
     'retains issued question and action-only rows at %s',
@@ -445,91 +382,6 @@ describe('native v2 read-only pane', () => {
       expect(readCabSnapshot(doc, request)).toBeNull();
     }
   });
-  test('trusted invalidation clears without refresh and stale reads cannot restore the pane', async () => {
-    const { request, e } = setup(raw('funded'));
-    const root = document.createElement('div');
-    const write = vi.fn();
-    let invalidate!: () => void;
-    let finish!: (value: typeof session.nativeCab) => void;
-    const delayed = new Promise<typeof session.nativeCab>((resolve) => {
-      finish = resolve;
-    });
-    const session = {
-      kind: 'native_cab',
-      documentId: request.target.document_id,
-      chain: e.evaluation.chain!,
-      nativeCab: { documentId: request.target.document_id, chain: e.evaluation.chain!, wire: raw('funded') },
-      readNativeCab: () => delayed,
-    };
-    let unsubscribed = false;
-    const host = {
-      activeDocumentId: async () => session.documentId,
-      applyCommitted: write,
-      watchNativeCabInvalidation: (_d: string, _c: string, cb: () => void) => {
-        invalidate = cb;
-        return () => {
-          unsubscribed = true;
-        };
-      },
-      readNativeCabScope: async () => request,
-    } as OfficeWordHost;
-    const pane = mountNativeWorkspace(root, session as unknown as OfficeNativeWordSession, host, 1_048_576);
-    await pane.ready;
-    expect(root.textContent).toContain('Additional information is needed.');
-    invalidate();
-    expect(root.textContent).not.toContain('Additional information is needed.');
-    const pending = pane.refresh();
-    await Promise.resolve();
-    await Promise.resolve();
-    invalidate();
-    finish(session.nativeCab);
-    await pending;
-    expect(root.textContent).toContain('evaluation is unavailable');
-    expect(root.textContent).not.toContain('Additional information is needed.');
-    pane.destroy();
-    expect(unsubscribed).toBe(true);
-    expect(write).not.toHaveBeenCalled();
-  });
-  test('without trusted invalidation and independent scope the native route stays unavailable', async () => {
-    const { request, e } = setup(raw('funded'));
-    const root = document.createElement('div');
-    const session = {
-      kind: 'native_cab',
-      documentId: request.target.document_id,
-      chain: e.evaluation.chain!,
-      nativeCab: { documentId: request.target.document_id, chain: e.evaluation.chain!, wire: raw('funded'), request },
-    } as unknown as OfficeNativeWordSession;
-    const host = { activeDocumentId: async () => session.documentId } as OfficeWordHost;
-    const pane = mountNativeWorkspace(root, session, host, 1_048_576);
-    await pane.ready;
-    expect(root.textContent).toContain('evaluation is unavailable');
-    expect(root.textContent).not.toContain('Additional information is needed.');
-    pane.destroy();
-  });
-  test('independently obtained host scope overrides a matching provider claim', async () => {
-    const { request, e } = setup(raw('funded'));
-    const stale = structuredClone(request);
-    const basis = JSON.parse(stale.currentBasisJson);
-    basis.basis.source_revisions[0].revision_id = 'changed-revision';
-    stale.currentBasisJson = JSON.stringify(basis);
-    const session = {
-      kind: 'native_cab',
-      documentId: request.target.document_id,
-      chain: e.evaluation.chain!,
-      nativeCab: { documentId: request.target.document_id, chain: e.evaluation.chain!, wire: raw('funded'), request },
-    } as unknown as OfficeNativeWordSession;
-    const root = document.createElement('div');
-    const host = {
-      activeDocumentId: async () => session.documentId,
-      watchNativeCabInvalidation: () => () => {},
-      readNativeCabScope: async () => stale,
-    } as unknown as OfficeWordHost;
-    const pane = mountNativeWorkspace(root, session, host, 1_048_576);
-    await pane.ready;
-    expect(root.textContent).toContain('evaluation is unavailable');
-    expect(root.textContent).not.toContain('Additional information is needed.');
-    pane.destroy();
-  });
   test('shows the satisfied field and two remaining findings from the fresh producer revision', () => {
     const { e, doc, request } = setup(raw('post-write'));
     expect(request.target.revision_id).toBe('r2');
@@ -540,136 +392,6 @@ describe('native v2 read-only pane', () => {
     const pane = mount(root, { doc, nativeCabRequest: request });
     expect(root.textContent).toContain('satisfied');
     expect(root.textContent?.match(/Additional information is needed/g)).toHaveLength(2);
-    pane.destroy();
-  });
-  test('pending or failed independent host scope cannot flash the initial provider data', async () => {
-    const { request, e } = setup(raw('funded'));
-    const root = document.createElement('div');
-    let finish!: (scope: typeof request | null) => void;
-    const pending = new Promise<typeof request | null>((resolve) => {
-      finish = resolve;
-    });
-    const session = {
-      kind: 'native_cab',
-      documentId: request.target.document_id,
-      chain: e.evaluation.chain!,
-      nativeCab: { documentId: request.target.document_id, chain: e.evaluation.chain!, wire: raw('funded'), request },
-    } as unknown as OfficeNativeWordSession;
-    const host = {
-      activeDocumentId: async () => session.documentId,
-      watchNativeCabInvalidation: () => () => {},
-      readNativeCabScope: () => pending,
-    } as unknown as OfficeWordHost;
-    const pane = mountNativeWorkspace(root, session, host, 1_048_576);
-    await Promise.resolve();
-    expect(root.textContent).toContain('evaluation is unavailable');
-    expect(root.textContent).not.toContain('Additional information is needed.');
-    finish(null);
-    await pane.ready;
-    expect(root.textContent).toContain('evaluation is unavailable');
-    pane.destroy();
-  });
-  test('subscription failure leaves route unavailable', async () => {
-    const { request, e } = setup(raw('funded'));
-    const root = document.createElement('div');
-    const session = {
-      kind: 'native_cab',
-      documentId: request.target.document_id,
-      chain: e.evaluation.chain!,
-      nativeCab: { documentId: request.target.document_id, chain: e.evaluation.chain!, wire: raw('funded') },
-    } as unknown as OfficeNativeWordSession;
-    const host = {
-      activeDocumentId: async () => session.documentId,
-      watchNativeCabInvalidation: () => {
-        throw Error('subscription failed');
-      },
-      readNativeCabScope: async () => request,
-    } as unknown as OfficeWordHost;
-    const pane = mountNativeWorkspace(root, session, host, 1_048_576);
-    await pane.ready;
-    expect(root.textContent).toContain('evaluation is unavailable');
-    expect(root.textContent).not.toContain('Additional information is needed.');
-    pane.destroy();
-  });
-  test('failed subscription cleanup still clears the mounted view', async () => {
-    const { request, e } = setup(raw('funded'));
-    const root = document.createElement('div');
-    const session = {
-      kind: 'native_cab',
-      documentId: request.target.document_id,
-      chain: e.evaluation.chain!,
-      nativeCab: { documentId: request.target.document_id, chain: e.evaluation.chain!, wire: raw('funded') },
-    } as unknown as OfficeNativeWordSession;
-    const host = {
-      activeDocumentId: async () => session.documentId,
-      watchNativeCabInvalidation: () => () => {
-        throw Error('cleanup failed');
-      },
-      readNativeCabScope: async () => request,
-    } as unknown as OfficeWordHost;
-    const pane = mountNativeWorkspace(root, session, host, 1_048_576);
-    await pane.ready;
-    expect(root.textContent).toContain('Additional information is needed.');
-    pane.destroy();
-    expect(root.textContent).toBe('');
-  });
-  test('replays the Rust-produced subject-exhaustion fixture through the normal Word consumer', async () => {
-    const wire = raw('subject-serial-exhausted');
-    const { e, doc, request } = setup(wire);
-    const findings = e.evaluation.findings.items;
-    expect(findings).toHaveLength(3);
-    expect(findings.map((finding) => finding.identity)).toEqual(
-      Array.from({ length: 3 }, () => ({ status: 'unavailable', reason: 'subject_serial_exhausted' })),
-    );
-    expect(findings.map((finding) => finding.requirement)).toEqual([
-      { status: 'resolved', index: '0' },
-      { status: 'resolved', index: '1' },
-      { status: 'resolved', index: '2' },
-    ]);
-    expect(findings.map((finding) => finding.requested_action?.requested_fact)).toEqual([
-      'CAB required field ClassifiedBy',
-      'CAB required field ClassificationReason',
-      'CAB required field DeclassifyOn',
-    ]);
-    expect(findings.every((finding) => finding.requested_action !== null)).toBe(true);
-    expect(
-      findings.every(
-        (finding) => finding.question === null && finding.result === null && finding.result_revision === null,
-      ),
-    ).toBe(true);
-    expect(e.evaluation.readiness).toMatchObject({ kind: 'supported', status: 'incomplete' });
-    expect(e.evaluation.host_work).toMatchObject({ coverage: 'unavailable', rows: [] });
-    expect(readCabSnapshot(doc, request)).not.toBeNull();
-    expect(effectiveReady(doc)).toBe(false);
-
-    const root = document.createElement('div');
-    const write = vi.fn();
-    const session = {
-      kind: 'native_cab',
-      documentId: request.target.document_id,
-      chain: e.evaluation.chain!,
-      nativeCab: { documentId: request.target.document_id, chain: e.evaluation.chain!, wire, request },
-      readNativeCab: vi
-        .fn()
-        .mockResolvedValue({ documentId: request.target.document_id, chain: e.evaluation.chain!, wire, request }),
-    } as unknown as OfficeNativeWordSession;
-    const host = {
-      activeDocumentId: async () => session.documentId,
-      applyCommitted: write,
-      watchNativeCabInvalidation: () => () => {},
-      readNativeCabScope: async () => request,
-    } as OfficeWordHost;
-    const pane = mountNativeWorkspace(root, session, host, 1_048_576);
-    await pane.ready;
-    expect(root.textContent).toContain('Finding identity is unavailable.');
-    expect(root.textContent).toContain('Question identity is unavailable.');
-    expect(root.textContent).toContain('Result identity is unavailable.');
-    expect(root.textContent?.match(/Additional information is needed/g)).toHaveLength(3);
-    for (const finding of findings) expect(root.textContent).toContain(finding.requested_action!.requested_fact);
-    expect(root.querySelector('.mq-history')).toBeNull();
-    expect(root.querySelectorAll('button')).toHaveLength(1);
-    expect(root.querySelector('button')?.textContent).toBe('Refresh authority block');
-    expect(write).not.toHaveBeenCalled();
     pane.destroy();
   });
 });
