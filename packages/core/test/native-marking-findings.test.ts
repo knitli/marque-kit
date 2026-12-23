@@ -206,8 +206,8 @@ void test('each wrong marking the engine now names is a portion row at the place
   assert.equal(row('release_lists_differ').attention?.needs_person, 'required');
 });
 
-void test('the two new banner findings are read in the banner lane', () => {
-  for (const template of ['no_banner_at_edge', 'fgi_banner_over_joint_page']) {
+void test('findings about a page and its banner line are read in the banner lane', () => {
+  for (const template of ['no_banner_at_edge', 'fgi_banner_over_joint_page', 'foreign_banner_over_us_page']) {
     const text = edited('release-lists', (w) => {
       w.items.find((f: { lane: string }) => f.lane === 'banner').template = template;
     });

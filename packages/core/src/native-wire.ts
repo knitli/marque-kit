@@ -1614,6 +1614,7 @@ const MARKING_FINDING_TEMPLATES = [
   'controls_kept_out_of_banner',
   'no_banner_at_edge',
   'fgi_banner_over_joint_page',
+  'foreign_banner_over_us_page',
   'missing_opening_parenthesis',
   'joint_owner_without_release',
   'implied_unclassified',
