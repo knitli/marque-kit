@@ -14,14 +14,35 @@ The add-in a Word or Outlook user installs. It is an app, not a library: it ship
 
 ## What works
 
-The sample route is read-only: the kit's pane shows the fictional memo findings (`fixtures/`) and never writes to the open document. Where `WordApi 1.3` and `WordApiHiddenDocument 1.3` are supported, **Open sample in a new document** creates a separate fictional memo; use Home → **Markings** there to navigate it. Other hosts keep the static sample view.
+With Marque's browser build beside it (see [tools/engine](../../tools/engine/README.md)), the pane checks the document that is open. Everything runs inside the pane; no text leaves Word.
 
-- **Jump.** When the fictional sample memo is open, selecting a row jumps to its marking in Word; for the missing portion mark, the start of ¶4. On another document, sample spans do not match and the pane does not edit it.
-- **Cursor-follow** (MD-0008). The cursor landing in a paragraph with a finding opens that finding's card, through the kit's `update({ open })`.
+- **Reads** each section as one page: its main header, its body, its main footer. Word repeats a header on every page, so one banner line in the header is a banner line on each of them.
+- **Writes** only what the person agreed to: a correction they applied, a marking they typed, a banner line, an authority block. `(S//REL TO USA FVEY)` becomes `(S//REL TO USA, FVEY)` in place, with its formatting. A banner line goes in the header and the footer. An authority block goes at the start of the text, because Word doesn't say where the first page ends.
+- **Never writes over newer text.** The document is read again just before each write. If it changed, nothing is written and the card is offered again. After each write it is read once more, to see that it says what it should.
+- **Checks again** when the person stops typing, and when they press **Check again**. **Check before sending** looks once more and shows what still stands in the way.
+- **Jump.** A row selects its marking in Word.
+- **Cursor-follow** (MD-0008). The cursor landing in a paragraph with a finding opens that finding's card.
 
-`src/locate.ts` turns the engine's UTF-8 byte spans into what Word can find: a paragraph, the text, and which occurrence of it. `test/locate.test.ts` holds it to the memo.
+The person's answers and the history last as long as the pane is open. Nothing is stored in the document.
 
-Without an installed trusted workspace provider, the pane is a read-only sample. Actions are not recorded or applied, and the optional sample button opens a separate document without changing the current one. The pane does not fall back to fixture relint for a real document.
+Not read: text boxes, footnotes, comments, and a separate header or footer for the first page or the even pages. The pane says so when a document has separate headers. It also says so when a document has tracked changes, because Word may give deleted words along with the new ones.
+
+`src/document.ts` turns the document into the text Marque reads, and Marque's edits into changes to paragraphs. `src/word-host.ts` does the reading and writing. `src/live.ts` puts the pane on them. `test/live.test.ts` drives all but the last against `test/fake-word.ts`, a stand-in that says nothing about how Word itself behaves.
+
+Without the browser build, the pane shows the fictional memo's findings, read-only, and never writes to the open document.
+
+### Try by hand in Word
+
+No test here runs Word. After a change to `word-host.ts`, check these in the desktop app:
+
+1. Open the pane on an empty document. **Open the sample memo** opens the memo in a new document and leaves the first one alone.
+2. In the memo, press the button that applies every correction. The four markings change and keep their font.
+3. Apply the banner. It appears in the header and the footer, centered. Take it back from History. Both are empty again.
+4. Type a paragraph above a marking, then apply that marking's correction. The right marking changes.
+5. Click a row, and the marking is selected. Click in paragraph 5, and its card opens.
+6. In a document with two sections whose headers are linked, apply a missing banner. The line appears once in each header, not twice.
+7. Turn on Track Changes and apply a correction. The pane says there are tracked changes.
+8. Turn on "Different first page". The pane says the first page's header isn't checked once that header has text in it.
 
 ## Ordinary authority-block questions
 
@@ -49,7 +70,7 @@ This repository contains the provider-neutral contract only. It has no authentic
 
 On every open, the provider includes the exact outstanding staged and refused requests in `session.state.pendingAppends` for the bound document and chain. The pane resumes those requests with their original keys.
 
-The provider and Word host must be installed by the trusted host integration before the task pane starts. Without them, only the sample route is available. The Word manifest still targets localhost until a hosting destination is selected.
+The provider and Word host must be installed by the trusted host integration before the task pane starts. Without them, the pane uses Marque's browser build as described above, or the read-only sample when there is none. The Word manifest still targets localhost until a hosting destination is selected.
 
 ### Ordinary authority-block placement
 
@@ -88,7 +109,7 @@ This is a provider-neutral interface, not a live Word or workspace integration. 
 
 1. Trust a localhost certificate, once. This adds a certificate to your keychain, so it's yours to run:
    `npx office-addin-dev-certs install`
-2. `pnpm dev` in this directory serves the pane at https://localhost:3000.
+2. Put the browser build in `engine/` at the root of the repo, or name its folder in `MARQUE_ENGINE`. Then `pnpm dev` in this directory serves the pane at https://localhost:3000.
 3. Sideload `manifest.xml`. On a Mac, copy it into `~/Library/Containers/com.microsoft.Word/Data/Documents/wef/` (make the folder if it isn't there) and restart Word. On Windows or Word on the web, upload it from Home → Add-ins → My Add-ins → Upload My Add-in.
 4. In Word: Home → **Markings**.
 

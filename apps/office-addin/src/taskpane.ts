@@ -6,14 +6,9 @@
 /// <reference types="vite/client" />
 
 /**
- * The Word task pane: real actions require the installation's trusted provider;
- * without one, the sample findings remain read-only.
- * Jump selects a finding's marking in the document; the cursor landing in a
- * paragraph with a finding opens its card (MD-0008).
- *
- * Not yet: the engine (findings come from fixtures/, re-lints are a stand-in), the
- * authority block, help popovers and the lookup (their controls stay inert), the
- * inline marks (packages/word), Outlook.
+ * The Word task pane. With Marque's browser build beside it, the pane checks the open document (live.ts). An
+ * installation that supplies a trusted provider keeps its own routes. With neither, the pane shows the fictional
+ * memo's findings, read-only.
  */
 
 import '@knitli/marque-kit/theme.css';
@@ -33,6 +28,8 @@ import { mountOrdinaryCabWorkspace } from './ordinary-cab-workspace.ts';
 import { mountCabPlacementWorkspace } from './cab-placement-workspace.ts';
 import { mountNativeSemanticResultsWorkspace } from './native-semantic-results-workspace.ts';
 import { mountSelectedAudienceWorkspace } from './selected-audience-workspace.ts';
+import { mountLive } from './live.ts';
+import { openEngine } from '../../../tools/engine/open.ts';
 import { mountOfficeSourceMarking } from './source-marking.ts';
 import type {
   OfficeCurrentEvaluation,
@@ -145,6 +142,18 @@ const selected = (): Promise<{ index: number; texts: string[]; head: string }> =
     return { index, texts: ps.items.map((p) => p.text), head: h.text.trim() };
   });
 
+/** The fictional memo in a new document, so the one that is open stays as it is. */
+const openSample = ([first = '', ...rest]: string[]): Promise<void> =>
+  Word.run(async (ctx) => {
+    const created = ctx.application.createDocument();
+    await ctx.sync();
+    created.body.insertText(first, 'Replace');
+    for (const line of rest) created.body.insertParagraph(line, 'End');
+    await ctx.sync();
+    created.open();
+    await ctx.sync();
+  });
+
 void Office.onReady(async (info) => {
   if (info.host !== Office.HostType.Word) return;
   const installation = window.marqueOfficeWorkspace;
@@ -242,6 +251,12 @@ void Office.onReady(async (info) => {
     return;
   }
   mountPrivilegedSourceMarking();
+  const engine = await openEngine();
+  if (engine) {
+    const live = mountLive(document.querySelector<HTMLElement>('#pane')!, engine, () => openSample(memo.split('\n')));
+    addEventListener('pagehide', () => live.destroy(), { once: true });
+    return;
+  }
   const doc = (await (await fetch(findingsUrl)).json()) as Doc;
   const vocab = (await (await fetch(vocabUrl)).json()) as Vocab;
   const pane = mount(document.querySelector<HTMLElement>('#pane')!, {
@@ -285,16 +300,7 @@ void Office.onReady(async (info) => {
         sampleStatus.textContent = 'This Word host cannot open the sample in a separate document.';
         return;
       }
-      void Word.run(async (ctx) => {
-        const created = ctx.application.createDocument();
-        await ctx.sync();
-        const [first = '', ...rest] = now.lines;
-        created.body.insertText(first, 'Replace');
-        for (const line of rest) created.body.insertParagraph(line, 'End');
-        await ctx.sync();
-        created.open();
-        await ctx.sync();
-      }).catch(() => {
+      void openSample(now.lines).catch(() => {
         sampleStatus.textContent = 'Word could not open the sample in a separate document.';
       });
     }),
