@@ -280,6 +280,20 @@ void test('a level the engine could not read is a portion finding at the level',
   assert.equal(row.facts.level, 'SECRET');
 });
 
+void test('a control written in the other form names the form that belongs there', () => {
+  const text = edited('level-below-control', (w) => {
+    Object.assign(w.items[0], {
+      template: 'control_form',
+      attention: null,
+      facts: { written: { start: '35', end: '41' }, form: 'NF', banner: false },
+    });
+  });
+  const row = read(text).items[0]!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'error');
+  assert.deepEqual(row.facts, { written: { start: '35', end: '41' }, form: 'NF', banner: false });
+});
+
 void test('a JOINT marking that leaves out USA is a portion finding at an owner it names', () => {
   const text = edited('level-below-control', (w) => {
     Object.assign(w.items[0], {
