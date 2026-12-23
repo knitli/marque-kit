@@ -267,6 +267,28 @@ void test('an SCI marking on a system without SCI is critical at the control', (
   assert.deepEqual(row.facts, { control: { start: '31', end: '33' } });
 });
 
+void test('a marking outside what the system may hold is critical and names the limit', () => {
+  const read_as = (facts: object) =>
+    read(
+      edited('level-below-control', (w) => {
+        Object.assign(w.items[0], {
+          template: 'outside_system_limits',
+          severity: 'critical',
+          attention: { outcome: 'needs_fact', needs_person: 'required', blocks: 'finalize' },
+          facts,
+        });
+      }),
+    ).items[0]!;
+  const control = { start: '31', end: '33' };
+  const program = read_as({ limit: 'sar', missing: [], control });
+  assert.equal(program.lane, 'portion');
+  assert.equal(program.severity, 'critical');
+  assert.equal(program.attention?.blocks, 'finalize');
+  assert.deepEqual(program.facts, { limit: 'sar', missing: [], control });
+  const release = read_as({ limit: 'release', missing: ['CAN', 'NZL'], control: null });
+  assert.deepEqual(release.facts.missing, ['CAN', 'NZL']);
+});
+
 void test('a level the engine could not read is a portion finding at the level', () => {
   const text = edited('level-below-control', (w) => {
     Object.assign(w.items[0], {
