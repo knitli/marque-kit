@@ -379,7 +379,11 @@ void test('a U.S. control on a foreign portion is an error, a warning or a quest
     ],
   );
   const row = asked[0]!;
-  assert.deepEqual(usInformationAnswerFor(row, 'present'), { scope_id: row.anchor.scope_id, answer: 'present' });
+  assert.deepEqual(usInformationAnswerFor(row, 'present'), {
+    scope_id: row.anchor.scope_id,
+    answer: 'present',
+    start: row.anchor.span.start,
+  });
 });
 
 void test('RELIDO beside a control that rules it out is an error that says what to write', () => {
