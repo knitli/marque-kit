@@ -1629,6 +1629,8 @@ const MARKING_FINDING_TEMPLATES = [
   'likely_recipient',
   'unusual_release',
   'level_below_control',
+  'level_unread',
+  'above_system_maximum',
   'relido_conflict',
   'portion_level_form',
   'out_of_order',
@@ -1699,7 +1701,8 @@ export type NativeFindingAsk =
 export type NativeMarkingFinding = {
   lane: 'banner' | 'portion' | 'authority';
   template: NativeMarkingFindingTemplate;
-  severity: 'error' | 'warning' | 'info';
+  /** `critical`: the marking is above the highest level the system is set up for. It says nothing about the rung. */
+  severity: 'critical' | 'error' | 'warning' | 'info';
   attention: {
     outcome: 'available' | 'choices' | 'needs_fact' | 'withheld' | 'generated' | 'covered_by';
     needs_person: 'none' | 'optional' | 'required';
@@ -2049,7 +2052,7 @@ function markingFinding(x: unknown, where: string, bound: string): NativeMarking
   return {
     lane,
     template,
-    severity: oneOf(o.severity, ['error', 'warning', 'info'] as const, `${where}.severity`),
+    severity: oneOf(o.severity, ['critical', 'error', 'warning', 'info'] as const, `${where}.severity`),
     attention,
     anchor: { scope_id: scopeId, span: findingSpan(anchor.span, `${where}.anchor.span`) },
     says: { text },
