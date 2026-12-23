@@ -46,7 +46,8 @@ function evaluationBasis(
   { basis, mode_decisions }: { basis: NativeSourceMarkingBasis; mode_decisions?: NativeModeDecision[] },
   targetProfile: string,
 ): EvaluationBasis | null {
-  if (basis.completeness !== 'complete' && !mode_decisions) return null;
+  const settled = basis.completeness === 'partial' && mode_decisions !== undefined;
+  if (basis.completeness !== 'complete' && !settled) return null;
   const sourceRevisions: Record<string, string> = {};
   for (const row of basis.source_revisions) {
     const known = sourceRevisions[row.source_id];

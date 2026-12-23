@@ -482,14 +482,15 @@ void test('what a banner rests on in Sentry mode is read, and refused without a 
     }),
   );
   assert.deepEqual(alone.mode_decisions, [unread]);
-  const partial = (decisions: unknown) =>
+  const basis = (completeness: string, decisions: unknown) =>
     edited('d328', (wire) => {
       wire.basis.policy.mode = 'sentry';
-      wire.basis.completeness = 'partial';
+      wire.basis.completeness = completeness;
       if (decisions) wire.mode_decisions = decisions;
     });
-  assert.notEqual(pageBannerEvaluationBasis(read(partial([unread]))), null);
-  assert.equal(pageBannerEvaluationBasis(read(partial(null))), null);
+  assert.notEqual(pageBannerEvaluationBasis(read(basis('partial', [unread]))), null);
+  assert.equal(pageBannerEvaluationBasis(read(basis('partial', null))), null);
+  assert.equal(pageBannerEvaluationBasis(read(basis('unavailable', [unread]))), null);
   const refused: [string | null, unknown][] = [
     [null, [pick]],
     ['sentry', []],
