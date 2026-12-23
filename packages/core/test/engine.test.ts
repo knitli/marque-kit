@@ -244,6 +244,17 @@ void test('an edit made while the pane waits is read before anything is written 
   assert.equal(s.ready, true);
 });
 
+void test('an answer stays with its paragraph when a new one is typed right above it', async () => {
+  const calls = await tape('typed-above');
+  for (const above of ['(U) The group met twice.\n\n4. ', 'Analysts met twice.\n\n4. ']) {
+    const s = await Session.open(calls, memo);
+    s.act(s.find('missing_portion_mark').id, { free: '(S//NF)' });
+    s.text = s.text.replace('4. Analysts assess', `4. ${above}Analysts assess`);
+    await s.write();
+    assert.ok(s.text.includes(`4. ${above}(S//NF) Analysts assess`), s.text);
+  }
+});
+
 void test('a correction that says something else by now is shown again, not written', async () => {
   const s = await Session.open(
     await tape('says-else'),

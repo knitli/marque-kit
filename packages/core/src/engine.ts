@@ -183,7 +183,7 @@ export function applyEdits(text: string, edits: readonly TextEdit[]): { text: st
 /**
  * Where a span of the last text stands in this one, or null when it was edited or can't be told. With the edits
  * that made the change the answer is exact; otherwise only what stands before the first difference or after the
- * last one is sure.
+ * last one is sure, and where whole lines came or went, only a place whose own line is still there.
  */
 function moves(from: Bytes, to: Bytes, written: readonly WrittenEdit[]): (s: Span) => Span | null {
   const edits = written
@@ -201,15 +201,25 @@ function moves(from: Bytes, to: Bytes, written: readonly WrittenEdit[]): (s: Spa
       }
       return { start: s.start + shift, end: s.end + shift };
     };
-  const max = Math.min(from.all.length, to.all.length);
+  const [a, b] = [from.all, to.all];
+  const max = Math.min(a.length, b.length);
   let head = 0;
-  while (head < max && from.all[head] === to.all[head]) head++;
+  while (head < max && a[head] === b[head]) head++;
   let tail = 0;
-  while (tail < max - head && from.all[from.all.length - 1 - tail] === to.all[to.all.length - 1 - tail]) tail++;
-  const shift = to.all.length - from.all.length;
-  return (s) =>
-    s.end <= head ? s : s.start >= from.all.length - tail ? { start: s.start + shift, end: s.end + shift } : null;
+  while (tail < max && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const shift = b.length - a.length;
+  const kept = Math.min(tail, max - head);
+  const inLine = !a.subarray(head, a.length - kept).some(breaks) && !b.subarray(head, b.length - kept).some(breaks);
+  return (s) => {
+    const later = s.start >= a.length - tail ? { start: s.start + shift, end: s.end + shift } : null;
+    if (inLine) return s.end <= head ? s : later;
+    // Lines came or went, and two can start alike. A place holds only with the whole line after it.
+    const rest = a.subarray(s.end).findIndex(breaks);
+    const same = (rest < 0 ? a.length : s.end + rest) <= head ? s : null;
+    return same && later && shift ? null : (same ?? later);
+  };
 }
+const breaks = (byte: number): boolean => byte === 0x0a || byte === 0x0c || byte === 0x0d;
 
 const NEEDS: readonly NeedsPerson[] = ['none', 'optional', 'required'];
 const BLOCKS: readonly Blocks[] = ['never', 'finalize', 'now'];
