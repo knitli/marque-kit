@@ -19,6 +19,7 @@ async function open(name: string) {
     asked: 0,
     during: null as ((ask: number) => void) | null,
     writing: null as (() => void) | null,
+    failed: undefined as string | undefined,
   };
   const session = new ReviewSession({
     calls: {
@@ -39,7 +40,7 @@ async function open(name: string) {
       h.text = did.text;
       return did.written;
     },
-    show: (_, __, error) => assert.equal(error, undefined),
+    show: (_, __, error) => assert.equal((error as Error | undefined)?.message, h.failed),
   });
   await session.check();
   const apply = (): void => {
@@ -99,4 +100,20 @@ void test('an act taken back while the host is still writing it is written next'
   assert.match(h.text, /\(S\/\/NF\) Two\./);
   await session.check();
   assert.equal(h.text, PAGE);
+});
+
+void test('a write that fails is tried again, on a document that moved on too', async () => {
+  const { h, session, apply } = await open('write-fails');
+  h.failed = 'the write failed';
+  apply();
+  h.text = h.text.replace('One.', 'One, and more.');
+  h.writing = () => {
+    throw new Error('the write failed');
+  };
+  await session.check();
+  assert.equal(session.review?.linted, 0);
+  h.failed = undefined;
+  h.writing = null;
+  await session.check();
+  assert.match(h.text, /One, and more\.\n\n\(S\/\/NF\) Two\./);
 });

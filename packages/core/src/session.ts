@@ -75,7 +75,7 @@ export class ReviewSession {
       while (text !== reviewed?.text) {
         // The document moved on by itself. Find the same cards in it before anything is written, and read it again:
         // it may have moved on during that review too.
-        reviewed = { ...(await this.ask(text)), linted };
+        reviewed = await this.ask(text, linted);
         text = await this.host.read();
       }
       const edits = editsFor(reviewed, this.state).filter(
@@ -86,12 +86,15 @@ export class ReviewSession {
       const taken = this.state.log.length;
       if (edits.length) this.put.push(...(await this.host.write(edits, reviewed)));
       // Read again even when nothing went in: a host that tried may have left the document changed.
-      if (edits.length) text = await this.host.read();
-      if (edits.length || reviewed === shown || taken !== this.review!.linted)
-        this.review = { ...(await this.ask(text)), linted: taken };
+      if (edits.length) {
+        // Written now, so not again, even if the next look fails. Until here a failure leaves them to be written.
+        this.review = { ...this.review!, linted: taken };
+        text = await this.host.read();
+      }
+      if (edits.length || reviewed === shown || taken !== linted) await this.ask(text, taken);
       // The person may have typed during that last look. An act that landed then is still to be written.
       for (let now = await this.host.read(); now !== this.review!.text; now = await this.host.read())
-        this.review = { ...(await this.ask(now)), linted: taken };
+        await this.ask(now, taken);
     });
   }
 
@@ -107,10 +110,11 @@ export class ReviewSession {
     return this.turn;
   }
 
-  private async ask(text: string): Promise<Review> {
+  /** `linted`: how much of the log is written, or needs no writing. What came later is still to be written. */
+  private async ask(text: string, linted: number): Promise<Review> {
     const { calls, document } = this.host;
     if (text !== this.review?.text) this.revision++;
-    this.review = await review(calls, {
+    const said = await review(calls, {
       text,
       document: { ...document, revision_id: String(this.revision) },
       ...(this.settings ? { settings: this.settings } : {}),
@@ -118,6 +122,7 @@ export class ReviewSession {
       previous: this.review,
       written: this.put,
     });
+    this.review = { ...said, linted };
     this.put = [];
     return this.review;
   }
