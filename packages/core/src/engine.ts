@@ -781,7 +781,7 @@ class Reader {
       fixability: 'flag_only',
       says: {
         text: whole
-          ? 'A classified document needs an authority block. Fill in the lines and Marque writes it at the foot of the first page. If you classified this yourself, write the block in the document with a Reason line instead.'
+          ? 'A classified document needs an authority block. Fill in the lines and Marque writes it on the first page. If you classified this yourself, write the block in the document with a Reason line instead.'
           : `The authority block has no ${names.join(' line and no ')} line. Write ${names.length === 1 ? 'it' : 'them'} in the document.`,
       },
       needs_person: 'required',

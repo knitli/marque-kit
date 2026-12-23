@@ -63,7 +63,7 @@ async function open(calls: EngineCalls, start: string) {
       fill?.(detail);
       [...detail.querySelectorAll('button')].find((b) => b.textContent === label)!.click();
       await vi.waitFor(() => expect(live.session.state.log.at(-1)?.id).toBe(id));
-      await live.session.write();
+      await live.session.check();
       expect(said).toEqual([]);
     },
     gate: () => {
@@ -111,7 +111,7 @@ test('the gate checks again first, counts what is left, and keeps focus and what
       [...input.closest('form')!.querySelectorAll('button')].find((b) => b.textContent === 'Answer')!.click();
     else input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     await vi.waitFor(() => expect(s.live.session.state.log.length).toBe(before + 1));
-    await s.live.session.write();
+    await s.live.session.check();
     expect(s.said).toEqual([]);
   };
   expect(heading()).toBe('3 things before this can go out.');
@@ -183,4 +183,12 @@ test('an engine that stops is said, nothing is written, and a retry picks up', a
   down = false;
   [...s.root.querySelectorAll('button')].find((b) => /again|retry/i.test(b.textContent ?? ''))!.click();
   await vi.waitFor(() => expect(s.seen('.mq-status .mq-stamp')).toEqual(['Ready']));
+});
+
+test('every part of it stands in one kit root, with a theme of its own', async () => {
+  const s = await open(await tape('pane-memo'), memo);
+  expect(s.root.classList.contains('mq')).toBe(true);
+  for (const part of ['.mq-do button', '.mq-pane']) expect(s.root.querySelector(part)?.closest('.mq')).toBe(s.root);
+  await s.live.finalize();
+  expect(s.root.querySelector('.mq-last-look')?.closest('.mq')).toBe(s.root);
 });

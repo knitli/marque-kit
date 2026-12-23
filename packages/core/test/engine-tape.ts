@@ -116,7 +116,7 @@ export class Session {
   }
   /** Write what was agreed to, and check the result. */
   async write(): Promise<void> {
-    await this.turns.write();
+    await this.turns.check();
     this.settled();
   }
   /** The person edits the document by hand. */

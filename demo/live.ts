@@ -5,8 +5,7 @@
 // The kit on Marque's browser build: a plain-text document, one box a page, checked as it is typed.
 // All documents and markings in this repo are fictional examples.
 import { applyEdits } from '../packages/core/src/engine.ts';
-import type { FindingView, HelpRequest, Subject } from '../packages/core/src/types.ts';
-import { float, why } from '../packages/kit/src/help.ts';
+import type { Subject } from '../packages/core/src/types.ts';
 import { mountReview } from '../packages/kit/src/review.ts';
 import memo from '../fixtures/memo.txt?raw';
 import { openEngine } from '../tools/engine/open.ts';
@@ -88,15 +87,6 @@ function jump(f: Subject): void {
   box?.scrollIntoView({ block: 'nearest' });
 }
 
-let close: (() => void) | null = null;
-function help(req: HelpRequest): void {
-  close?.();
-  if (req.kind === 'why' && 'finding' in req && req.finding)
-    close = float(why(req.finding as FindingView, live.pane.host, req.rung), req.anchor, {
-      onClose: () => (close = null),
-    });
-}
-
 const engine = await openEngine();
 const missing = async (): Promise<string> => {
   throw new Error('This page was served without Marque’s browser build. See tools/engine/README.md.');
@@ -114,7 +104,6 @@ const live = mountReview(
     },
   },
   {
-    onHelp: help,
     onJump: jump,
     onReview(_, error) {
       if (error) console.error(error);

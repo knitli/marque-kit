@@ -1,0 +1,65 @@
+// SPDX-FileCopyrightText: 2026 Knitli Inc.
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { applyEdits } from '../src/engine.ts';
+import { ReviewSession } from '../src/session.ts';
+import { newActRequestId } from '../src/state.ts';
+import { tape } from './engine-tape.ts';
+
+const CAB = 'Classified By: J. Doe, Analyst\nDerived From: Example Guide, dated 20200101\nDeclassify On: 20450101';
+const PAGE = `SECRET//NOFORN\n\n(S//NF) One.\n\n(S//NF/REL TO USA, GBR) Two.\n\n${CAB}\n\nSECRET//NOFORN\n`;
+
+/** A document a person goes on typing in: `during` runs while the engine is working. */
+async function open(name: string) {
+  const said = await tape(name);
+  const h = { text: PAGE, writes: 0, during: null as (() => void) | null };
+  const session = new ReviewSession({
+    calls: {
+      check(text, request) {
+        const now = h.during;
+        h.during = null;
+        now?.();
+        return said.check(text, request);
+      },
+      proposals: said.proposals,
+    },
+    document: { chain_id: 'review', source_id: 'memo', contribution_id: 'body', viewer_id: 'author' },
+    read: () => h.text,
+    write(edits, reviewed) {
+      h.writes++;
+      const did = applyEdits(reviewed.text, edits);
+      h.text = did.text;
+      return did.written;
+    },
+    show: (_, __, error) => assert.equal(error, undefined),
+  });
+  await session.check();
+  const apply = (): void => {
+    session.append({
+      requestId: newActRequestId(),
+      id: session.review!.sure[0]!,
+      act: 'answered',
+      value: { apply: true },
+    });
+  };
+  return { h, session, apply };
+}
+
+void test('what is typed while Marque is looking is never lost', async () => {
+  const { h, session, apply } = await open('typed-during');
+  apply();
+  h.text = h.text.replace('One.', 'One, and more.');
+  h.during = () => (h.text = h.text.replace('and more.', 'and more still.'));
+  await session.check();
+  assert.match(h.text, /\(S\/\/NF\) One, and more still\.\n\n\(S\/\/NF\) Two\./);
+  assert.equal(session.review?.text, h.text);
+});
+
+void test('an act that lands while a check is running, with another waiting, is still written', async () => {
+  const { h, session, apply } = await open('act-during');
+  h.during = apply;
+  await Promise.all([session.check(), session.check()]);
+  assert.equal(h.writes, 1);
+  assert.match(h.text, /\(S\/\/NF\) Two\./);
+});

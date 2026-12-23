@@ -11,6 +11,7 @@ import type { Review } from '@knitli/marque-kit-core/engine';
 import { ReviewSession, type ReviewHost } from '@knitli/marque-kit-core/session';
 import { newActRequestId, snapshot } from '@knitli/marque-kit-core/state';
 import type { FindingView } from '@knitli/marque-kit-core/types';
+import { float, why } from './help.ts';
 import { button, el } from './marking.ts';
 import { mount, showGate, type Mounted, type MountOptions } from './render.ts';
 
@@ -40,9 +41,8 @@ export function mountReview(
 ): MountedReview {
   const bar = el('div', 'mq-do');
   const last = el('div', 'mq-last');
-  const body = el('div');
-  root.replaceChildren(bar, last, body);
   let atGate = false;
+  let close: (() => void) | null = null;
 
   const session = new ReviewSession({
     ...host,
@@ -57,18 +57,28 @@ export function mountReview(
     },
   });
   const check = () => session.check();
-  const pane = mount(body, {
+  const pane = mount(root, {
     engine: 'checking',
     onRetry: () => void check(),
+    onHelp(req) {
+      close?.();
+      if (req.kind === 'why' && 'finding' in req && req.finding)
+        close = float(why(req.finding as FindingView, pane.host, req.rung), req.anchor, {
+          onClose: () => (close = null),
+        });
+    },
     ...options,
     onAppend: async (request) => session.append(request),
     onGate: () => void finalize(),
     onChange(state, act) {
-      if (act && !pane.host.readOnly) void session.write();
+      if (act && !pane.host.readOnly) void session.check();
       if (act) draw();
       onChange?.(state, act);
     },
   });
+
+  // In the pane's own kit root, so one theme is checked and holds for all of it.
+  root.prepend(bar, last);
 
   const sure = (): FindingView[] =>
     pane.view()?.findings.filter((f) => session.review?.sure.includes(f.id) && !f.person && !f.overridden) ?? [];
@@ -82,7 +92,7 @@ export function mountReview(
         at: new Date().toISOString(),
         about: snapshot(f),
       });
-    await session.write();
+    await session.check();
   }
   async function finalize(): Promise<void> {
     await check();
@@ -99,7 +109,7 @@ export function mountReview(
     atGate = false;
     pane.update({ moment: options.moment ?? 'editing' });
     draw();
-    body.querySelector<HTMLElement>('.mq-row-item, button')?.focus();
+    root.querySelector<HTMLElement>('.mq-pane :is(.mq-row-item, button)')?.focus();
   }
   function draw(): void {
     const view = pane.host.engine === 'ok' ? pane.view() : null;
@@ -117,7 +127,8 @@ export function mountReview(
         : []),
     );
     // Its work done, the button goes. Focus moves to what is left rather than to nowhere.
-    if (held) (bar.querySelector('button') ?? body.querySelector<HTMLElement>('.mq-row-item, button'))?.focus();
+    if (held)
+      (bar.querySelector('button') ?? root.querySelector<HTMLElement>('.mq-pane :is(.mq-row-item, button)'))?.focus();
     if (atGate && view) {
       let box = last.querySelector<HTMLElement>('.mq-last-look');
       if (!box) {
@@ -136,6 +147,7 @@ export function mountReview(
     sure: () => sure().map((f) => f.id),
     applySure,
     destroy() {
+      close?.();
       pane.destroy();
       root.replaceChildren();
     },

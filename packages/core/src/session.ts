@@ -61,30 +61,31 @@ export class ReviewSession {
     return did;
   }
 
-  /** Read the document and review it as it stands. */
+  /**
+   * One turn: read the document, write what the person has agreed to since the last turn, and review the result. Call
+   * it when the text changes and after each act. Every turn writes, so an act that lands in the middle of one is
+   * written by the next, whichever call that is.
+   */
   check(): Promise<void> {
-    return this.next(async () => this.ask(await this.host.read()));
-  }
-
-  /** Write what the person has agreed to since the last review, then review what came of it. */
-  write(): Promise<void> {
     return this.next(async () => {
       const shown = this.review;
-      const text = await this.host.read();
+      const linted = shown?.linted ?? 0;
+      let text = await this.host.read();
       let reviewed = shown;
-      if (!shown || text !== shown.text) {
-        // The document moved on by itself. Find the same cards in it before anything is written.
-        const linted = shown?.linted ?? 0;
+      while (text !== reviewed?.text) {
+        // The document moved on by itself. Find the same cards in it before anything is written, and read it again:
+        // it may have moved on during that review too.
         reviewed = { ...(await this.ask(text)), linted };
+        text = await this.host.read();
       }
-      const edits = editsFor(reviewed!, this.state).filter(
+      const edits = editsFor(reviewed, this.state).filter(
         // Only what the person saw: a correction that now says something else is shown to them first.
-        (e) => reviewed === shown || !reviewed!.edits[e.id] || same(reviewed!.edits[e.id], shown?.edits[e.id]),
+        (e) => reviewed === shown || !reviewed.edits[e.id] || same(reviewed.edits[e.id], shown?.edits[e.id]),
       );
-      const written = edits.length ? await this.host.write(edits, reviewed!) : [];
-      this.put.push(...written);
-      if (written.length) await this.ask(await this.host.read());
-      else if (reviewed === shown) await this.ask(text);
+      if (edits.length) this.put.push(...(await this.host.write(edits, reviewed)));
+      // Read again even when nothing went in: a host that tried may have left the document changed.
+      if (edits.length) await this.ask(await this.host.read());
+      else if (reviewed === shown || this.state.log.length !== this.review!.linted) await this.ask(text);
     });
   }
 
