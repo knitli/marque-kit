@@ -40,6 +40,7 @@ type Fixture =
   | 'level-below-control'
   | 'relido-conflict'
   | 'nato-owner'
+  | 'control-use'
   | 'wrong-markings'
   | 'leading-slashes'
   | 'house-settings';
@@ -270,6 +271,28 @@ void test('an SCI marking on a system without SCI is critical at the control', (
   assert.deepEqual(row.facts, { control: { start: '31', end: '33' } });
 });
 
+void test('a marking outside what the system may hold is critical and names the limit', () => {
+  const read_as = (facts: object) =>
+    read(
+      edited('level-below-control', (w) => {
+        Object.assign(w.items[0], {
+          template: 'outside_system_limits',
+          severity: 'critical',
+          attention: { outcome: 'needs_fact', needs_person: 'required', blocks: 'finalize' },
+          facts,
+        });
+      }),
+    ).items[0]!;
+  const control = { start: '31', end: '33' };
+  const program = read_as({ limit: 'sar', missing: [], control });
+  assert.equal(program.lane, 'portion');
+  assert.equal(program.severity, 'critical');
+  assert.equal(program.attention?.blocks, 'finalize');
+  assert.deepEqual(program.facts, { limit: 'sar', missing: [], control });
+  const release = read_as({ limit: 'release', missing: ['CAN', 'NZL'], control: null });
+  assert.deepEqual(release.facts.missing, ['CAN', 'NZL']);
+});
+
 void test('a level the engine could not read is a portion finding at the level', () => {
   const text = edited('level-below-control', (w) => {
     Object.assign(w.items[0], {
@@ -310,6 +333,26 @@ void test('a JOINT marking that leaves out USA is a portion finding at an owner 
   assert.equal(row.lane, 'portion');
   assert.equal(row.severity, 'error');
   assert.deepEqual(row.facts, { owner: { start: '39', end: '42' } });
+});
+
+void test('a control out of place says what to remove or write, and a country in two lists needs a person', () => {
+  const items = read(raw('control-use')).items;
+  const rows = (template: string) => items.filter((f) => f.template === template);
+  const aside = rows('control_set_aside');
+  assert.deepEqual(
+    aside.map((f) => [f.lane, f.severity, f.facts.sigma]),
+    [
+      ['portion', 'error', false],
+      ['portion', 'error', true],
+    ],
+  );
+  assert.deepEqual(
+    rows('unclassified_only_control').map((f) => f.facts.write),
+    ['NF and LES', null],
+  );
+  const [both] = rows('country_in_both_lists');
+  assert.equal(both?.attention?.needs_person, 'required');
+  assert.equal(both?.attention?.blocks, 'finalize');
 });
 
 void test('RELIDO beside a control that rules it out is an error that says what to write', () => {
