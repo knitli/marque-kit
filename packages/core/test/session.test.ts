@@ -106,8 +106,8 @@ void test('an act taken back while the host is still writing it is written next'
   assert.deepEqual(view().document.pending, [id]);
   assert.equal(ready(), false);
   const [applied, back] = session.state.log.map(writeToken);
-  assert.ok(session.review!.done.includes(applied!));
-  assert.ok(!session.review!.done.includes(back!));
+  assert.ok(session.review!.done.some((d) => d.token === applied));
+  assert.ok(!session.review!.done.some((d) => d.token === back));
   await session.check();
   assert.equal(h.text, PAGE);
 });

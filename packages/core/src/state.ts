@@ -1168,7 +1168,9 @@ export function docView(doc: Doc, state: State): Doc {
       ...[...all.keys()]
         .map((id) => writeIntent(state, id))
         .filter((e): e is LogEntry => !!e)
-        .map(writeToken),
+        .map(writeToken)
+        // Written once and since edited away: the document no longer says it, so there is nothing left to wait for.
+        .filter((token) => !doc.document.undone?.includes(token)),
     ]),
   ];
   const withdrawn = [...new Set(state.log.map((e) => e.id))]

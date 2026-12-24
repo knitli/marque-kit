@@ -451,6 +451,11 @@ export interface DocumentState {
   pending?: string[];
   /** Accepted physical changes remain host-confirmation obligations after a re-lint. */
   awaitingWrites?: string[];
+  /**
+   * Tokens of acts that were written and whose text has since been edited away, in whole or in part. Nothing waits for
+   * them, and nothing confirms them again: a host that requires one needs a new write.
+   */
+  undone?: string[];
   withdrawn?: Withdrawn[];
   /** Ids of findings settled by a correction whose text still stands: the host can put back what it replaced. */
   written?: string[];
