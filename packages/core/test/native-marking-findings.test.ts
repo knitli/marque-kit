@@ -231,6 +231,7 @@ void test('findings about a page and its banner line are read in the banner lane
     'no_banner_at_edge',
     'fgi_banner_over_joint_page',
     'foreign_banner_over_us_page',
+    'joint_banner_over_foreign_page',
     'displays_narrower_than_page',
     'leaves_out_relido',
   ]) {

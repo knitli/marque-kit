@@ -895,6 +895,7 @@ const MARKING_FINDING_TEMPLATES = [
   'no_banner_at_edge',
   'fgi_banner_over_joint_page',
   'foreign_banner_over_us_page',
+  'joint_banner_over_foreign_page',
   'release_not_compared',
   'missing_opening_parenthesis',
   'joint_owner_without_release',
