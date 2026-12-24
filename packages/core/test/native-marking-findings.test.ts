@@ -358,6 +358,20 @@ void test('a JOINT marking that leaves out USA is a portion finding at an owner 
   assert.deepEqual(row.facts, { owner: { start: '39', end: '42' } });
 });
 
+void test('a JOINT marking that names only USA is a portion error at that owner', () => {
+  const text = edited('level-below-control', (w) => {
+    Object.assign(w.items[0], {
+      template: 'joint_without_co_owner',
+      attention: null,
+      facts: { owner: { start: '39', end: '42' } },
+    });
+  });
+  const row = read(text).items[0]!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'error');
+  assert.deepEqual(row.facts, { owner: { start: '39', end: '42' } });
+});
+
 void test('a control out of place says what to remove or write, and a country in two lists needs a person', () => {
   const items = read(raw('control-use')).items;
   const rows = (template: string) => items.filter((f) => f.template === template);
