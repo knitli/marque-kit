@@ -29,7 +29,14 @@ import {
   type NativeSentAnswer,
   type NativeUsInformationAnswer,
 } from './native-wire.ts';
-import { canWriteMarking, outgoingDocumentBasis, standing, writeConfirmationToken, writeToken } from './state.ts';
+import {
+  canon,
+  canWriteMarking,
+  outgoingDocumentBasis,
+  standing,
+  writeConfirmationToken,
+  writeToken,
+} from './state.ts';
 import type {
   Anchor,
   ArtifactField,
@@ -52,7 +59,7 @@ export interface EngineCalls {
   proposals(text: string, request: string): string | Promise<string>;
 }
 
-/** The names the engine repeats in its verdict. Give a new `revision_id` whenever the text changes. */
+/** The names the engine repeats in its verdict. Give a new `revision_id` whenever the text or the settings change. */
 export interface EngineDocument {
   chain_id: string;
   source_id: string;
@@ -92,6 +99,8 @@ export interface ReviewRequest {
   previous?: Review | null;
   /** What `write()` put in since that review. */
   written?: readonly WrittenEdit[];
+  /** The ids of which only a part went in. */
+  partly?: readonly string[];
   /** How many log lines the text takes in; the rest are still to be written. All of them when left out. */
   taken?: number;
 }
@@ -131,7 +140,8 @@ export interface Review {
   marks: Mark[];
   next: number;
   written: WrittenEdit[];
-  done: string[];
+  /** The acts whose text is in the document, each with how many edits it made. */
+  done: { id: string; token: string; edits: number }[];
 }
 
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -289,6 +299,104 @@ const WITHHELD: Record<NonNullable<NativeProposals['withheld']>, string> = {
     'Marque offers no corrections here. With them in place, it could no longer read another marking. Correct the text by hand, then check again.',
 };
 
+type AnyAnswer = NativeHoldAnswer | NativeUsInformationAnswer;
+/**
+ * Whether the engine took exactly the answers it was sent, or with `some`, none but those. `placed` compares the
+ * marking each is about too. An owner the page conceals comes back masked.
+ */
+function sameAnswers(took: readonly AnyAnswer[], sent: readonly AnyAnswer[], placed: boolean, some = false): boolean {
+  const left = [...sent];
+  const masked = (a: AnyAnswer): boolean => 'item' in a && a.item.value === NATIVE_MASK;
+  const same = (a: AnyAnswer, b: AnyAnswer): boolean =>
+    a.answer === b.answer &&
+    (!placed || a.scope_id === b.scope_id) &&
+    (!('item' in a) || ('item' in b && a.item.kind === b.item.kind && (masked(a) || a.item.value === b.item.value)));
+  // Those that name their item are matched first, so a masked one takes only what is left.
+  for (const a of [...took].sort((x, y) => Number(masked(x)) - Number(masked(y)))) {
+    const at = left.findIndex((b) => same(a, b));
+    if (at < 0) return false;
+    left.splice(at, 1);
+  }
+  return some || left.length === 0;
+}
+
+/** Whether a marking as the engine quotes it is this text. A hidden part has no letters, and stands for any. */
+function reads(quoted: NativeProposals['portions'][number]['marking']['marking'], text: string): boolean {
+  const parts = quoted.layers.flatMap((l) => l.tokens.map((t) => (t.mask && !t.t ? null : t.t)));
+  if (!parts.includes(null)) return parts.join('') === text;
+  const known = parts.map((t) => (t === null ? '[^]*' : t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  return new RegExp(`^${known.join('')}$`).test(text);
+}
+
+/**
+ * Refuse a pair of replies unless both are about this request: this document and revision, these settings, these
+ * answers and these bytes. A reply made for something else can look sound on its own, and its corrections would then be
+ * written over the wrong text, or its verdict stand for an answer the engine never took.
+ *
+ * Four of the reply's lists (`repairs`, `authority`, `banner_edges` and a banner's `lines`) say nothing about what they
+ * were made for. The portions and banners that came with them speak for the whole reply, so with none of those the
+ * lists are refused too.
+ */
+function answersThis(request: ReviewRequest, sent: Answers, checked: NativeCheck, offered: NativeProposals): void {
+  const { document, settings } = request;
+  const bytes = new Bytes(request.text);
+  const refuse = (what: string): never => {
+    throw new Error(`Marque's reply was made for ${what}, so it is not shown. Check the document again.`);
+  };
+  const ours = (b: EngineDocument): boolean =>
+    (['chain_id', 'source_id', 'revision_id', 'contribution_id', 'viewer_id'] as const).every(
+      (k) => b[k] === document[k],
+    );
+  const { source_id, revision_id, contribution_id } = document;
+  const from = canon([{ source_id, revision_id, contribution_id }]);
+  const under = (p: { icd710_default: boolean; mode?: string; banner_basis?: string }): boolean =>
+    p.icd710_default === (settings?.icd710 ?? true) &&
+    p.mode === settings?.mode &&
+    p.banner_basis === settings?.banner_style;
+  const { findings, readiness } = checked;
+  const views = [...offered.portions.map((p) => p.marking), ...offered.banners.map((b) => b.banner)];
+
+  if (!ours(findings.binding) || !views.every((v) => ours(v.binding))) refuse('another version of the document');
+  if (readiness.basis && canon(readiness.basis.source_revisions) !== from) refuse('another version of the document');
+  if (
+    findings.mode !== settings?.mode ||
+    (readiness.basis &&
+      (!under(readiness.basis.policy) || readiness.basis.policy.archival !== (settings?.archival ?? false))) ||
+    !views.every((v) => under(v.basis.policy))
+  )
+    refuse('other settings');
+
+  // Text that is not a marking, and a repair, each change the numbers the engine gives its markings. Then only what
+  // was answered can be compared, not where.
+  const placed = sent.not_markings.length === 0;
+  const repaired = offered.repairs.length > 0;
+  const took = findings.answers;
+  const us = sent.us_information;
+  if (
+    !sameAnswers(took, sent.answers, placed) ||
+    (readiness.basis && canon(readiness.basis.answers) !== canon(took)) ||
+    !sameAnswers(findings.us_information ?? [], us, placed)
+  )
+    refuse('other answers');
+  for (const { answers = [] } of views)
+    // The corrections leave out an answer about a marking that has to be put right first.
+    if (!sameAnswers(answers, sent.answers, placed && !repaired, repaired)) refuse('other answers');
+  for (const { marking } of offered.portions) {
+    const given = us.filter((a) => !placed || repaired || a.scope_id === marking.binding.scope_id);
+    const said = marking.us_information;
+    if (said ? !given.some((a) => a.answer === said) : placed && !repaired && given.length) refuse('other answers');
+  }
+
+  const loose = [...offered.repairs, ...offered.authority, ...offered.banner_edges];
+  if (loose.length && !views.length) refuse('another version of the document');
+  const spans = [...loose, ...offered.portions, ...offered.banners.flatMap((b) => b.lines)].map((x) => spanOf(x.span));
+  if (spans.some((s) => s.start > s.end || s.end > bytes.all.length)) refuse('another version of the document');
+  for (const { span, marking } of offered.portions) {
+    const { start, end } = spanOf(span);
+    if (!reads(marking.marking, bytes.slice(start, end))) refuse('another version of the document');
+  }
+}
+
 /** Read one answer from the engine into places, ids and cards. */
 class Reader {
   readonly request: ReviewRequest;
@@ -308,7 +416,15 @@ class Reader {
   private places: Span[] = [];
   private readonly moved: ((s: Span) => Span | null) | null;
 
-  constructor(request: ReviewRequest, checked: NativeCheck, offered: NativeProposals, earlier: readonly Mark[]) {
+  constructor(
+    request: ReviewRequest,
+    sent: Answers,
+    checked: NativeCheck,
+    offered: NativeProposals,
+    earlier: readonly Mark[],
+  ) {
+    // Here, so that no card and no edit can come from a reply that wasn't held to its request.
+    answersThis(request, sent, checked, offered);
     this.request = request;
     this.checked = checked;
     this.offered = offered;
@@ -973,6 +1089,7 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
     const [checked, offered] = await Promise.all([calls.check(text, body), calls.proposals(text, body)]);
     const r = new Reader(
       request,
+      sent,
       parseNativeCheckJson(checked, MAX_BYTES),
       parseNativeProposalsJson(offered, MAX_BYTES),
       [...marks.values()],
@@ -986,7 +1103,9 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
   const marks = new Map<string, Mark>();
   let next = 0;
   let reader = await ask();
-  const done = new Set(request.previous?.done);
+  const taken = request.taken ?? state.log.length;
+  // Each answer the engine took in this review. One it no longer asks for is not confirmed again.
+  const took = new Set<string>();
   // Settling one question can raise or settle another, so ask again until every answer the person gave is in.
   for (;;) {
     let more = false;
@@ -994,7 +1113,7 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
       const e = answered.has(id) ? null : standing(state, q.finding);
       if (!e || !answer(sent, q, e.value?.reading?.asserts as Asserts | undefined, document)) continue;
       answered.set(id, { ...q.finding, asks: null, needs_person: 'none', blocks: 'never' });
-      done.add(writeToken(e));
+      took.add(writeToken(e));
       more = true;
     }
     if (!more) break;
@@ -1030,11 +1149,6 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
           readiness.basis.declarations,
         )
       : null;
-  const taken = request.taken ?? state.log.length;
-  for (const w of request.written ?? []) {
-    const e = state.log.findLast((x, i) => x.id === w.id && i < taken);
-    if (e) done.add(writeToken(e));
-  }
   const moved = request.previous
     ? moves(new Bytes(request.previous.text), reader.bytes, request.written ?? [])
     : () => null;
@@ -1044,6 +1158,24 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
       return at && !request.written?.some((n) => n.id === w.id) ? [{ ...w, ...at }] : [];
     }),
     ...(request.written ?? []),
+  ];
+  // An act is confirmed while everything it wrote still stands. Once some of that is gone, only a new write confirms it.
+  const stands = (id: string, edits: number): boolean => {
+    const own = written.filter((w) => w.id === id);
+    return own.length === edits && own.every((w) => reader.bytes.slice(w.start, w.end) === w.text);
+  };
+  const put = [...new Set((request.written ?? []).map((w) => w.id))].flatMap((id) => {
+    const e = state.log.findLast((x, i) => x.id === id && i < taken);
+    const edits = (request.written ?? []).filter((w) => w.id === id).length;
+    return e ? [{ id, token: writeToken(e), edits: request.partly?.includes(id) ? Infinity : edits }] : [];
+  });
+  const acts = [...(request.previous?.done ?? []).filter((d) => !put.some((p) => p.id === d.id)), ...put];
+  const done = acts.filter((d) => stands(d.id, d.edits));
+  const undone = [
+    ...new Set([
+      ...(request.previous?.doc.document.undone ?? []),
+      ...acts.filter((d) => !done.includes(d)).map((d) => d.token),
+    ]),
   ];
   // A block line changed since the block went in: there is no card left to say that it waits.
   const block =
@@ -1064,13 +1196,16 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
             !artifacts.some((a) => a.id === id) &&
             written.every((w) => w.id !== id || reader.bytes.slice(w.start, w.end) === w.text),
         ),
+        ...(undone.length ? { undone } : {}),
         native_document_readiness: readiness,
         artifacts,
       },
     },
     currentBasis,
     confirmedWrites: currentBasis
-      ? [...done].map((t) => writeConfirmationToken(t, currentBasis)).filter((t) => t !== null)
+      ? [...new Set([...took, ...done.map((d) => d.token)])]
+          .map((t) => writeConfirmationToken(t, currentBasis))
+          .filter((t) => t !== null)
       : [],
     linted: taken,
     edits: reader.edits,
@@ -1080,7 +1215,7 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
     marks: [...marks.values()],
     next,
     written,
-    done: [...done],
+    done,
   };
 }
 
