@@ -918,7 +918,7 @@ class Reader {
 
   /** What is true of the whole document. */
   private notes(): void {
-    const { limits, turned_off } = this.checked.findings;
+    const { items, limits, turned_off } = this.checked.findings;
     const note = (id: string, text: string, blocks: Blocks = 'never', at?: Span): void => {
       this.findings.push({
         id: `document-${id}`,
@@ -932,7 +932,10 @@ class Reader {
       });
     };
     limits?.forEach((l, i) => note(`limit-${i + 1}`, l.says.text, 'finalize', l.span ? spanOf(l.span) : undefined));
-    if (this.offered.withheld) note('corrections-withheld', WITHHELD[this.offered.withheld]);
+    const { withheld } = this.offered;
+    // A person is told that the corrections ran out only when there is something to correct.
+    const unneeded = withheld === 'processing_limit' && !items.length && !limits && !turned_off;
+    if (withheld && !unneeded) note('corrections-withheld', WITHHELD[withheld]);
     if (this.checked.document_date) note('date', this.checked.document_date.says.text);
     if (turned_off)
       note(
