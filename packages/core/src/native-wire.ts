@@ -1095,11 +1095,12 @@ export type NativeBlankDeclassifyOnFacts = {
   longest: NativeDocumentPlace;
 } & Partial<NativeCurrentDeclassifyOn>;
 /**
- * The value a Declassify On line must say in place of an old one. `write` is that value, exactly: `20490101`,
+ * The value that takes the place of an old one on a Declassify On line. `write` is that value, exactly: `20490101`,
  * `25X1, 20740101` or `50X1-HUM`. `counted` is there when the engine worked out the date in it, and says how.
  *
- * Where a row has `write`, `longest` is the place of the old value, and the line must say `write`, not the words at
- * `longest`. A row with no `write` takes the words at `longest`.
+ * Where a row has `write`, `longest` is the place of the old value, and the value for the line is `write`, not the words
+ * at `longest`. A row with no `write` takes the words at `longest`. The host must not offer or apply `write` when
+ * `counted.standing` is `passed`, or when the check was asked to keep old markings.
  */
 export type NativeCurrentDeclassifyOn = {
   write: string;
@@ -1109,7 +1110,8 @@ export type NativeCurrentDeclassifyOn = {
  * A date the engine worked out: 25 years after `since` for an old code such as OADR, MR or X1, and 50 years after it
  * for `25X1` to `25X9` with no date. `date` and `since` are `YYYYMMDD`.
  * `from` says what `since` is: the date of the source, of the document, or the day of the check (`today`). `standing`
- * says whether `date` lies `ahead` or has `passed`, or that the engine can't tell (`unknown`). The information is not
+ * says whether `date` lies `ahead` or has `passed`, or that the engine can't tell or has another value to check first
+ * (`unknown`). The document's own date can show that `date` has passed. The information is not
  * declassified because the date has passed: the person asks the originating agency which value to use.
  */
 export type NativeCountedDate = {
@@ -1127,8 +1129,9 @@ export type NativeMissingDeclassifyOnFacts = {
   longest: NativeDocumentPlace;
 } & Partial<NativeCurrentDeclassifyOn>;
 /**
- * The facts of a `declassify_on_retired` row: the first block's Declassify On holds an old value at `written`, and must
- * say `write`. `archival` says the check was asked to keep old markings, so the engine suggests no change.
+ * The facts of a `declassify_on_retired` row: the first block's Declassify On holds an old value at `written`, and
+ * `write` is the value that takes its place. `archival` says the check was asked to keep old markings, so the engine
+ * suggests no change and the host must not offer `write`.
  */
 export type NativeRetiredDeclassifyOnFacts = {
   written: NativeFindingSpan;
@@ -1362,12 +1365,19 @@ function compactDate(x: unknown, where: string): string {
   if (Number.isNaN(read.getTime()) || read.getUTCDate() !== Number(day)) fail(where);
   return date;
 }
-function countedDate(x: unknown, where: string): string {
+/** The day `years` after `date`. 29 February becomes 1 March when that year has no such day. */
+function yearsLater(date: string, years: number): string {
+  const day = new Date(`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}T00:00:00Z`);
+  day.setUTCFullYear(day.getUTCFullYear() + years);
+  return day.toISOString().slice(0, 10).replaceAll('-', '');
+}
+function countedDate(x: unknown, years: 25 | 50, where: string): string {
   const o = keys(x, ['date', 'from', 'since', 'standing'], where);
   const date = compactDate(o.date, `${where}.date`);
-  if (compactDate(o.since, `${where}.since`) >= date) fail(`${where}.since`);
-  oneOf(o.from, ['source_date', 'document_date', 'today'] as const, `${where}.from`);
-  oneOf(o.standing, ['ahead', 'passed', 'unknown'] as const, `${where}.standing`);
+  if (yearsLater(compactDate(o.since, `${where}.since`), years) !== date) fail(`${where}.since`);
+  const from = oneOf(o.from, ['source_date', 'document_date', 'today'] as const, `${where}.from`);
+  const standing = oneOf(o.standing, ['ahead', 'passed', 'unknown'] as const, `${where}.standing`);
+  if (from === 'today' && standing === 'passed') fail(`${where}.standing`);
   return date;
 }
 /** `names`, with `write` and `counted` when the row has them. The engine sends them only in place of an old value. */
@@ -1383,8 +1393,10 @@ function withCurrentValue(names: string[], x: unknown, where: string): string[] 
     if (write !== '50X1-HUM') fail(`${where}.write`);
     return [...names, 'write'];
   }
-  const date = countedDate(row.counted, `${where}.counted`);
-  if (write.replace(/^25X[1-9], /, '') !== date) fail(`${where}.write`);
+  const written = write.replace(/^25X[1-9], /, '');
+  if (!/^\d{8}$/.test(written)) fail(`${where}.write`);
+  const date = countedDate(row.counted, written === write ? 25 : 50, `${where}.counted`);
+  if (written !== date) fail(`${where}.write`);
   return [...names, 'write', 'counted'];
 }
 function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, where: string, bound: string): void {
@@ -1549,7 +1561,12 @@ function markingFinding(x: unknown, where: string, bound: string, mode?: NativeD
   if (!text.trim()) fail(`${where}.says.text`);
   const facts = findingFact(o.facts, `${where}.facts`);
   if (facts === null || typeof facts !== 'object' || Array.isArray(facts)) fail(`${where}.facts`);
-  if (lane === 'authority') authorityFacts(template, o.facts, `${where}.facts`, bound);
+  if (lane === 'authority') {
+    authorityFacts(template, o.facts, `${where}.facts`, bound);
+    const { counted } = facts as Partial<NativeCurrentDeclassifyOn>;
+    if (counted?.standing === 'passed' && mode !== 'sentry' && attention?.needs_person !== 'required')
+      fail(`${where}.attention: a passed date with nobody to ask`);
+  }
   let asks: NativeFindingAsk | null = null;
   const expected = ASKING_TEMPLATES[template];
   if (o.asks !== null) {

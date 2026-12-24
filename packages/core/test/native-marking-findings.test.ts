@@ -963,7 +963,23 @@ void test('a date worked out from an old code says what it was counted from and 
   const recounted = (value: unknown) =>
     edited('counted-shorter', (w) => (authorityRow<any>(w.items)!.facts.counted = value));
   assert.doesNotThrow(() => read(recounted({ ...counted, standing: 'ahead' })));
-  assert.doesNotThrow(() => read(recounted({ ...counted, from: 'today', standing: 'passed' })));
+  const passed = { ...counted, standing: 'passed' };
+  const asked = edited('counted-shorter', (w) => {
+    const row = authorityRow<any>(w.items)!;
+    row.facts.counted = passed;
+    row.attention = { outcome: 'needs_fact', needs_person: 'required', blocks: 'never' };
+  });
+  assert.doesNotThrow(() => read(asked));
+  assert.throws(() => read(recounted(passed)), /attention/);
+  assert.throws(() => read(recounted({ ...passed, from: 'today' })), /standing/);
+  assert.throws(() => read(recounted({ ...counted, since: '20240102' })), /since/);
+  assert.throws(() => read(recounted({ ...counted, since: '19990101' })), /since/);
+  const leap = (since: string, date: string) =>
+    edited('counted-shorter', (w) =>
+      Object.assign(authorityRow<any>(w.items)!.facts, { write: date, counted: { ...counted, since, date } }),
+    );
+  assert.doesNotThrow(() => read(leap('20240229', '20490301')));
+  assert.throws(() => read(leap('20240229', '20490228')), /since/);
   assert.throws(() => read(recounted(null)), /counted/);
   assert.throws(() => read(recounted({ ...counted, date: '20490230' })), /date/);
   assert.throws(() => read(recounted({ ...counted, date: '2049-01-01' })), /date/);
@@ -1010,7 +1026,7 @@ void test('a row that replaces an old value gives the exact value to write', () 
   const writes = (name: Fixture, write: unknown) =>
     edited(name, (w) => (authorityRow<any>(w.items)!.facts.write = write));
   for (const write of ['OADR', '20740102', '25X1 20740101', '25X0, 20740101', '50X1, 20740101', '50X1-HUM', '', null])
-    assert.throws(() => read(writes('undated-exemption', write)), /write/, String(write));
+    assert.throws(() => read(writes('undated-exemption', write)), /write|since/, String(write));
   assert.throws(() => read(writes('old-human-source', '20490101')), /write/);
   const without = (name: Fixture, slot: string) => edited(name, (w) => delete authorityRow<any>(w.items)!.facts[slot]);
   assert.throws(() => read(without('counted-shorter', 'write')), /counted/);
