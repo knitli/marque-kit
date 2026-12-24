@@ -216,6 +216,7 @@ export type NativeBannerReason = {
 };
 const MODE_DECISION_RULES = [
   'protective_reading',
+  'banner_only_name_held',
   'unfinished_list_closed',
   'owner_beside_fgi_concealed',
   'unread_portion_noforn',
@@ -224,7 +225,9 @@ const MODE_DECISION_RULES = [
 /**
  * A choice the engine made because the host asked for Sentry mode, where nobody can be asked. `protective_reading`:
  * the banner line and the portions disagree, so the more protective marking stays: `TOP SECRET` over only `(S//NF)`
- * stays TOP SECRET. `unread_portion_noforn`: part of a portion can't be read, so the line says NOFORN.
+ * stays TOP SECRET. `banner_only_name_held`: the banner line names a control or an owner no portion names, so it stays:
+ * `SECRET//ORCON/NOFORN` over only `(S//NF)` keeps ORCON. `unread_portion_noforn`: part of a portion can't be read, so
+ * the line says NOFORN.
  * `unread_level_system_maximum`: a portion's level can't be read, so the line takes the system's highest level.
  * `unfinished_list_closed`: a country list stops early, so it ends where the author stopped.
  * `owner_beside_fgi_concealed`: FGI stands beside a country code, so the owner is treated as concealed. `kept` and
@@ -1331,7 +1334,7 @@ function findingCitation(x: unknown, where: string): NativeFindingCitation {
   if (!short.trim()) fail(`${where}.short`);
   return { source: oneOf(o.source, ['capco_2016'] as const, `${where}.source`), section, page, short };
 }
-function markingFinding(x: unknown, where: string, bound: string): NativeMarkingFinding {
+function markingFinding(x: unknown, where: string, bound: string, mode?: NativeDeploymentMode): NativeMarkingFinding {
   const names = ['lane', 'template', 'severity', 'attention', 'anchor', 'says', 'proposed_level', 'facts', 'asks'];
   if (Object.hasOwn(object(x, where), 'citation')) names.push('citation');
   const o = keys(x, names, where);
@@ -1375,7 +1378,10 @@ function markingFinding(x: unknown, where: string, bound: string): NativeMarking
     }
     if (asks.answer !== expected || asks.scope_id !== scopeId) fail(`${where}.asks`);
     const person = attention?.needs_person;
-    if (answer === 'present_or_absent' ? person !== 'optional' && person !== 'required' : person !== 'required')
+    // In Sentry mode the row keeps the question a person would have been asked, and nobody has to answer it.
+    if (mode === 'sentry') {
+      if (person !== 'none') fail(`${where}.asks a person in Sentry mode`);
+    } else if (answer === 'present_or_absent' ? person !== 'optional' && person !== 'required' : person !== 'required')
       fail(`${where}.asks without a person`);
   } else if (expected && scopeId !== null) fail(`${where}: a question with no asks`);
   return {
@@ -1433,8 +1439,9 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
         };
       })
     : undefined;
+  const mode = Object.hasOwn(o, 'mode') ? oneOf(o.mode, DEPLOYMENT_MODES, 'marking findings mode') : undefined;
   const items = arr(o.items, 'marking findings items').map((item, i) =>
-    markingFinding(item, `marking finding ${i}`, binding.contribution_id),
+    markingFinding(item, `marking finding ${i}`, binding.contribution_id, mode),
   );
   const limits = Object.hasOwn(o, 'limits')
     ? filled(o.limits, 'marking findings limits').map((l, i) => limitFinding(l, `marking findings limit ${i}`))
@@ -1457,7 +1464,7 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
     },
     answers,
     ...(usInformation ? { us_information: usInformation } : {}),
-    ...(Object.hasOwn(o, 'mode') ? { mode: oneOf(o.mode, DEPLOYMENT_MODES, 'marking findings mode') } : {}),
+    ...(mode ? { mode } : {}),
     ...(Object.hasOwn(o, 'turned_off') ? { turned_off: turnedOff(o.turned_off) } : {}),
     items,
     ...(limits ? { limits } : {}),
