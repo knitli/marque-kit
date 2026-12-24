@@ -467,6 +467,21 @@ void test('an unattended check picks for itself, so the kit shows a correction a
   assert.ok(r.sure.includes(f!.id));
 });
 
+void test('an unattended check reads a question nobody has to answer, and it holds nothing', async () => {
+  const open = async (...at: Parameters<typeof page>): Promise<Session> =>
+    Session.open(await tape('unattended'), page(...at), { mode: 'sentry' });
+  const held = await open('SECRET//ORCON/PROPIN/NOFORN', '(S//NF) One.', '(C//NF) Two.');
+  const q = held.find('controls_not_on_page');
+  assert.deepEqual([q.needs_person, q.blocks], ['optional', 'never']);
+  assert.equal(q.asks?.text, 'Does a portion on this page hold ORCON, PROPIN information?');
+  // The line keeps what only the banner names.
+  const line = await open('CONFIDENTIAL//ORCON/NOFORN', '(S//NF) One.');
+  const banner = line.doc.document.artifacts.find((a) => a.id === 'banner');
+  assert.equal((banner!.derived_value as { text: string }).text, 'SECRET//ORCON/NOFORN');
+  const foreign = await open('SECRET//TK//FGI GBR//NOFORN', '(//GBR SX//TK) One.');
+  assert.ok(foreign.review.doc.findings.length);
+});
+
 void test('a damaged marking with one likely meaning is a correction to put in', async () => {
   const s = await Session.open(await tape('damaged-choices'), page('SECRET', '(S NF) One.'));
   const f = s.find('damaged_marking');

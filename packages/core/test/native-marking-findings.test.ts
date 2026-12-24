@@ -439,6 +439,8 @@ void test('the reader refuses findings that disagree with themselves', () => {
     ['a question on the other side', (w) => (w.items[0].asks.answer = 'holds'), /asks/],
     ['a question at another scope', (w) => (w.items[0].asks.scope_id = '99'), /asks/],
     ['a question with its asks removed', (w) => (w.items[0].asks = null), /no asks/],
+    ['a question for nobody', (w) => (w.items[0].attention.needs_person = 'none'), /without a person/],
+    ['a question for a person in Sentry mode', (w) => (w.mode = 'sentry'), /a person in Sentry mode/],
     ['rows out of order', (w) => w.items.reverse(), /source order/],
     ['a span that ends before it starts', (w) => (w.items[0].anchor.span = { start: '9', end: '1' }), /order/],
     ['an empty binding value', (w) => (w.binding.viewer_id = ' '), /binding/],
