@@ -36,6 +36,7 @@ type Fixture =
   | 'other-part-portions'
   | 'other-part-sources'
   | 'release-lists'
+  | 'release-not-compared'
   | 'required'
   | 'unusual-release'
   | 'level-below-control'
@@ -215,16 +216,24 @@ void test('each wrong marking the engine now names is a portion row at the place
 });
 
 void test('findings about a page and its banner line are read in the banner lane', () => {
-  for (const template of [
-    'no_banner_at_edge',
-    'fgi_banner_over_joint_page',
-    'foreign_banner_over_us_page',
-    'release_not_compared',
-  ]) {
+  for (const template of ['no_banner_at_edge', 'fgi_banner_over_joint_page', 'foreign_banner_over_us_page']) {
     const text = edited('release-lists', (w) => {
       w.items.find((f: { lane: string }) => f.lane === 'banner').template = template;
     });
     assert.equal(read(text).items.find((f) => f.template === template)?.lane, 'banner');
+  }
+});
+
+void test('a banner line whose release could not be checked is a warning that holds the document', () => {
+  // `(S//REL TO USA, GBR, QXZ)` under `SECRET//REL TO USA, AUS, GBR`: nobody can say whether QXZ covers Australia.
+  const rows = read(raw('release-not-compared')).items.filter((f) => f.template === 'release_not_compared');
+  assert.equal(rows.length, 2, 'one for the line at the top of the page and one for the line at the bottom');
+  for (const row of rows) {
+    assert.equal(row.lane, 'banner');
+    assert.equal(row.severity, 'warning');
+    assert.deepEqual(row.attention, { outcome: 'needs_fact', needs_person: 'required', blocks: 'finalize' });
+    assert.deepEqual(row.facts.banner, row.anchor.span);
+    assert.match(row.says.text, /release marking could not be checked/);
   }
 });
 
