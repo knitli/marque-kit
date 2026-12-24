@@ -937,6 +937,7 @@ const MARKING_FINDING_TEMPLATES = [
   'unknown_control',
   'unlisted_compartment',
   'waived_without_program',
+  'programs_not_named',
   'control_set_aside',
   'unclassified_only_control',
   'country_in_both_lists',

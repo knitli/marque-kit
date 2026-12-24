@@ -216,7 +216,12 @@ void test('each wrong marking the engine now names is a portion row at the place
 });
 
 void test('an owner beside FGI, a compartment off the published list and WAIVED with no program are portion rows', () => {
-  for (const template of ['owner_beside_fgi', 'unlisted_compartment', 'waived_without_program']) {
+  for (const template of [
+    'owner_beside_fgi',
+    'unlisted_compartment',
+    'waived_without_program',
+    'programs_not_named',
+  ]) {
     const text = edited('wrong-markings', (w) => {
       w.items.find((f: { template: string }) => f.template === 'unknown_control').template = template;
     });
