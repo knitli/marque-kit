@@ -871,6 +871,8 @@ const MARKING_FINDING_TEMPLATES = [
   'missing_noforn',
   'relido_wider_than_page',
   'releases_narrower_than_page',
+  'displays_narrower_than_page',
+  'leaves_out_relido',
   'missing_owner',
   'missing_fgi',
   'names_concealed_owners',
