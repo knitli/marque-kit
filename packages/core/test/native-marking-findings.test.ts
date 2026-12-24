@@ -50,7 +50,9 @@ type Fixture =
   | 'foreign-controls'
   | 'counted-shorter'
   | 'missing-declassify-on'
-  | 'retired-code';
+  | 'retired-code'
+  | 'undated-exemption'
+  | 'old-human-source';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -977,7 +979,13 @@ void test('a block with no Declassify On line, and one that holds an old code, a
   const missing = authorityRow(read(raw('missing-declassify-on')).items)!;
   assert.equal(missing.template, 'declassify_on_missing');
   assert.doesNotThrow(() =>
-    read(edited('missing-declassify-on', (w) => delete authorityRow<any>(w.items)!.facts.counted)),
+    read(
+      edited('missing-declassify-on', (w) => {
+        const row = authorityRow<any>(w.items)!.facts;
+        delete row.write;
+        delete row.counted;
+      }),
+    ),
   );
   assert.throws(() => read(made('missing-declassify-on', { block: { start: '39', end: '39' } })), /block/);
   assert.throws(() => read(made('missing-declassify-on', { longest: null })), /longest/);
@@ -987,7 +995,35 @@ void test('a block with no Declassify On line, and one that holds an old code, a
   assert.doesNotThrow(() => read(made('retired-code', { archival: true })));
   assert.throws(() => read(made('retired-code', { archival: null })), /archival/);
   assert.throws(() => read(made('retired-code', { written: { start: '116', end: '116' } })), /written/);
-  assert.throws(() => read(edited('retired-code', (w) => delete authorityRow<any>(w.items)!.facts.counted)), /facts/);
+  assert.throws(() => read(edited('retired-code', (w) => delete authorityRow<any>(w.items)!.facts.counted)), /write/);
+});
+
+void test('a row that replaces an old value gives the exact value to write', () => {
+  const facts = (name: Fixture): any => authorityRow(read(raw(name)).items)!.facts;
+  assert.equal(facts('counted-shorter').write, '20490101');
+  assert.equal(facts('retired-code').write, '20490101');
+  assert.equal(facts('undated-exemption').write, '25X1, 20740101');
+  assert.equal(facts('undated-exemption').counted.date, '20740101');
+  assert.equal(facts('old-human-source').write, '50X1-HUM');
+  assert.equal(facts('old-human-source').counted, undefined);
+
+  const writes = (name: Fixture, write: unknown) =>
+    edited(name, (w) => (authorityRow<any>(w.items)!.facts.write = write));
+  for (const write of ['OADR', '20740102', '25X1 20740101', '25X0, 20740101', '50X1, 20740101', '50X1-HUM', '', null])
+    assert.throws(() => read(writes('undated-exemption', write)), /write/, String(write));
+  assert.throws(() => read(writes('old-human-source', '20490101')), /write/);
+  const without = (name: Fixture, slot: string) => edited(name, (w) => delete authorityRow<any>(w.items)!.facts[slot]);
+  assert.throws(() => read(without('counted-shorter', 'write')), /counted/);
+  assert.throws(() => read(without('old-human-source', 'write')), /write/);
+  assert.doesNotThrow(() =>
+    read(
+      edited('counted-shorter', (w) => {
+        const row = authorityRow<any>(w.items)!.facts;
+        delete row.write;
+        delete row.counted;
+      }),
+    ),
+  );
 });
 
 void test('a line apart, a short label, a Reason with no category and a Reason beside Derived From are read', () => {
