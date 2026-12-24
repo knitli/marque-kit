@@ -215,6 +215,17 @@ void test('each wrong marking the engine now names is a portion row at the place
   assert.equal(row('release_lists_differ').attention?.needs_person, 'required');
 });
 
+void test('an owner beside FGI, a compartment off the published list and WAIVED with no program are portion rows', () => {
+  for (const template of ['owner_beside_fgi', 'unlisted_compartment', 'waived_without_program']) {
+    const text = edited('wrong-markings', (w) => {
+      w.items.find((f: { template: string }) => f.template === 'unknown_control').template = template;
+    });
+    const row = read(text).items.find((f) => f.template === template)!;
+    assert.equal(row.lane, 'portion', template);
+    assert.ok(row.facts.control, template);
+  }
+});
+
 void test('findings about a page and its banner line are read in the banner lane', () => {
   for (const template of [
     'no_banner_at_edge',
