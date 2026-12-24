@@ -47,7 +47,10 @@ type Fixture =
   | 'wrong-markings'
   | 'leading-slashes'
   | 'house-settings'
-  | 'foreign-controls';
+  | 'foreign-controls'
+  | 'counted-shorter'
+  | 'missing-declassify-on'
+  | 'retired-code';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-marking-findings-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeMarkingFindingsJson(text, 65_536);
@@ -946,6 +949,44 @@ void test('a blank Declassify On line the source list can fill says where the va
   assert.throws(() => read(made({ written, longest: written })), /written/);
   assert.throws(() => read(made({ written: blank })), /facts/);
   assert.throws(() => read(made({ written: blank, longest: null })), /longest/);
+});
+
+void test('a date worked out from an old code says what it was counted from and whether it has passed', () => {
+  const counted = { date: '20490101', from: 'source_date', since: '20240101', standing: 'ahead' };
+  const facts = (name: Fixture): any => authorityRow(read(raw(name)).items)!.facts;
+  assert.deepEqual(facts('counted-shorter').counted, counted);
+  assert.deepEqual(facts('missing-declassify-on').counted, { ...counted, standing: 'unknown' });
+  assert.deepEqual(facts('retired-code').counted, { ...counted, standing: 'unknown' });
+
+  const recounted = (value: unknown) =>
+    edited('counted-shorter', (w) => (authorityRow<any>(w.items)!.facts.counted = value));
+  assert.doesNotThrow(() => read(recounted({ ...counted, from: 'today', standing: 'passed' })));
+  assert.throws(() => read(recounted(null)), /counted/);
+  assert.throws(() => read(recounted({ ...counted, date: '20490230' })), /date/);
+  assert.throws(() => read(recounted({ ...counted, date: '2049-01-01' })), /date/);
+  assert.throws(() => read(recounted({ ...counted, since: '20490101' })), /since/);
+  assert.throws(() => read(recounted({ ...counted, from: 'guess' })), /from/);
+  assert.throws(() => read(recounted({ ...counted, standing: 'maybe' })), /standing/);
+  assert.throws(() => read(recounted({ ...counted, code: 'OADR' })), /counted/);
+});
+
+void test('a block with no Declassify On line, and one that holds an old code, are read', () => {
+  const made = (name: Fixture, change: Record<string, unknown>) =>
+    edited(name, (w) => Object.assign(authorityRow<any>(w.items)!.facts, change));
+  const missing = authorityRow(read(raw('missing-declassify-on')).items)!;
+  assert.equal(missing.template, 'declassify_on_missing');
+  assert.doesNotThrow(() =>
+    read(edited('missing-declassify-on', (w) => delete authorityRow<any>(w.items)!.facts.counted)),
+  );
+  assert.throws(() => read(made('missing-declassify-on', { block: { start: '39', end: '39' } })), /block/);
+  assert.throws(() => read(made('missing-declassify-on', { longest: null })), /longest/);
+
+  const retired = authorityRow(read(raw('retired-code')).items)!;
+  assert.equal(retired.template, 'declassify_on_retired');
+  assert.doesNotThrow(() => read(made('retired-code', { archival: true })));
+  assert.throws(() => read(made('retired-code', { archival: null })), /archival/);
+  assert.throws(() => read(made('retired-code', { written: { start: '116', end: '116' } })), /written/);
+  assert.throws(() => read(edited('retired-code', (w) => delete authorityRow<any>(w.items)!.facts.counted)), /facts/);
 });
 
 void test('a line apart, a short label, a Reason with no category and a Reason beside Derived From are read', () => {

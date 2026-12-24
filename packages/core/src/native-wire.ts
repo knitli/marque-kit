@@ -951,6 +951,8 @@ const MARKING_FINDING_TEMPLATES = [
   'declassify_on_not_applicable',
   'declassify_on_unread',
   'declassify_on_blank',
+  'declassify_on_missing',
+  'declassify_on_retired',
   'authority_line_unread',
   'authority_line_apart',
   'authority_label_informal',
@@ -964,6 +966,8 @@ const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'declassify_on_not_applicable',
   'declassify_on_unread',
   'declassify_on_blank',
+  'declassify_on_missing',
+  'declassify_on_retired',
   'authority_line_unread',
   'authority_line_apart',
   'authority_label_informal',
@@ -1058,12 +1062,15 @@ export type NativeAuthorityFacts =
       written_is_event: boolean;
       longest: NativeDocumentPlace;
       human_source?: NativeDocumentPlace | null;
+      counted?: NativeCountedDate;
     }
   | { sources: NativeSourceListLine[] }
   | NativeRepeatedDeclassifyOnFacts
   | NativeNotApplicableFacts
   | NativeUnreadDeclassifyOnFacts
   | NativeBlankDeclassifyOnFacts
+  | NativeMissingDeclassifyOnFacts
+  | NativeRetiredDeclassifyOnFacts
   | NativeUnreadAuthorityLineFacts
   | NativeAuthorityLineApartFacts
   | NativeInformalLabelFacts
@@ -1087,6 +1094,40 @@ export type NativeUnreadDeclassifyOnFacts = {
 export type NativeBlankDeclassifyOnFacts = {
   written: NativeFindingSpan;
   longest: NativeDocumentPlace;
+  counted?: NativeCountedDate;
+};
+/**
+ * The date an old code such as OADR, MR or X1 becomes: 25 years after `since`. `date` and `since` are `YYYYMMDD`.
+ * `from` says what `since` is: the date of the source, of the document, or the day of the check (`today`). `standing`
+ * says whether `date` lies `ahead` or has `passed`, or that the engine can't tell (`unknown`). The information is not
+ * declassified because the date has passed: the person asks the originating agency which value to use.
+ *
+ * Where a row has `counted`, `longest` is the place of the old code, and the line must say `counted.date`, not the
+ * words at `longest`. A row with no `counted` takes the words at `longest`.
+ */
+export type NativeCountedDate = {
+  date: string;
+  from: 'source_date' | 'document_date' | 'today';
+  since: string;
+  standing: 'ahead' | 'passed' | 'unknown';
+};
+/**
+ * The facts of a `declassify_on_missing` row: the document's first authority block, at `block`, has no Declassify On
+ * line, and the engine read the whole source list, so it can say what belongs there: the value at `longest`.
+ */
+export type NativeMissingDeclassifyOnFacts = {
+  block: NativeFindingSpan;
+  longest: NativeDocumentPlace;
+  counted?: NativeCountedDate;
+};
+/**
+ * The facts of a `declassify_on_retired` row: the first block's Declassify On holds an old code at `written`, which
+ * becomes `counted.date`. `archival` says the check was asked to keep old markings, so the engine suggests no change.
+ */
+export type NativeRetiredDeclassifyOnFacts = {
+  written: NativeFindingSpan;
+  counted: NativeCountedDate;
+  archival: boolean;
 };
 /**
  * The facts of an `authority_line_unread` row: the engine could not read the `lines` of an authority block as any of
@@ -1163,6 +1204,7 @@ export type NativeRepeatedDeclassifyOnFacts = {
   repeat_kind: NativeInstructionLine;
   same_value: boolean;
   longest: NativeDocumentPlace | null;
+  counted?: NativeCountedDate;
 };
 const DEPLOYMENT_MODES = ['sentry'] as const;
 /** `sentry`: nobody is there to answer, so the engine takes the most protective reading and records it. */
@@ -1309,9 +1351,32 @@ function notApplicableSentences(holds: readonly (typeof NOT_APPLICABLE_KINDS)[nu
   const alone = `N/A to ${joined} portions.`;
   return [alone, `${alone} See source list for NSI portions.`];
 }
+function compactDate(x: unknown, where: string): string {
+  const date = str(x, where);
+  const [, year, month, day] = /^(\d{4})(\d{2})(\d{2})$/.exec(date) ?? fail(where);
+  const read = new Date(`${year}-${month}-${day}T00:00:00Z`);
+  if (Number.isNaN(read.getTime()) || read.getUTCDate() !== Number(day)) fail(where);
+  return date;
+}
+function countedDate(x: unknown, where: string): void {
+  const o = keys(x, ['date', 'from', 'since', 'standing'], where);
+  const date = compactDate(o.date, `${where}.date`);
+  if (compactDate(o.since, `${where}.since`) >= date) fail(`${where}.since`);
+  oneOf(o.from, ['source_date', 'document_date', 'today'] as const, `${where}.from`);
+  oneOf(o.standing, ['ahead', 'passed', 'unknown'] as const, `${where}.standing`);
+}
+/** `names`, with `counted` when the row has it. The engine sends it only for a date it worked out. */
+function withCounted(names: string[], x: unknown, where: string): string[] {
+  const row = object(x, where);
+  if (!Object.hasOwn(row, 'counted')) return names;
+  countedDate(row.counted, `${where}.counted`);
+  return [...names, 'counted'];
+}
 function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, where: string, bound: string): void {
   if (template === 'declassify_on_repeated') {
-    const o = keys(x, ['first', 'repeat', 'first_kind', 'repeat_kind', 'same_value', 'longest'], where);
+    const names = ['first', 'repeat', 'first_kind', 'repeat_kind', 'same_value', 'longest'];
+    const o = keys(x, withCounted(names, x, where), where);
+    if (o.counted !== undefined && o.longest === null) fail(`${where}.counted`);
     const first = findingSpan(o.first, `${where}.first`);
     const repeat = findingSpan(o.repeat, `${where}.repeat`);
     if (BigInt(first.end) > BigInt(repeat.start)) fail(`${where}.repeat`);
@@ -1388,14 +1453,29 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
     return;
   }
   if (template === 'declassify_on_blank') {
-    const o = keys(x, ['written', 'longest'], where);
+    const o = keys(x, withCounted(['written', 'longest'], x, where), where);
     const at = findingSpan(o.written, `${where}.written`);
     if (at.start !== at.end) fail(`${where}.written`);
     documentPlace(o.longest, `${where}.longest`, bound);
     return;
   }
+  if (template === 'declassify_on_missing') {
+    const o = keys(x, withCounted(['block', 'longest'], x, where), where);
+    const block = findingSpan(o.block, `${where}.block`);
+    if (block.start === block.end) fail(`${where}.block`);
+    documentPlace(o.longest, `${where}.longest`, bound);
+    return;
+  }
+  if (template === 'declassify_on_retired') {
+    const o = keys(x, ['written', 'counted', 'archival'], where);
+    const written = findingSpan(o.written, `${where}.written`);
+    if (written.start === written.end) fail(`${where}.written`);
+    countedDate(o.counted, `${where}.counted`);
+    if (typeof o.archival !== 'boolean') fail(`${where}.archival`);
+    return;
+  }
   if (template === 'declassify_on_shorter') {
-    const names = ['written', 'written_is_event', 'longest'];
+    const names = withCounted(['written', 'written_is_event', 'longest'], x, where);
     if (Object.hasOwn(object(x, where), 'human_source')) names.push('human_source');
     const o = keys(x, names, where);
     if (o.human_source !== undefined && o.human_source !== null)
