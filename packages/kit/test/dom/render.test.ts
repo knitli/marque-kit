@@ -547,6 +547,32 @@ describe('no internal id reaches a person', () => {
     expect(other.querySelector('.mq-missing')).toBeNull();
     expect(other.textContent).toContain('Not ready.');
   });
+  test('a notice with no text to insert is a question, with a typed answer and "Not my call"', () => {
+    const verdict = parseNativeDocumentReadinessJson(
+      readFileSync(
+        join(
+          import.meta.dirname,
+          '../../../core/test/fixtures/native-document-readiness-v1-notices-without-text.fixture',
+        ),
+        'utf8',
+      ),
+      65_536,
+    );
+    const noticed: Doc = {
+      findings: [],
+      document: { blocking: [], artifacts: [], pending: [], awaitingWrites: [], native_document_readiness: verdict },
+    };
+    const host: Host = { currentBasis: documentReadinessEvaluationBasis(verdict)!, moment: 'finalize' };
+    const cards = [...gate(noticed, host).querySelectorAll<HTMLElement>('.mq-card')];
+    const sigma = cards.find((c) => c.textContent?.includes('SIGMA category need'))!;
+    const stray = cards.find((c) => c.textContent?.includes('CNWDI statement belong'))!;
+    for (const card of [sigma, stray]) {
+      expect(card.classList.contains('can-act')).toBe(true);
+      expect(card.querySelector('blockquote')).toBeNull();
+      expect(card.querySelector('.mq-field input')).not.toBeNull();
+      expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Answer', 'Not my call']);
+    }
+  });
   test('an open notice shows its text while writing, and a missing required one holds the gate', () => {
     const verdict = parseNativeDocumentReadinessJson(
       readFileSync(

@@ -129,7 +129,21 @@ const WORDS: Record<NativeNoticeKind, { name: string; citation: Citation }> = {
       'Applicable FISA Warning(s) are to be collocated with the FISA information within the body of the document',
     ),
   },
+  sigma: {
+    name: 'SIGMA statement',
+    citation: capco('H.6', 109, 'Some SIGMA categories require additional admonition blocks on the first page.'),
+  },
+  dod_ucni: {
+    name: 'DOD UCNI warning',
+    citation: capco('H.6', 117, 'must carry forward the DoD UCNI warning statement found on the face of the document'),
+  },
 };
+
+const LIMDIS_BESIDE_CLASSIFIED = capco(
+  'H.9',
+  171,
+  'Do not apply the LIMDIS warning when the LIMDIS information reused in a document with classified information.',
+);
 
 const PLACE: Record<NativeNotice['placement'], string> = {
   first_page: 'It goes on the first page.',
@@ -157,12 +171,32 @@ const OFFER: Record<NonNullable<NativeNotice['reason']>, { ask: string; why: str
     ask: 'Which FISA warning applies here?',
     why: 'The right warning depends on where the information came from. These are the published ones.',
   },
+  some_categories_need_one: {
+    ask: 'Does this SIGMA category need another statement?',
+    why: 'Some SIGMA categories do. The manual does not print the wording or say which ones. The National Nuclear Security Administration can say.',
+  },
+};
+const DOD_UCNI_OFFER = {
+  ask: 'Did your source have a DOD UCNI warning?',
+  why: 'If it did, this document needs the same warning. The manual does not print the wording, so copy it from the source.',
 };
 
 function said(row: NativeNotice): { heading: string; explain: string[] } {
   const { name } = WORDS[row.notice];
   const place = PLACE[row.placement];
   const base = (id: string) => id.replace(/_ism$/, '');
+  if (row.need === 'not_called_for')
+    return row.causes.length > 0
+      ? {
+          heading: `Should the ${name} come out?`,
+          explain: ['The manual says not to use it in a document that also holds classified information.'],
+        }
+      : {
+          heading: `Does the ${name} belong here?`,
+          explain: [
+            'No marking in this document calls for it. If your source had it, keep it. If not, either it is left over or a marking is missing.',
+          ],
+        };
   if (row.state === 'reworded')
     return {
       heading: `The ${name} is not word for word.`,
@@ -174,7 +208,7 @@ function said(row: NativeNotice): { heading: string; explain: string[] } {
       explain: ['The text still says “insert” where a name or contact details belong.'],
     };
   if (row.reason !== null) {
-    const offer = OFFER[row.reason];
+    const offer = row.notice === 'dod_ucni' ? DOD_UCNI_OFFER : OFFER[row.reason];
     const covers = row.texts.some((t) => t.text.startsWith('rsen_imcon'))
       ? ['This version also covers the IMCON notice.']
       : [];
@@ -215,10 +249,11 @@ function view(row: NativeNotice): NoticeView {
   return {
     notice: row,
     must: row.need === 'required' && (row.state === 'missing' || row.state === 'unchecked'),
-    asks: row.reason !== null || texts.length > 1,
+    asks: row.reason !== null || row.need === 'not_called_for' || texts.length > 1,
     ...said(row),
     texts,
-    citation: WORDS[row.notice].citation,
+    citation:
+      row.need === 'not_called_for' && row.causes.length > 0 ? LIMDIS_BESIDE_CLASSIFIED : WORDS[row.notice].citation,
   };
 }
 

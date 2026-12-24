@@ -1822,6 +1822,8 @@ const NOTICE_KINDS = [
   'dea_sensitive',
   'display_only',
   'fisa',
+  'sigma',
+  'dod_ucni',
 ] as const;
 export type NativeNoticeKind = (typeof NOTICE_KINDS)[number];
 const NOTICE_REASONS = [
@@ -1829,6 +1831,7 @@ const NOTICE_REASONS = [
   'sent_to_another_agency',
   'derivative_use_not_authorized',
   'agency_chooses_warning',
+  'some_categories_need_one',
 ] as const;
 const NOTICE_PLACEMENTS = [
   'first_page',
@@ -1838,7 +1841,7 @@ const NOTICE_PLACEMENTS = [
   'on_the_document',
   'beside_information',
 ] as const;
-const NOTICE_STATES = ['missing', 'reworded', 'present', 'unchecked'] as const;
+const NOTICE_STATES = ['missing', 'reworded', 'present', 'unchecked', 'not_called_for'] as const;
 const NOTICE_BLANKS = ['agency_name', 'contact_details'] as const;
 const NOTICE_WORDINGS = ['exact', 'unfilled', 'reworded'] as const;
 /** Where a notice, or the marking that needs it, sits: a contribution and its UTF-8 byte span, never text. */
@@ -1851,13 +1854,14 @@ export type NativeNoticeText = {
 };
 /**
  * A warning or notice the document's markings bring with them. `required` holds finalization while it is
- * missing; `offered` never does, and `reason` says what Marque can't see. `texts` are the texts that satisfy it,
- * the recommended one first. A `reworded` place ends where Marque recognized the statement, not where it ends.
+ * missing; `offered` never does, and `reason` says what Marque can't see; `not_called_for` never does either: the
+ * document carries the notice, and no marking in it calls for one. `texts` are the texts that satisfy it, the
+ * recommended one first, and empty where the manual asks for a statement and does not print it. A `reworded` place ends where Marque recognized the statement, not where it ends.
  */
 export type NativeNotice = {
   source_id: string;
   notice: NativeNoticeKind;
-  need: 'required' | 'offered';
+  need: 'required' | 'offered' | 'not_called_for';
   reason: (typeof NOTICE_REASONS)[number] | null;
   placement: (typeof NOTICE_PLACEMENTS)[number];
   state: (typeof NOTICE_STATES)[number];
@@ -2020,7 +2024,7 @@ function notice(x: unknown, where: string, basis: NativeDocumentReadinessBasis |
   const row: NativeNotice = {
     source_id: str(o.source_id, `${where}.source_id`),
     notice: oneOf(o.notice, NOTICE_KINDS, `${where}.notice`),
-    need: oneOf(o.need, ['required', 'offered'] as const, `${where}.need`),
+    need: oneOf(o.need, ['required', 'offered', 'not_called_for'] as const, `${where}.need`),
     reason: o.reason === null ? null : oneOf(o.reason, NOTICE_REASONS, `${where}.reason`),
     placement: oneOf(o.placement, NOTICE_PLACEMENTS, `${where}.placement`),
     state: oneOf(o.state, NOTICE_STATES, `${where}.state`),
@@ -2037,7 +2041,10 @@ function notice(x: unknown, where: string, basis: NativeDocumentReadinessBasis |
       return { ...noticePlace(f, at, basis), wording, text };
     }),
   };
-  if (row.texts.length === 0) fail(`${where}.texts`);
+  if (row.texts.length === 0 && row.need === 'required') fail(`${where}.texts`);
+  if ((row.need === 'not_called_for') !== (row.state === 'not_called_for'))
+    fail(`${where}: a notice nothing calls for and its state disagree`);
+  if (row.need === 'not_called_for' && row.found.length === 0) fail(`${where}: not called for and not there`);
   if ((row.need === 'offered') !== (row.reason !== null)) fail(`${where}: an offer gives its reason`);
   if (row.state === 'missing' && row.missing_from.length === 0) fail(`${where}: missing from nowhere`);
   if ((row.state === 'present' || row.state === 'reworded') && row.missing_from.length > 0)

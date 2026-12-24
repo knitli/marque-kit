@@ -15,7 +15,14 @@ import {
 import { missingNoticeLines, openNotices } from '../src/notices.ts';
 import type { Doc, Evaluation } from '../src/types.ts';
 
-type Fixture = 'no-results' | 'not-ready' | 'signed-off' | 'missing-pieces' | 'notices' | 'banner-style';
+type Fixture =
+  | 'no-results'
+  | 'not-ready'
+  | 'signed-off'
+  | 'missing-pieces'
+  | 'notices'
+  | 'notices-without-text'
+  | 'banner-style';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-document-readiness-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeDocumentReadinessJson(text, 65_536);
@@ -136,6 +143,34 @@ void test('the notices row says what each marking brings, with the official text
   assert.equal(views[1]!.texts[0]!.text.split('(insert agency name here)').length, 3, 'both blanks are shown');
   assert.ok(views[3]!.explain.includes('This version also covers the IMCON notice.'));
   assert.deepEqual(openNotices(JSON.parse(raw('notices'))), [], 'only a parsed verdict is read');
+});
+
+void test('a statement the manual does not print, and a notice nothing calls for, are shown without a text', () => {
+  const verdict = read(raw('notices-without-text'));
+  const views = openNotices(verdict);
+  assert.deepEqual(
+    views.map((v) => [v.notice.notice, v.must, v.asks, v.texts.length, v.heading, v.citation.page]),
+    [
+      ['restricted_data', true, false, 1, 'This document needs the Restricted Data warning.', 105],
+      ['sigma', false, true, 0, 'Does this SIGMA category need another statement?', 109],
+      ['dod_ucni', false, true, 0, 'Did your source have a DOD UCNI warning?', 117],
+      ['cnwdi', false, true, 0, 'Does the CNWDI statement belong here?', 107],
+    ],
+  );
+  const limdis = read(
+    edited('notices-without-text', (w) => {
+      w.notices[3].notice = 'limdis';
+      w.notices[3].causes = w.notices[2].causes;
+    }),
+  );
+  const beside = openNotices(limdis)[3]!;
+  assert.equal(beside.heading, 'Should the LIMDIS warning come out?');
+  assert.match(beside.citation.short ?? '', /^Do not apply the LIMDIS warning/);
+  const refused = (why: string, edit: (wire: Record<string, any>) => void) =>
+    assert.throws(() => read(edited('notices-without-text', edit)), TypeError, why);
+  refused('a notice nothing calls for that was not found', (w) => (w.notices[3].found = []));
+  refused('a need and a state that disagree', (w) => (w.notices[3].state = 'present'));
+  refused('a required notice with no text', (w) => (w.notices[0].texts = []));
 });
 
 void test('the reader refuses notices that disagree with the verdict', () => {
