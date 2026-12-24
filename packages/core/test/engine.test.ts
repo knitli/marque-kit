@@ -502,3 +502,66 @@ void test('the choices of a repair are held to their shape', async () => {
   ])
     await assert.rejects(with_(bad), JSON.stringify(bad));
 });
+
+const CONCEALED = page('TOP SECRET/FGI GBR/NOFORN', '(//FGI S//NF) One.');
+
+void test('a correction that hides a foreign owner is typed by the person, never offered or written', async () => {
+  const s = await Session.open(await tape('concealed'), CONCEALED);
+  const asked = s.review.doc.findings.filter((f) => f.asks);
+  assert.equal(asked.length, 2, 'the banner line at the top and at the bottom');
+  for (const q of asked) {
+    assert.deepEqual([said(q), q.asks!.free_answer, q.asks!.field?.format], [[], true, 'banner']);
+    assert.deepEqual([q.needs_person, q.marking], ['required', { as_written: null, shape: 'recognized' }]);
+    assert.match(q.says.text, /Type the whole marking\.$/);
+    assert.equal(q.anchor?.kind, 'page', 'a banner line is not a paragraph');
+  }
+  assert.ok(!JSON.stringify(s.review.doc).includes('GBR'), 'no card names the owner');
+  assert.deepEqual([s.review.sure, s.review.edits], [[], {}]);
+  assert.equal(s.ready, false);
+  for (const q of asked) s.act(q.id, { free: '//FGI SECRET//NOFORN' });
+  await s.write();
+  assert.equal(s.text, page('//FGI SECRET//NOFORN', '(//FGI S//NF) One.'));
+  assert.equal(s.ready, true);
+});
+
+void test('a banner line whose correction hides an owner is asked about too', async () => {
+  const s = await Session.open(await tape('concealed'), page('SECRET//FGI GBR//NF', '(//FGI S//ZZQ) One.'));
+  const asked = s.review.doc.findings.filter((f) => f.asks?.field?.format === 'banner');
+  assert.equal(asked.length, 2);
+  assert.ok(!JSON.stringify(s.review.doc.findings).includes('GBR'));
+  assert.ok(!Object.values(s.review.edits).some((edits) => edits.some((e) => e.text.includes('█'))));
+});
+
+void test('a masked correction is held to its shape', async () => {
+  const calls = await tape('concealed');
+  const with_ = (change: Record<string, unknown>): Promise<Session> =>
+    Session.open(
+      {
+        ...calls,
+        proposals: async (t, body) => {
+          const all = JSON.parse(await calls.proposals(t, body));
+          Object.assign(all.repairs[0], change);
+          return JSON.stringify(all);
+        },
+      },
+      CONCEALED,
+    );
+  const hidden = 'TOP SECRET//FGI █//NOFORN';
+  for (const bad of [{ masked: false }, { change: 'sure' }, { becomes: 'TOP SECRET//FGI//NOFORN' }])
+    await assert.rejects(with_(bad), /masked/, JSON.stringify(bad));
+  // Two owners hidden in the same place read the same, and neither is offered.
+  const s = await with_({ choices: [hidden, hidden] });
+  assert.deepEqual(said(s.review.doc.findings.find((f) => f.asks)!), []);
+});
+
+void test('a marking with a hidden or look-alike character holds the document until it is typed again', async () => {
+  const s = await Session.open(await tape('look-alike'), page('SECRET//NOFORN', '(\u0405//NF) One.', '(S//NF) Two.'));
+  const q = s.find('unread');
+  assert.match(q.says.text, /at least one of its characters is invisible, or only looks like a letter/);
+  assert.deepEqual([q.blocks, said(q).at(-1)], ['finalize', LEAVE_IT]);
+  assert.equal(s.ready, false);
+  s.act(q.id, { free: '(S//NF)' });
+  await s.write();
+  assert.equal(s.text, page('SECRET//NOFORN', '(S//NF) One.', '(S//NF) Two.'));
+  assert.equal(s.ready, true);
+});
