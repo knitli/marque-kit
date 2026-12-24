@@ -131,7 +131,8 @@ export type NativeSourceMarkingBasis = {
   declarations: {
     source_id: string;
     revision_id: string;
-    production_date: 'determined' | 'conflicting' | 'no_supported_exact_date' | 'not_found';
+    /** `not_found_so_far` replaces `not_found`: the engine did not search the whole text, so a date may still be there. */
+    production_date: 'determined' | 'conflicting' | 'no_supported_exact_date' | 'not_found' | 'not_found_so_far';
     selected: string[];
   }[];
   completeness: 'complete' | 'partial' | 'unavailable';
@@ -629,7 +630,7 @@ function sourceMarkingBasis(x: unknown): NativeSourceMarkingBasis {
       revision_id: nonempty(d.revision_id, `${where}.declaration.revision_id`),
       production_date: oneOf(
         d.production_date,
-        ['determined', 'conflicting', 'no_supported_exact_date', 'not_found'] as const,
+        ['determined', 'conflicting', 'no_supported_exact_date', 'not_found', 'not_found_so_far'] as const,
         `${where}.declaration.production_date`,
       ),
       selected: arr(d.selected, `${where}.declaration.selected`).map((v) =>

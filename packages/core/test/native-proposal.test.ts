@@ -55,6 +55,24 @@ void test('the engine bytes for a 2005 (S) carry the marking as written and a ge
   assert.ok(!raw(2005).includes('2005'), 'the production date itself is not on the wire');
 });
 
+void test('a source whose date search did not finish says that no date was found so far', () => {
+  for (const status of ['not_found_so_far', 'not_found']) {
+    const view = read(
+      edited(2005, (wire) => {
+        wire.basis.declarations[0].production_date = status;
+      }),
+    );
+    assert.equal(view.basis.declarations[0]?.production_date, status);
+  }
+  assert.throws(() =>
+    read(
+      edited(2005, (wire) => {
+        wire.basis.declarations[0].production_date = 'absent';
+      }),
+    ),
+  );
+});
+
 void test('an undated (S) is proposed under the current era, chosen over NOFORN before the change', () => {
   const undated = read(raw('undated'));
   assert.equal(undated.basis.completeness, 'complete');
