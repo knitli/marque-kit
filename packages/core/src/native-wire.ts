@@ -945,6 +945,10 @@ const MARKING_FINDING_TEMPLATES = [
   'declassify_on_not_applicable',
   'declassify_on_unread',
   'authority_line_unread',
+  'authority_line_apart',
+  'authority_label_informal',
+  'reason_unrecognized',
+  'reason_beside_derived_from',
 ] as const;
 const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'declassify_on_shorter',
@@ -953,6 +957,10 @@ const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'declassify_on_not_applicable',
   'declassify_on_unread',
   'authority_line_unread',
+  'authority_line_apart',
+  'authority_label_informal',
+  'reason_unrecognized',
+  'reason_beside_derived_from',
 ];
 const FIRST_PORTION_TEMPLATE = MARKING_FINDING_TEMPLATES.indexOf('missing_opening_parenthesis');
 const findingLane = (template: NativeMarkingFindingTemplate): NativeMarkingFinding['lane'] =>
@@ -1047,7 +1055,10 @@ export type NativeAuthorityFacts =
   | NativeRepeatedDeclassifyOnFacts
   | NativeNotApplicableFacts
   | NativeUnreadDeclassifyOnFacts
-  | NativeUnreadAuthorityLineFacts;
+  | NativeUnreadAuthorityLineFacts
+  | NativeAuthorityLineApartFacts
+  | NativeInformalLabelFacts
+  | NativeReasonBesideDerivedFromFacts;
 /**
  * The facts of a `declassify_on_unread` row: the engine could not read the Declassify On value at `written`, so it
  * did not check it. `reason` says why: `blank`, the line holds nothing; `not_a_date`, it holds eight digits that are
@@ -1068,6 +1079,36 @@ export type NativeUnreadAuthorityLineFacts = {
   lines: NativeFindingSpan[];
   missing: ('classified_by' | 'derived_from_or_reason' | 'declassify_on')[];
 };
+const AUTHORITY_LINE_NAMES = ['classified_by', 'derived_from', 'reason', 'declassify_on', 'agency'] as const;
+/** A line of the classification authority block, by name. */
+export type NativeAuthorityLineName = (typeof AUTHORITY_LINE_NAMES)[number];
+/**
+ * The facts of an `authority_line_apart` row: the authority block line at `written` stands apart from the block, so
+ * the engine did not use it. `line` names it. `shares_a_line` says it stands beside another field on one line of
+ * text, rather than away from the block. `block_has_one` says the block has a line of that name, so this one may
+ * belong to a source.
+ */
+export type NativeAuthorityLineApartFacts = {
+  written: NativeFindingSpan;
+  line: NativeAuthorityLineName;
+  shares_a_line: boolean;
+  block_has_one: boolean;
+};
+const AUTHORITY_LABELS = [
+  'Classified By',
+  'Classification Reason',
+  'Derived From',
+  'Derived By',
+  'Declassify On',
+  'Agency and Office of Origin',
+] as const;
+/**
+ * The facts of an `authority_label_informal` row: the label at `written` is a short name, such as `DECL ON`. `write`
+ * lists the full names it can stand for. With one name the marking is certain; with two, a person says which.
+ */
+export type NativeInformalLabelFacts = { written: NativeFindingSpan; write: (typeof AUTHORITY_LABELS)[number][] };
+/** The facts of a `reason_beside_derived_from` row: one block has a Reason and a Derived From, and it keeps one. */
+export type NativeReasonBesideDerivedFromFacts = { reason: NativeFindingSpan; derived_from: NativeFindingSpan };
 /**
  * The facts of a `declassify_on_not_applicable` row: the first block's Declassify On at `written` must be the `N/A to
  * … portions` sentence, because the document draws on RD, FRD, TFNI or NATO information, which has no
@@ -1285,6 +1326,33 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
       oneOf(line, ['classified_by', 'derived_from_or_reason', 'declassify_on'] as const, `${where}.missing[${i}]`),
     );
     if (missing.length === 0 || new Set(missing).size !== missing.length) fail(`${where}.missing`);
+    return;
+  }
+  if (template === 'authority_line_apart') {
+    const o = keys(x, ['written', 'line', 'shares_a_line', 'block_has_one'], where);
+    findingSpan(o.written, `${where}.written`);
+    oneOf(o.line, AUTHORITY_LINE_NAMES, `${where}.line`);
+    if (typeof o.shares_a_line !== 'boolean') fail(`${where}.shares_a_line`);
+    if (typeof o.block_has_one !== 'boolean') fail(`${where}.block_has_one`);
+    return;
+  }
+  if (template === 'authority_label_informal') {
+    const o = keys(x, ['written', 'write'], where);
+    findingSpan(o.written, `${where}.written`);
+    const write = arr(o.write, `${where}.write`).map((name, i) =>
+      oneOf(name, AUTHORITY_LABELS, `${where}.write[${i}]`),
+    );
+    if (write.length === 0 || new Set(write).size !== write.length) fail(`${where}.write`);
+    return;
+  }
+  if (template === 'reason_unrecognized') {
+    findingSpan(keys(x, ['written'], where).written, `${where}.written`);
+    return;
+  }
+  if (template === 'reason_beside_derived_from') {
+    const o = keys(x, ['reason', 'derived_from'], where);
+    findingSpan(o.reason, `${where}.reason`);
+    findingSpan(o.derived_from, `${where}.derived_from`);
     return;
   }
   if (template === 'declassify_on_not_applicable') {
