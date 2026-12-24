@@ -25,3 +25,5 @@ claudedocs/
 release-assets/
 .mise/
 __pycache__/
+# Marque's browser build, dropped in for the demo and the Word pane (tools/engine/README.md)
+/engine/

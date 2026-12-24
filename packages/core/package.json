@@ -40,15 +40,25 @@
       "types": "./dist/native-wire.d.ts",
       "default": "./dist/native-wire.js"
     },
-    "./native-cab": {
-      "source": "./src/native-cab.ts",
-      "types": "./dist/native-cab.d.ts",
-      "default": "./dist/native-cab.js"
+    "./native-proposal": {
+      "source": "./src/native-proposal.ts",
+      "types": "./dist/native-proposal.d.ts",
+      "default": "./dist/native-proposal.js"
     },
-    "./native-results": {
-      "source": "./src/native-results.ts",
-      "types": "./dist/native-results.d.ts",
-      "default": "./dist/native-results.js"
+    "./notices": {
+      "source": "./src/notices.ts",
+      "types": "./dist/notices.d.ts",
+      "default": "./dist/notices.js"
+    },
+    "./engine": {
+      "source": "./src/engine.ts",
+      "types": "./dist/engine.d.ts",
+      "default": "./dist/engine.js"
+    },
+    "./session": {
+      "source": "./src/session.ts",
+      "types": "./dist/session.d.ts",
+      "default": "./dist/session.js"
     }
   },
   "publishConfig": {

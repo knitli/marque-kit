@@ -60,7 +60,18 @@ import type {
   State,
   Subject,
 } from './types.ts';
-import { disclosedMarking } from './marking.ts';
+import { disclosedMarking, lettered } from './marking.ts';
+import { isParsedNativeDocumentReadiness } from './native-wire.ts';
+import type {
+  NativeDocumentReadiness,
+  NativeDocumentReadinessBasis,
+  NativeBannerBasis,
+  NativeDeploymentMode,
+  NativeHoldAnswer,
+  NativeNotMarking,
+  NativeSignedOffUnread,
+  NativeUsInformation,
+} from './native-wire.ts';
 
 export const ACTS: readonly Act[] = Object.freeze([
   'answered',
@@ -583,9 +594,40 @@ function writeIntent(state: State, id: string): LogEntry | null {
   return edits(e) && (settled(e) || (e.value == null && !!reversed(state, id, e))) ? e : null;
 }
 
+/**
+ * The answer a person gave to the question this finding asks, whether or not a lint has taken it in, or null when
+ * they took it back or the question, the rule or the marking is another one now. The options may have changed: a
+ * paragraph added since is one more to choose from, not another question.
+ */
+export function standing(state: State, f: FindingView): LogEntry | null {
+  const e = history(state, f.id).findLast((x) => !putOff(x)) ?? null;
+  const was = e?.about;
+  return settled(e) &&
+    maskedCurrentnessKnown(e, f) &&
+    was?.rule === ruleOf(f) &&
+    sameAsWritten(was, f) &&
+    was.asks?.kind === f.asks?.kind &&
+    was.asks?.text === f.asks?.text
+    ? e
+    : null;
+}
+
 /** A token is unique within the host-persisted append-only state. */
 export const writeToken = (e: LogEntry): string => `${e.id}@${e.sequence}`;
-/** Bind host acknowledgement to the exact evaluated source/context/policy basis. */
+/**
+ * Basis fields that only change how the facts are shown: the display form and the preservation posture. Switching
+ * one to look at a document never makes it ready and never takes readiness away, so confirmation and readiness
+ * leave them out. Every other field decides what a marking must say.
+ */
+export const VIEWING_BASIS_FIELDS = ['targetProfile'] as const;
+/** The basis without its viewing fields: what a confirmation and readiness are judged under. */
+export function operativeBasis(basis: unknown): unknown {
+  if (!basis || typeof basis !== 'object' || Array.isArray(basis)) return basis;
+  const operative: Record<string, unknown> = { ...(basis as Record<string, unknown>) };
+  for (const field of VIEWING_BASIS_FIELDS) delete operative[field];
+  return operative;
+}
+/** Bind host acknowledgement to the exact evaluated source/context/policy basis, whatever viewing setting is on. */
 export function writeConfirmationToken(token: string, basis: unknown): string | null {
   // A masked reading has no content-independent confirmation identity in this contract.
   if (basis && typeof basis === 'object' && 'replacements' in basis) {
@@ -616,7 +658,7 @@ export function writeConfirmationToken(token: string, basis: unknown): string | 
       }
     }
   }
-  return `${token}#${canon(basis)}`;
+  return `${token}#${canon(operativeBasis(basis))}`;
 }
 
 /** The written answer or override a null `changed` since the lint takes back, if any. */
@@ -646,33 +688,176 @@ export const canon = (v: unknown): string =>
 
 /** A basis equality check for question, artifact and host-currentness bindings. */
 export const sameBasis = (a: unknown, b: unknown): boolean => a != null && b != null && canon(a) === canon(b);
+/** The same basis once viewing fields are left out: a display-form switch does not make a result stale for readiness. */
+export const sameOperativeBasis = (a: unknown, b: unknown): boolean => sameBasis(operativeBasis(a), operativeBasis(b));
 
-/** Effective readiness is affirmative engine evidence plus host-confirmed current work. */
+/** What a document verdict is judged under, from either side: the engine's answer or the host's own request. */
+function documentBasis(
+  basis: NativeDocumentReadinessBasis,
+  signedOff: readonly NativeSignedOffUnread[],
+  notMarkings: readonly NativeNotMarking[],
+): EvaluationBasis | null {
+  const sourceRevisions: Record<string, string> = {};
+  for (const row of basis.source_revisions) {
+    const known = sourceRevisions[row.source_id];
+    if (known !== undefined && known !== row.revision_id) return null;
+    sourceRevisions[row.source_id] = row.revision_id;
+  }
+  return {
+    sourceRevisions,
+    selectionRevision: canon({ contributions: basis.contributions, scopes: basis.scopes }),
+    // Which source and revision each part belongs to, in the order the parts were asked for. Never sort it: moving a
+    // page is a change.
+    relationshipRevision: canon(basis.source_revisions.map((r) => [r.source_id, r.revision_id, r.contribution_id])),
+    contextRevision: 'not_consumed',
+    policyRevision: canon(basis.policy),
+    declarationsRevision: canon(basis.declarations),
+    scope: 'document',
+    operation: basis.operation,
+    evaluationContextRevision: 'not_consumed',
+    targetProfile: 'document_readiness',
+    questionRevisions: {
+      ...(basis.answers.length ? { hold_answers: canon(basis.answers) } : {}),
+      ...(basis.us_information ? { us_information: basis.us_information } : {}),
+      ...(signedOff.length ? { sign_offs: canon(signedOff) } : {}),
+      ...(notMarkings.length ? { not_markings: canon(notMarkings) } : {}),
+    },
+    artifactRevisions: {},
+    replacements: {},
+  };
+}
+
+/**
+ * Map the engine's document verdict basis onto `EvaluationBasis`. The scope is `document` and the target profile
+ * `document_readiness`; the selection, the policy settings and production-date declarations are their own fields; the
+ * source and revision each part belongs to are in `relationshipRevision`; the answers and the sign-offs the verdict
+ * took, and the text a person said is not a marking, are in `questionRevisions`, so a withdrawn one makes the verdict
+ * stale. A field the verdict does not
+ * read is `not_consumed`. No basis, or one naming a source at two revisions, gives `null`.
+ *
+ * This says what the verdict is about. It is never the host's `currentBasis`: compare it with
+ * `outgoingDocumentBasis()`, which a host builds from the document it is about to send.
+ */
+export function documentReadinessEvaluationBasis(view: NativeDocumentReadiness): EvaluationBasis | null {
+  return isParsedNativeDocumentReadiness(view) && view.basis
+    ? documentBasis(view.basis, view.signed_off_unread, view.not_markings ?? [])
+    : null;
+}
+
+/** The document a host is about to send, from the host's own state and never from a verdict. */
+export interface OutgoingDocument {
+  /** Every part of the document, in document order: the order the host submits them in and asks for them in. */
+  parts: readonly { sourceId: string; revisionId: string; contributionId: string }[];
+  /** The scopes the request names. Leave it out when the request names whole parts. */
+  scopes?: readonly { contributionId: string; scopeId: string }[] | undefined;
+  /**
+   * The settings the request names. Leave `mode` out when it names no deployment mode, and `bannerBasis` when it names
+   * no banner style. A request's `banner_style` is `bannerBasis` here.
+   */
+  policy: {
+    icd710Default: boolean;
+    archival: boolean;
+    mode?: NativeDeploymentMode | undefined;
+    bannerBasis?: NativeBannerBasis | undefined;
+  };
+  /** The answers the request carries. */
+  answers?: readonly NativeHoldAnswer[] | undefined;
+  usInformation?: NativeUsInformation | null | undefined;
+  /** The unread markings the person signed off, in the order the request lists them. */
+  signedOffUnread?: readonly NativeSignedOffUnread[] | undefined;
+  /**
+   * The text the person said is not a marking, each row covering the whole text read as one, `(TS//NF)`, and not only
+   * the part the finding named, `TS`.
+   */
+  notMarkings?: readonly NativeNotMarking[] | undefined;
+}
+
+/**
+ * The host's `currentBasis` for a document verdict, built from what the host is about to send. Build it again at send
+ * time: an edit, a moved page, a changed setting or a withdrawn answer since the request then makes the verdict stale.
+ *
+ * `declarations` are the production dates the engine read in these same revisions. They are the only value a host may
+ * take from a verdict, because the text decides them and the revisions are checked on their own.
+ *
+ * Gives `null` when there are no parts, a part is named twice, a scope is on a part the document lacks, or a source is
+ * at two revisions.
+ */
+export function outgoingDocumentBasis(
+  outgoing: OutgoingDocument,
+  declarations: NativeDocumentReadinessBasis['declarations'],
+): EvaluationBasis | null {
+  const contributions = outgoing.parts.map((p) => p.contributionId);
+  const ids = new Set(contributions);
+  const scopes = outgoing.scopes ?? [];
+  if (ids.size === 0 || ids.size !== contributions.length || scopes.some((s) => !ids.has(s.contributionId)))
+    return null;
+  return documentBasis(
+    {
+      source_revisions: outgoing.parts.map((p) => ({
+        source_id: p.sourceId,
+        revision_id: p.revisionId,
+        contribution_id: p.contributionId,
+      })),
+      contributions,
+      scopes: scopes.map((s) => ({ contribution_id: s.contributionId, scope_id: s.scopeId })),
+      operation: 'base',
+      policy: {
+        icd710_default: outgoing.policy.icd710Default,
+        archival: outgoing.policy.archival,
+        ...(outgoing.policy.mode ? { mode: outgoing.policy.mode } : {}),
+        ...(outgoing.policy.bannerBasis ? { banner_basis: outgoing.policy.bannerBasis } : {}),
+      },
+      declarations,
+      // An answer as it was sent also says where its question stood. The verdict lists it without.
+      answers: (outgoing.answers ?? []).map(({ item, answer, scope_id }) => ({ item, answer, scope_id })),
+      us_information: outgoing.usInformation ?? null,
+    },
+    outgoing.signedOffUnread ?? [],
+    outgoing.notMarkings ?? [],
+  );
+}
+
+/** The host's own checks: current basis, no accepted work waiting, required writes and acceptance checks confirmed. */
+function hostConfirmed(doc: Doc, host: Host, basis: EvaluationBasis): boolean {
+  if (
+    doc.document.blocking.length > 0 ||
+    (doc.document.pending?.length ?? 0) > 0 ||
+    !sameOperativeBasis(basis, host.currentBasis)
+  )
+    return false;
+  const writeTokens = [...(doc.document.awaitingWrites ?? []), ...(host.requiredWrites ?? [])].map((token) =>
+    writeConfirmationToken(token, basis),
+  );
+  if (writeTokens.some((token) => token === null || !(host.confirmedWrites ?? []).includes(token))) return false;
+  return !(host.requiredAcceptanceChecks ?? []).some((id) => {
+    const token = writeConfirmationToken(id, basis);
+    return token === null || host.acceptanceChecks?.[id] !== token;
+  });
+}
+
+/**
+ * Effective readiness is affirmative engine evidence plus host-confirmed current work. With the engine's document
+ * verdict (`native_document_readiness`) the kit reads its status in place of working out snapshot readiness itself,
+ * and keeps its own currentness and confirmed-write checks against the verdict's basis.
+ */
 export function effectiveReady(doc: Doc, host: Host = {}): boolean {
-  if ('native_evaluation' in doc.document || 'native_semantic_results' in doc.document) return false;
+  const verdict = doc.document.native_document_readiness;
+  if (verdict !== undefined) {
+    if (!isParsedNativeDocumentReadiness(verdict) || verdict.status !== 'ready') return false;
+    const basis = documentReadinessEvaluationBasis(verdict);
+    return basis !== null && hostConfirmed(doc, host, basis);
+  }
   const evaluation = doc.document.evaluation;
   if (
     !evaluation ||
     evaluation.completion !== 'complete' ||
+    // A preview is a hypothetical answer: it never makes a document ready.
+    evaluation.basis.operation === 'preview' ||
     !evaluation.snapshotReady ||
-    evaluation.requirements.some((r) => r.mandatory && r.status !== 'satisfied' && r.status !== 'permitted') ||
-    doc.document.blocking.length > 0 ||
-    (doc.document.pending?.length ?? 0) > 0 ||
-    !sameBasis(evaluation.basis, host.currentBasis)
+    evaluation.requirements.some((r) => r.mandatory && r.status !== 'satisfied' && r.status !== 'permitted')
   )
     return false;
-  const writeTokens = [...(doc.document.awaitingWrites ?? []), ...(host.requiredWrites ?? [])].map((token) =>
-    writeConfirmationToken(token, evaluation.basis),
-  );
-  if (writeTokens.some((token) => token === null || !(host.confirmedWrites ?? []).includes(token))) return false;
-  if (
-    (host.requiredAcceptanceChecks ?? []).some((id) => {
-      const token = writeConfirmationToken(id, evaluation.basis);
-      return token === null || host.acceptanceChecks?.[id] !== token;
-    })
-  )
-    return false;
-  return true;
+  return hostConfirmed(doc, host, evaluation.basis);
 }
 /** A content-free, unambiguous source/evaluation binding for a masked disposition. */
 export const hasDefinitiveSourceBasis = (
@@ -709,6 +894,12 @@ export const hasDefinitiveSourceBasis = (
     ].every((part) => typeof part === 'string' && !!part.trim())
   );
 };
+/** Nothing of the marking is hidden: a part Marque doesn't know, with its letters shown, can be compared. */
+export const showsAll = (marking: MarkingLike | null | undefined): boolean =>
+  marking == null ||
+  typeof marking === 'string' ||
+  (!marking.masks?.length &&
+    (marking.layers ?? []).every((layer) => layer.tokens.every((token) => !token.mask || lettered(token))));
 /** Masked displays are not evidence that their hidden sources are the same. */
 const maskedCurrentnessKnown = (entry: LogEntry, subject: Subject): boolean => {
   const markings: (MarkingLike | null | undefined)[] = [
@@ -719,9 +910,7 @@ const maskedCurrentnessKnown = (entry: LogEntry, subject: Subject): boolean => {
     subject.outcome?.result,
     textOf(subject.derived_value) != null ? (subject.derived_value as MarkingLike) : undefined,
   ];
-  return (
-    markings.every(canWriteMarking) || hasDefinitiveSourceBasis(entry.about?.evaluationBasis, subject.evaluationBasis)
-  );
+  return markings.every(showsAll) || hasDefinitiveSourceBasis(entry.about?.evaluationBasis, subject.evaluationBasis);
 };
 /** The finding isn't the one the act was taken on: another marking or question under the same id. */
 const moved = (e: LogEntry, f: Subject): boolean =>
@@ -855,7 +1044,7 @@ function overlay(f: Subject, state: State): Subject {
       // A typed answer is a marking only when the question asks for one; prose waits for the re-lint.
       const result =
         e.value.reading?.result ??
-        (on.asks?.field?.type === 'marking' ? { text: e.value.free as string } : on.outcome?.result);
+        (on.asks?.field?.type === 'marking' && e.value.free ? { text: e.value.free } : on.outcome?.result);
       // The kind stays the engine's: the answer is generated until the host applies it.
       return {
         ...v,
@@ -961,13 +1150,16 @@ export function docView(doc: Doc, state: State): Doc {
   // Semantic engine blockers are authoritative. Local presentation overlays never erase them.
   const blocking = doc.document.blocking;
   // Every write since the lint waits for it, blocker or not: an alternative taken moves the banner too.
-  // A write to a finding the lint withdrew has nowhere to go; its acts stay in `withdrawn`.
+  // A write to a finding the lint withdrew has nowhere to go; its acts stay in `withdrawn`. Taking back a correction
+  // that is in the text is still a write.
   const pending = [
     ...new Set([
       ...(doc.document.pending ?? []),
       ...since(state)
         .map((e) => e.id)
-        .filter((id) => all.has(id) && !all.get(id)?.stale && writes(state, id)),
+        .filter((id) =>
+          all.has(id) ? !all.get(id)?.stale && writes(state, id) : !!doc.document.written?.includes(id),
+        ),
     ]),
   ];
   const awaitingWrites = [
@@ -982,7 +1174,12 @@ export function docView(doc: Doc, state: State): Doc {
   const withdrawn = [...new Set(state.log.map((e) => e.id))]
     .filter((id) => !all.has(id))
     .map((id) =>
-      structuredClone({ id, about: history(state, id).findLast((e) => e.about)?.about, history: history(state, id) }),
+      structuredClone({
+        id,
+        about: history(state, id).findLast((e) => e.about)?.about,
+        history: history(state, id),
+        ...(doc.document.written?.includes(id) && { written: true as const }),
+      }),
     );
   return {
     ...doc,

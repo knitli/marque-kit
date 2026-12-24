@@ -5,10 +5,12 @@
 import type { UserConfig } from 'vite';
 import { defaultClientConditions } from 'vite';
 import { defineConfig } from 'vite-plus';
+import { engine } from './tools/engine/vite.ts';
 
 // The workspace root: format and lint for every package, and the demo's dev server.
 // Each package's own vite.config.ts builds and tests it.
 const config: UserConfig = defineConfig({
+  plugins: [engine()],
   // Workspace packages resolve to their TypeScript source (the "source" export condition), not dist/.
   resolve: { conditions: ['source', ...defaultClientConditions] },
   // `vp test` here runs the projects that test under Vitest; node:test files run per package (`pnpm test`).

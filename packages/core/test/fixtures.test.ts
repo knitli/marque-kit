@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Doc } from '../src/types.ts';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const tsc = join(dirname(createRequire(import.meta.url).resolve('typescript/package.json')), 'bin/tsc');
@@ -129,10 +130,10 @@ assert.equal(
   'the choices finding used by the flow tests fits the contract',
 );
 {
-  const doc = JSON.parse(memo) as { document: { blocking: string[] }; findings: Record<string, any>[] };
+  const doc = JSON.parse(memo) as Doc;
   const p3 = doc.findings.find((f) => f.id === 'f-p3-ownership')!;
   assert.equal(p3.outcome.kind, 'applied', 'a joint marking missing the U.S. is corrected, not asked about');
-  assert.equal(p3.outcome.result.text, '(//JOINT S AUS GBR USA//REL TO USA, AUS, GBR)');
+  assert.equal(p3.outcome.result?.text, '(//JOINT S AUS GBR USA//REL TO USA, AUS, GBR)');
   assert.deepEqual([p3.asks, p3.needs_person, p3.blocks], [null, 'none', 'never']);
   assert.ok(!doc.document.blocking.includes('f-p3-ownership'));
 }

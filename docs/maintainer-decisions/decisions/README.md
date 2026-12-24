@@ -38,7 +38,7 @@ supersedes = []
 reason = ""
 ```
 
-The `Maintainer decisions` workflow checks it with `check-pr` and fails closed. `none` needs empty ID arrays and a reason recording the lookup. `supersedes` passes only when the new record and both lifecycle links are in the same change. `ruling_required` blocks the merge. PRs opened by `dependabot[bot]`, `github-actions[bot]` and `release-please[bot]` are exempt.
+The `Maintainer decisions` workflow checks it with `check-pr` and fails closed. That PR check is paused until the reverse path work is done (see the workflow file), so run `decision-lint.py check-pr` yourself before asking for review. `none` needs empty ID arrays and a reason recording the lookup. `supersedes` passes only when the new record and both lifecycle links are in the same change. `ruling_required` blocks the merge. PRs opened by `dependabot[bot]`, `github-actions[bot]` and `release-please[bot]` are exempt.
 
 ## Recording and lifecycle
 

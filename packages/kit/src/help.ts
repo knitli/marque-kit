@@ -22,7 +22,7 @@
  * Authored words and the manual's words are set apart everywhere (.mq-quote).
  */
 
-import { render as mark, el, button } from './marking.ts';
+import { render as mark, el, say, button } from './marking.ts';
 import { answered } from '@knitli/marque-kit-core/state';
 import type {
   Citation,
@@ -176,7 +176,7 @@ export function why(f: FindingView, host: Host = {}, rung: Rung | null = null): 
   p.setAttribute('role', 'dialog');
   p.setAttribute('aria-label', 'Why');
   p.append(el('div', 'mq-h', 'Why'));
-  p.append(el('p', 'mq-p', f.says.text));
+  p.append(say('p', 'mq-p', f.says.text));
   if (f.outcome?.because === 'most_restrictive')
     p.append(el('p', 'mq-p', 'Marque took the safe reading because it can’t know which you meant.'));
   const c = f.says.citation;

@@ -13,6 +13,8 @@ The inventory in build order, then one section per component: what it is, its ru
 
 _Design specification for @knitli/marque-kit. Edit here._
 
+The samples here still show paragraph 3 of the memo as a question, to show what a question with several readings looks like. Marque no longer asks it: it completes that marking itself (MD-0027).
+
 Readiness and evaluation rows describe the adopted kit consumer target in [CONTRACT.md](CONTRACT.md). Coordinated producer/kit/caller migration remains pending; these component descriptions and mockups do not establish end-to-end integration.
 
 
@@ -264,6 +266,8 @@ Leave it NOFORN
 Why?CAPCO-2016 §H.8 p145
 Dotted border and a blue stamp: the person can act. The safe reading is one the author wrote, so offering the other is not a new release decision — it's resolving their own contradiction. Leaving it needs no justification; nothing is recorded as an override.
 
+An Advisory card's stamp says what kind of card it is: Correction (Marque offers a corrected marking), Question, Alternative (the marking stands and another reading is possible) or Note (nothing to write). A correction the host hasn't applied shows "Now" and the marking as it stands; "Was" appears only once the change is made.
+
 Action required · a question
 NEEDS YOUParagraph 3
 Who collected or produced this information?
@@ -398,7 +402,7 @@ Why?CAPCO-2016 §H.8 p145
 The person chose this, so Undo is first-class. The card drops to Noticeable, and the banner line shows the consequence: the document is no longer NOFORN.
 
 What stays constant across rungs. The anchor label (¶3), the marking as the primitive, the Why? and citation footer, the plain-sentence headline, and the rule that gold means a person must act and blue means they can. What changes is only how much of the contract is shown — Matrix A in DERIVATION.md, made real.
-Advisory vs Action required. Advisory when the safe reading is one the author wrote (¶5: NOFORN was half of what they typed); Action required when the safe form is one nobody wrote (¶3: the fallback (S//FGI AUS GBR//NF) is a form, not a reading). Decided 16 Oct.
+Advisory vs Action required. Advisory when the safe reading is one the author wrote (¶5: NOFORN was half of what they typed); Action required when the safe form is a fallback nobody wrote. Decided 16 Oct; since 22 Dec a joint marking that leaves out the U.S. is completed without asking (MD-0027).
 Copy rules applied. Headlines are sentences about the document, never about Marque. Reasons name the rule in plain words and never the severity. The chosen reading on an Advisory is called safe, never correct. System-ideal findings never use an error voice.
 
 
@@ -1016,7 +1020,7 @@ The authority block needs one thing only you know.
 Classified By
 From your Marque identity. Change it only if someone else made this classification decision.
 Derived From
-More than one source? Write "Multiple Sources" and the kit keeps a source list with the document.
+More than one source? Name each one; Marque builds the source list from the authority blocks and the kit shows it to keep with the document.
 Declassify On
 waits on Derived FromCarried forward from the source — the longest duration if there are several. Marque fills it from any source date it can read; otherwise YYYYMMDD, an event, or an exemption such as 25X1.
 Save
@@ -1081,7 +1085,7 @@ The authority block needs one thing only you know.
 Classified By
 From your Marque identity. Change it only if someone else made this classification decision.
 Derived From
-More than one source? Write "Multiple Sources" and the kit keeps a source list with the document.
+More than one source? Name each one; Marque builds the source list from the authority blocks and the kit shows it to keep with the document.
 Declassify On
 waits on Derived FromCarried forward from the source — the longest duration if there are several. Marque fills it from any source date it can read; otherwise YYYYMMDD, an event, or an exemption such as 25X1.
 Save
@@ -1246,6 +1250,7 @@ Rules
 4Each item commits on its own. Answering one re-evaluates the rest: an answer that resolves a dependency removes the dependent item, with a one-line note.
 5The cleared gate restates what was decided in words and markings, names what will be written and where, and names what was kept as written. Then Send.
 6Hosts. Web: a panel over the form, non-modal, focus inside. Word: an Office dialog, since the pane may be closed. Outlook: the ItemSend handler shows it and holds the message. Batch: the gate is the row that didn't pass.
+7Something that needs the person but never blocks, such as a paragraph with no portion marking, is listed last as still open. It isn't counted in the heading and doesn't hold the document.
 Engine fields
 `document.evaluation` carries completeness, basis, requirements and snapshot readiness; `document.blocking[]` lists blocking findings; an empty list cannot establish readiness. Findings carry their asks; artifacts carry derived values, fields and placement. The kit computes `effectiveReady(doc, host)` only with a matching current host basis, no accepted work pending, and confirmed required writes and host acceptance checks. The host supplies `currentBasis`, required and confirmed write tokens, and named required/confirmed acceptance checks; each write or acceptance-check confirmation is bound to the evaluation basis. The gate adds no policy: it combines the host's operation moment with the kit's evaluated findings and host confirmations.
 

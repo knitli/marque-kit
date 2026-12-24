@@ -2,9 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { NativeEnvelope, NativeSemanticResultsEnvelope } from './native-wire.ts';
-import type { NativeCabRequest } from './native-cab.ts';
-import type { NativeSemanticResultsRequest } from './native-results.ts';
+import type { NativeDocumentReadiness, NativeNotice } from './native-wire.ts';
 
 /**
  * The shapes the kit reads and keeps (docs/CONTRACT.md): what Marque emits,
@@ -13,7 +11,9 @@ import type { NativeSemanticResultsRequest } from './native-results.ts';
  */
 
 /* ── markings ────────────────────────────────────────────────────────── */
-/** A typed region the engine couldn't identify, or a source concealed. Never characters. */
+/** A typed region the engine couldn't identify, or a source concealed. A concealed region never
+ *  carries characters. An unidentified token from the engine carries the letters as written in its
+ *  `t` (MD-0051 in the engine: a marking that passes the gate is carried whole). */
 export interface Mask {
   kind: 'concealed' | 'unidentified';
   /** [start, end) in UTF-8 bytes of the marking's text, as every span is. */
@@ -99,6 +99,8 @@ export interface Reading {
 export type OutcomeKind =
   | 'applied'
   | 'available'
+  /** Marque's proposed result; the host writes it only when the person applies it. Never shown as applied. */
+  | 'generated'
   | 'chosen_over'
   | 'choices'
   | 'needs_fact'
@@ -432,21 +434,26 @@ export interface Withdrawn {
   id: string;
   about: Snapshot | undefined;
   history: LogEntry[];
+  /** What the last act wrote still stands in the text, so it can be taken back. */
+  written?: true;
 }
 
 export interface DocumentState {
   /** Legacy presentation ids are retained for cards; never used as readiness authority. */
   blocking: string[];
   evaluation?: Evaluation;
-  /** A CAB-only native evaluation cannot authorize whole-document readiness. */
-  native_evaluation?: NativeEnvelope | undefined;
-  /** Source-free native result rows disclosed for one host grant only. */
-  native_semantic_results?: NativeSemanticResultsEnvelope | undefined;
+  /**
+   * The engine's verdict for the whole document (`parseNativeDocumentReadinessJson`). When present,
+   * `effectiveReady` reads its status in place of `evaluation` and checks currentness against its basis.
+   */
+  native_document_readiness?: NativeDocumentReadiness | undefined;
   artifacts: ArtifactView[];
   pending?: string[];
   /** Accepted physical changes remain host-confirmation obligations after a re-lint. */
   awaitingWrites?: string[];
   withdrawn?: Withdrawn[];
+  /** Ids of findings settled by a correction whose text still stands: the host can put back what it replaced. */
+  written?: string[];
   /** Read-only, content-free evidence retained by the ordinary lint projection. */
   intake?: DocumentIntake;
 }
@@ -680,11 +687,13 @@ export interface HistoryDisclosure {
     )
   >;
 }
+/** `insert` an official text, an answer the person typed (`answered`), or `declined`: "Not my call". An answer
+ *  or a decline changes nothing in the document, so the engine still asks until the text is there. */
+export type NoticeRequest =
+  | { act: 'insert' | 'answered'; notice: NativeNotice; text: string }
+  | { act: 'declined'; notice: NativeNotice };
+
 export interface Host {
-  /** Independently supplied current scope for the read-only native CAB result. */
-  nativeCabRequest?: NativeCabRequest | undefined;
-  /** Independently supplied current host context and result-specific disclosure grant. */
-  nativeSemanticResultsRequest?: NativeSemanticResultsRequest | undefined;
   /** The host's current viewer/disclosure revision, independently of any historical payload. */
   currentDisclosureRevision?: string | undefined;
   historyDisclosure?: HistoryDisclosure | undefined;
@@ -712,6 +721,8 @@ export interface Host {
   /** The person's acts, oldest first. History lists them; without any, there are no tabs. */
   log?: readonly LogEntry[] | undefined;
   onAct?: (f: Subject, act: Act, value?: ActValue | null) => void;
+  /** Put back what a correction replaced, once its finding is gone (`Withdrawn.written`). `mount()` sets it. */
+  onTakeBack?: ((x: Withdrawn) => void) | undefined;
   onHelp?: (req: HelpRequest) => void;
   onJump?: (f: Subject) => void;
   onOpen?: (f: Subject | null) => void;
@@ -720,6 +731,8 @@ export interface Host {
   /** From the pane's button (its element), or a code picked in the lookup. */
   onLookup?: (target: HTMLElement | string) => void;
   onReceipt?: () => void;
+  /** What the person did about a warning or notice. On `insert` the host places the text and gets a fresh verdict. */
+  onNotice?: (request: NoticeRequest) => void;
   onRetry?: () => void;
   onReport?: () => void;
   onClose?: () => void;

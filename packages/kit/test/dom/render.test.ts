@@ -11,10 +11,13 @@ import { render as mark, masked } from '../../src/marking.ts';
 import { artifact, card, gate, mount, pane, receipt, rung, UNDO_MS } from '../../src/render.ts';
 import { why } from '../../src/help.ts';
 import { withChoices } from '../../../core/test/choices-doc.ts';
+import { parseNativeDocumentReadinessJson, parseNativeSourceMarkingV3Json } from '@knitli/marque-kit-core/native-wire';
+import { readSourceMarkingProposal, sourceMarkingEvaluationBasis } from '@knitli/marque-kit-core/native-proposal';
 import {
   appendAct,
   acceptedReplacements,
   docView,
+  documentReadinessEvaluationBasis,
   empty,
   record,
   snapshot,
@@ -24,6 +27,7 @@ import type {
   ActAppendRequest,
   AppendActResult,
   Doc,
+  Host,
   EvaluationBasis,
   FindingView,
   Moment,
@@ -450,6 +454,158 @@ describe('no internal id reaches a person', () => {
       expect(text).toContain('Not ready.');
       expect(text).not.toContain('Ready to finalize.');
     }
+  });
+  test('the gate says what the markings leave out, once for each thing', () => {
+    const lacking = (edit: (wire: Record<string, any>) => void): string => {
+      const wire = JSON.parse(
+        readFileSync(
+          join(import.meta.dirname, '../../../core/test/fixtures/native-document-readiness-v1-missing-pieces.fixture'),
+          'utf8',
+        ),
+      );
+      wire.marking_findings = 'not_ready';
+      edit(wire);
+      const verdict = parseNativeDocumentReadinessJson(JSON.stringify(wire), 65_536);
+      const doc: Doc = {
+        findings: [],
+        document: {
+          blocking: [],
+          artifacts: [],
+          pending: [],
+          awaitingWrites: [],
+          native_document_readiness: verdict,
+        },
+      };
+      const g = gate(doc, { moment: 'finalize', currentBasis: documentReadinessEvaluationBasis(verdict)! });
+      return [
+        g.querySelector('.mq-q')?.textContent,
+        ...[...g.querySelectorAll('.mq-missing-item')].map((li) => li.textContent),
+      ].join('\n');
+    };
+    const row = (names: string[] | null) => ({ contribution_id: 'c1', start: '107', end: '114', names });
+    const both = lacking((w) => (w.implied_not_written = [row(['RELIDO']), row(['RELIDO']), row(null)]));
+    expect(both).toBe(
+      [
+        'Not ready. The document is missing pieces it has to have.',
+        'A page has no banner.',
+        'The authority block needs a Derived From line, or a Reason line.',
+        '2 markings leave out RELIDO.',
+        'A marking leaves out something it must say.',
+      ].join('\n'),
+    );
+    const alone = lacking((w) => {
+      w.missing_pieces = [];
+      w.required_pieces = 'ready';
+      w.implied_not_written = [row(['NOFORN'])];
+    });
+    expect(alone).toBe(
+      'Not ready. The document has a marking that leaves out something it must say.\nA marking leaves out NOFORN.',
+    );
+  });
+  test('the gate names the pieces a classified document lacks, in plain words', () => {
+    const verdict = (name: string) =>
+      parseNativeDocumentReadinessJson(
+        readFileSync(
+          join(import.meta.dirname, `../../../core/test/fixtures/native-document-readiness-v1-${name}.fixture`),
+          'utf8',
+        ),
+        65_536,
+      );
+    const lacking: Doc = {
+      findings: [],
+      document: {
+        blocking: [],
+        artifacts: [],
+        pending: [],
+        awaitingWrites: [],
+        native_document_readiness: verdict('missing-pieces'),
+      },
+    };
+    const current = documentReadinessEvaluationBasis(lacking.document.native_document_readiness!)!;
+    const g = gate(lacking, { moment: 'finalize', currentBasis: current });
+    const text = g.textContent ?? '';
+    expect(text).toContain(
+      'Not ready. A classified document needs a banner on every page and a complete authority block.',
+    );
+    expect([...g.querySelectorAll('.mq-missing-item')].map((li) => li.textContent)).toEqual([
+      'A page has no banner.',
+      'The authority block needs a Derived From line, or a Reason line.',
+    ]);
+    expect(text).not.toContain('derived_from_or_reason');
+    expect(text).not.toContain('page_banner');
+
+    const stale = gate(lacking, { moment: 'finalize', currentBasis: { ...current, contextRevision: 'edited' } });
+    expect(stale.querySelector('.mq-missing')).toBeNull();
+    expect(stale.textContent).toContain('Marque needs to check the current document');
+    expect(gate(lacking, { moment: 'finalize' }).querySelector('.mq-missing')).toBeNull();
+
+    const findingsOnly = {
+      ...lacking,
+      document: { ...lacking.document, native_document_readiness: verdict('not-ready') },
+    };
+    const other = gate(findingsOnly, { moment: 'finalize' });
+    expect(other.querySelector('.mq-missing')).toBeNull();
+    expect(other.textContent).toContain('Not ready.');
+  });
+  test('an open notice shows its text while writing, and a missing required one holds the gate', () => {
+    const verdict = parseNativeDocumentReadinessJson(
+      readFileSync(
+        join(import.meta.dirname, '../../../core/test/fixtures/native-document-readiness-v1-notices.fixture'),
+        'utf8',
+      ),
+      65_536,
+    );
+    const noticed: Doc = {
+      findings: [],
+      document: { blocking: [], artifacts: [], pending: [], awaitingWrites: [], native_document_readiness: verdict },
+    };
+    const currentBasis = documentReadinessEvaluationBasis(verdict)!;
+    const inserted: string[] = [];
+    const acts: string[] = [];
+    const host: Host = {
+      currentBasis,
+      onNotice: (r) => {
+        acts.push(r.act);
+        if (r.act !== 'declined') inserted.push(r.text);
+      },
+    };
+    const writing = pane(noticed, { ...host, moment: 'editing' });
+    const cards = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.mq-card')];
+    expect(cards(writing).map((c) => c.querySelector('.mq-q')?.textContent)).toEqual([
+      'The Restricted Data warning is not word for word.',
+      'This document needs the LES warning.',
+      'This document needs the IMCON notice.',
+      'Did your source have a warning like this?',
+    ]);
+    expect(writing.querySelector('.must-act')).toBeNull();
+    expect(writing.textContent).not.toContain('Nothing needs you.');
+    cards(writing)[1]!.querySelector('button')!.click();
+    expect(inserted[0]).toContain('LAW ENFORCEMENT SENSITIVE: The information marked (U//LES)');
+
+    const g = gate(noticed, { ...host, moment: 'finalize' });
+    expect(g.textContent).toContain('Not ready. The document needs 2 warnings or notices.');
+    expect(cards(g).map((c) => c.classList.contains('must-act'))).toEqual([false, true, true, false]);
+    expect(g.textContent).not.toContain('source_may_carry_it');
+    const readOnly = gate(noticed, { ...host, moment: 'finalize', readOnly: true });
+    expect(readOnly.querySelector('.mq-card input')).toBeNull();
+    expect([...readOnly.querySelectorAll('.mq-card button.ghost')].map((b) => b.textContent)).toEqual([
+      'Not my call',
+      'Not my call',
+    ]);
+
+    // A question always takes a typed answer and "Not my call"; a card with one required text asks nothing.
+    const question = cards(writing)[3]!;
+    const press = (label: string) =>
+      [...question.querySelectorAll('button')].find((b) => b.textContent === label)!.click();
+    expect(cards(writing).map((c) => c.querySelector('.mq-field') !== null)).toEqual([false, false, true, true]);
+    press('Answer');
+    expect(question.querySelector('.err')!.textContent).toContain('type an answer');
+    question.querySelector('input')!.value = 'The source had no warning.';
+    press('Answer');
+    press('Not my call');
+    expect(acts).toEqual(['insert', 'answered', 'declined']);
+    expect(inserted[1]).toBe('The source had no warning.');
+    expect(gate(noticed, { moment: 'finalize' }).querySelector('.mq-notice-text')).toBeNull();
   });
   test('the banner shows only a matching joint preview, never per-answer composition', () => {
     const banner = doc.document.artifacts.find((a) => a.kind === 'front_marking')!;
@@ -1516,5 +1672,30 @@ describe('History (MD-0024)', () => {
     expect(document.activeElement).toBe(tab('history'));
     expect(document.activeElement?.getAttribute('tabindex')).toBe('0');
     done();
+  });
+});
+
+describe('a generated proposal from the engine', () => {
+  const wire = readFileSync(
+    join(import.meta.dirname, '../../../core/test/fixtures/native-source-marking-v3-2005.fixture'),
+    'utf8',
+  );
+  const view = parseNativeSourceMarkingV3Json(wire, 65_536);
+  const proposal = readSourceMarkingProposal(view, sourceMarkingEvaluationBasis(view))!;
+
+  test('shows the marking as written beside the proposal and offers Apply, never as applied', () => {
+    const acts: unknown[] = [];
+    const c = card(proposal, { onAct: (...args) => acts.push(args) });
+    expect(c.querySelector('.mq-was')?.textContent).toContain('(S)');
+    expect(c.querySelector('.mq-was')?.textContent).toContain('(S//NF)');
+    expect(buttons(c)).toContain('Apply');
+    expect(c.textContent).not.toMatch(/applied/i);
+    [...c.querySelectorAll('button')].find((b) => b.textContent === 'Apply')!.click();
+    expect(acts).toHaveLength(1);
+    expect((acts[0] as unknown[])[1]).toBe('answered');
+  });
+
+  test('a read-only host sees the proposal and no Apply', () => {
+    expect(buttons(card(proposal, { onAct: () => {}, readOnly: true }))).not.toContain('Apply');
   });
 });

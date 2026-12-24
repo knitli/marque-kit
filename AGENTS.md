@@ -14,10 +14,10 @@ A UI kit for hosts that show Marque findings to a person: a web page, a Word or 
 
 | Path | Package | What it is |
 |---|---|---|
-| `packages/core` | `@knitli/marque-kit-core` | The logic with no DOM: the contract as types (`types.ts`), the state log (`state.ts`), the rungs and sections (`attention.ts`), the marking's structure and HTML string (`marking.ts`), and readers for the engine's native wire (`native-wire.ts`, `native-cab.ts`, `native-results.ts`). |
+| `packages/core` | `@knitli/marque-kit-core` | The logic with no DOM: the contract as types (`types.ts`), the state log (`state.ts`), the rungs and sections (`attention.ts`), the marking's structure and HTML string (`marking.ts`), and readers for the engine's native wire (`native-wire.ts`, `native-proposal.ts`). |
 | `packages/kit` | `@knitli/marque-kit` | The DOM and the CSS: `render.ts` (card, pane, gate, receipt, `mount()`), `marking.ts`, `help.ts`, `theme.ts`, `theme.css`, `kit.css`. |
 | `packages/web`, `packages/word`, `packages/outlook` | `@knitli/marque-kit-{web,word,outlook}` | Host adapters for inline marks. Placeholders: published, but export nothing yet. |
-| `apps/office-addin` | private | The Word task pane: the sample memo with jump and cursor-follow, plus read-only and confirm-only views that run only behind a separately installed trusted provider. See its README. |
+| `apps/office-addin` | private | The Word task pane: it checks the open document with Marque's browser build, and shows the sample memo without one. See its README. |
 
 Each package has a README; keep it current when its exports change. `docs/` is the design the code implements. `fixtures/` is the memo every example uses. `demo/` renders it. `evidence/` holds the verification notes for engine-paired runs (local inputs, hashes, commands); they record a past run and are not rerun by CI.
 
@@ -31,7 +31,7 @@ These are not style preferences. Each is a binding maintainer decision, recorded
 - **Question first.** When a finding asks, the question is the card's heading; the marking is context; `says.text` explains; `Why?` and the citation sit in the footer.
 - **A free answer is always possible. "Not my call" is always there.** Every prompt has the typed field and the routing button, whatever the options.
 - **No Undo on a fix the person must own. An override is recorded.** "Keep as written" exists on Noticeable and Advisory; the audit reports the finding as-is.
-- **Advisory when the safe reading is one the author wrote; Action required when the safe form is one nobody wrote.** The NF/REL TO portion is Advisory (REL TO offered back). A synthesized fallback is not a reading.
+- **Advisory when the safe reading is one the author wrote; Action required when the safe form is one nobody wrote.** The NF/REL TO portion is Advisory (REL TO offered back). A fallback Marque made up is not a reading. A joint marking that leaves out the U.S. is completed without asking (MD-0027).
 - **Light is the default theme.** No attribute, or `data-mq-theme="light"`, on the kit root (`.mq`). `dark` and `auto` are opt-in. The theme attribute goes on the root, not on `<html>`.
 - **Theme is free; behavior is fixed.** Hosts may set `--mq-*` tokens. They may not change the rungs, the shapes' meanings, the fit rules, the free answer, "not my call", or the override record.
 - **Judge the text, never the person.** Messages say what the marking is and what Marque did. Never "you forgot".
@@ -45,7 +45,7 @@ These are not style preferences. Each is a binding maintainer decision, recorded
 - Never truncate, scroll or shrink below 13px (`--mq-size-sm`). `.xs` is 12px for the receipt only.
 - Four forms: **full** (reference; copy, audit, print; the only one that may scroll, inside a popover), **folded** (`.mq-fold`: heading + first three codes + "+N more", act-ink), **summary** (`.mq-count` first…last · n), **diff** (`.differs` gold tint on the layer that differs between readings).
 - A marking over 4096 bytes is never inline, and anything past ~1000 bytes goes to the full form in a popover.
-- Masks are typed regions, not characters: `.mq-mask` (unidentified, `_`), `.mq-conceal` (source concealed, `█`). Concealed owner codes are masked everywhere, including before-images and offered alternatives.
+- Masks are typed regions: `.mq-mask` (unidentified: the letters as written when the engine sends them, else `_`), `.mq-conceal` (source concealed, `█`, never characters). Concealed owner codes are masked everywhere, including before-images and offered alternatives.
 - Until the engine emits `layers`, `parse()` derives layers from the string. That is a fallback; don't extend it into a grammar. When the engine emits `layers`, they are used as-is.
 
 ## Copy rules
@@ -71,6 +71,10 @@ All documents and markings in this repo are fictional examples.
 | 5 | `(S//NF/REL TO USA, GBR)` | NOFORN kept, REL TO offered back (§H.8 p145); banner becomes NOFORN (§H.3 p57) | Advisory |
 | 6 | `(C//REL TO USA,  GBR)` | extra space removed | Quiet |
 
+Row 3 is completed without asking, as `(//JOINT S AUS GBR USA//REL TO USA, AUS, GBR)` (MD-0027); the engine does the same. Tests that need a question with several readings use `packages/core/test/choices-finding.json`, the question this row used to ask.
+
+Row 4 is the hand-written oracle. The engine's finding needs a person but never holds the document, so at finalize the gate lists it as still open and the document can go out.
+
 Banner derived: `SECRET//FGI AUS GBR//NOFORN`, or `…//REL TO USA, GBR` if ¶5's alternative is taken. CAB: Classified By known from identity; Derived From blank; Declassify On waits on Derived From.
 
 `fixtures/memo.findings.json` is a hand-written oracle in the contract's shape. Rule predicate ids in it are illustrative until wired to the engine's catalog; spans are byte offsets into `memo.txt`. When the engine emits this shape, the file becomes a parity test. `packages/core/test/fixtures.test.ts` holds it, and the vocab and manual fixtures, to `packages/core/src/types.ts`: a slot the types don't name fails, so a new field goes in the types first.
@@ -90,7 +94,7 @@ Banner derived: `SECRET//FGI AUS GBR//NOFORN`, or `…//REL TO USA, GBR` if ¶5'
 
 ## Working here
 
-- Before changing code, run `python3 tools/decision-lint/decision-lint.py applicable --paths <files>` and read every record it returns. Every PR body carries the `[maintainer_decision_impact]` TOML block that `decision-lint.py changed` prints; the `Maintainer decisions` workflow checks it (bot PRs from dependabot, github-actions and release-please are exempt). See [docs/maintainer-decisions/decisions/README.md](docs/maintainer-decisions/decisions/README.md).
+- Before changing code, run `python3 tools/decision-lint/decision-lint.py applicable --paths <files>` and read every record it returns. Every PR body carries the `[maintainer_decision_impact]` TOML block that `decision-lint.py changed` prints; the `Maintainer decisions` workflow checked it on PRs (bot PRs from dependabot, github-actions and release-please are exempt). That PR check is paused until the reverse path work is done, so run `decision-lint.py changed` yourself; the workflow still validates the registry on pushes to `main`. See [docs/maintainer-decisions/decisions/README.md](docs/maintainer-decisions/decisions/README.md).
 - Read the package's README before changing its public surface, and update it in the same change.
 - `pnpm check` (format, lint, typecheck) and `pnpm test` (in each package, node runs `test/*.test.ts` as written; in the kit, `vp test` runs `test/dom/` under happy-dom) before a commit. A rule that shows in the DOM gets a test in `packages/kit/test/dom/render.test.ts`. `pnpm fix` formats. `pnpm build` writes each package's `dist/`. Workspace packages import each other by name; the `source` export condition points them at `src/`, so tests, typecheck and the demo run on source. `pnpm demo` to look. Every package needs Node 24 or later (`engines: >=24`); Node 20 and 22 are end of life. The repo's own tooling and CI run Node 26. Markdown and the two extracted fixtures aren't formatted: a renumbered list changes what a doc says. CI (`.github/workflows/ci.yml`) runs check, test and build on every PR and push to `main`; `.github/workflows/maintainer-decisions.yml` runs `decision-lint` (Python 3.11 or later, stdlib only).
 - Commits on `main` (squash-merge PR titles) are Conventional Commits: release-please versions each package under `packages/` from the commits that touch its path and writes its `CHANGELOG.md`. See RELEASING.md.

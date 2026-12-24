@@ -1,0 +1,264 @@
+// SPDX-FileCopyrightText: 2026 Knitli Inc.
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { parseNativeDocumentReadinessJson } from '../src/native-wire.ts';
+import {
+  documentReadinessEvaluationBasis,
+  canon,
+  docView,
+  effectiveReady,
+  empty,
+  writeConfirmationToken,
+} from '../src/state.ts';
+import { missingNoticeLines, openNotices } from '../src/notices.ts';
+import type { Doc, Evaluation } from '../src/types.ts';
+
+type Fixture = 'no-results' | 'not-ready' | 'signed-off' | 'missing-pieces' | 'notices' | 'banner-style';
+const raw = (name: Fixture): string =>
+  readFileSync(new URL(`./fixtures/native-document-readiness-v1-${name}.fixture`, import.meta.url), 'utf8');
+const read = (text: string) => parseNativeDocumentReadinessJson(text, 65_536);
+const edited = (name: Fixture, edit: (wire: Record<string, any>) => void): string => {
+  const wire = JSON.parse(raw(name));
+  edit(wire);
+  return JSON.stringify(wire);
+};
+/** The signed-off engine bytes are ready: the engine read the authority block and the banners from the text. */
+const readyText = raw('signed-off');
+const doc = (verdict: ReturnType<typeof read> | undefined, extra: Partial<Doc['document']> = {}): Doc => ({
+  findings: [],
+  document: { blocking: [], artifacts: [], native_document_readiness: verdict, ...extra },
+});
+const view = (d: Doc) => docView(d, empty());
+
+void test('the engine bytes parse, and the verdict keeps the sign-offs by place only', () => {
+  assert.equal(read(raw('no-results')).status, 'incomplete');
+  assert.equal(read(raw('no-results')).basis, null);
+  const notReady = read(raw('not-ready'));
+  assert.equal(notReady.marking_findings, 'not_ready');
+  assert.deepEqual(notReady.signed_off_unread, []);
+  const signed = read(raw('signed-off'));
+  assert.equal(signed.marking_findings, 'ready');
+  assert.equal(signed.required_pieces, 'ready');
+  assert.equal(signed.status, 'ready', 'an authority block lane that was not requested counts for nothing');
+  assert.deepEqual(
+    signed.signed_off_unread.map((s) => [s.start, s.end]),
+    [
+      ['0', '30'],
+      ['140', '170'],
+    ],
+  );
+  const missing = read(raw('missing-pieces'));
+  assert.equal(missing.marking_findings, 'ready');
+  assert.equal(missing.required_pieces, 'not_ready');
+  assert.equal(missing.status, 'not_ready');
+  assert.deepEqual(missing.missing_pieces, [
+    { piece: 'page_banner', contribution_id: 'c1', start: '107', end: '114' },
+    { piece: 'authority_block', source_id: 'memo', lines: ['derived_from_or_reason'] },
+  ]);
+  assert.ok(!raw('missing-pieces').includes('J. Smith'), 'the verdict never quotes the authority block');
+  assert.ok(!raw('signed-off').includes('SAR-BP'), 'the verdict never quotes the unread marking');
+});
+
+void test('the reader refuses a verdict that disagrees with itself', () => {
+  const refused = (why: string, edit: (wire: Record<string, any>) => void, name: Fixture = 'signed-off') =>
+    assert.throws(() => read(edited(name, edit)), TypeError, why);
+  refused('a status better than its lanes', (w) => (w.status = 'ready'), 'not-ready');
+  refused('a lane both given and omitted', (w) => w.omitted_lanes.push('authority_block'));
+  refused('a basis on a verdict that is not one snapshot', (w) => (w.one_snapshot = false));
+  refused('no basis on one snapshot', (w) => (w.basis = null));
+  refused('a sign-off with no marking lane', (w) => {
+    w.marking_findings = null;
+    w.omitted_lanes.push('marking_findings');
+  });
+  refused('a sign-off on a source it did not read', (w) => (w.signed_off_unread[0].revision_id = 'r0'));
+  refused('half a span', (w) => (w.signed_off_unread[0].end = null));
+  refused('a span backwards', (w) => (w.signed_off_unread[0].start = '99'));
+  refused('a numeric span', (w) => (w.signed_off_unread[0].start = 0));
+  refused('another schema', (w) => (w.schema = 'knitli.native-document-readiness.v2'));
+  refused('an unknown field', (w) => (w.extra = true));
+  refused('a policy without archival mode', (w) => delete w.basis.policy.archival);
+  refused('a required pieces lane without the marking lane', (w) => {
+    w.marking_findings = null;
+    w.signed_off_unread = [];
+    w.omitted_lanes.push('marking_findings');
+  });
+  refused('a lane not requested that counts once the pieces lane is gone', (w) => {
+    w.required_pieces = null;
+    w.omitted_lanes.push('required_pieces');
+  });
+  refused('missing pieces on a ready pieces lane', (w) =>
+    w.missing_pieces.push({ piece: 'authority_block', source_id: 'memo', lines: ['declassify_on'] }),
+  );
+  refused('a not-ready pieces lane with nothing missing', (w) => (w.missing_pieces = []), 'missing-pieces');
+  refused(
+    'an authority block line repeated',
+    (w) => w.missing_pieces[1].lines.push('derived_from_or_reason'),
+    'missing-pieces',
+  );
+  refused('an unknown authority block line', (w) => (w.missing_pieces[1].lines = ['reason']), 'missing-pieces');
+  refused(
+    'a missing piece on a source it did not read',
+    (w) => (w.missing_pieces[1].source_id = 'other'),
+    'missing-pieces',
+  );
+  refused('a page banner span backwards', (w) => (w.missing_pieces[0].start = '999'), 'missing-pieces');
+  refused('a status better than its pieces', (w) => (w.status = 'ready'), 'missing-pieces');
+  assert.doesNotThrow(() => read(readyText));
+  assert.doesNotThrow(() =>
+    read(
+      edited('signed-off', (w) => {
+        w.required_pieces = 'not_applicable';
+      }),
+    ),
+  );
+});
+
+void test('the notices row says what each marking brings, with the official text', () => {
+  const verdict = read(raw('notices'));
+  assert.equal(verdict.required_pieces, 'not_ready');
+  const views = openNotices(verdict);
+  assert.deepEqual(
+    views.map((v) => [v.notice.notice, v.must, v.heading]),
+    [
+      ['restricted_data', false, 'The Restricted Data warning is not word for word.'],
+      ['les', true, 'This document needs the LES warning.'],
+      ['imcon', true, 'This document needs the IMCON notice.'],
+      ['rsen', false, 'Did your source have a warning like this?'],
+    ],
+  );
+  assert.deepEqual(missingNoticeLines(verdict), [
+    'This document needs the LES warning.',
+    'This document needs the IMCON notice.',
+  ]);
+  assert.match(views[0]!.texts[0]!.text, /^\(U\) RESTRICTED DATA: This document contains Restricted Data/);
+  assert.equal(views[1]!.texts[0]!.text.split('(insert agency name here)').length, 3, 'both blanks are shown');
+  assert.ok(views[3]!.explain.includes('This version also covers the IMCON notice.'));
+  assert.deepEqual(openNotices(JSON.parse(raw('notices'))), [], 'only a parsed verdict is read');
+});
+
+void test('the reader refuses notices that disagree with the verdict', () => {
+  const refused = (why: string, edit: (wire: Record<string, any>) => void) =>
+    assert.throws(() => read(edited('notices', edit)), TypeError, why);
+  refused('a missing required notice with no missing piece', (w) => w.missing_pieces.pop());
+  refused('a missing piece whose notice is present', (w) => {
+    w.notices[1].state = 'present';
+    w.notices[1].missing_from = [];
+  });
+  refused('an offered notice held as a missing piece', (w) =>
+    w.missing_pieces.push({ piece: 'notice', source_id: 'memo', notice: 'rsen' }),
+  );
+  refused('an offer with no reason', (w) => (w.notices[3].reason = null));
+  refused('a missing notice missing from nowhere', (w) => (w.notices[1].missing_from = []));
+  refused('a notice with no text', (w) => (w.notices[1].texts = []));
+  refused('an unknown blank', (w) => (w.notices[1].texts[0].parts[1] = { blank: 'name' }));
+  refused('a notice twice', (w) => w.notices.push(w.notices[0]));
+  refused('a place on a source it did not read', (w) => (w.notices[0].causes[0].contribution_id = 'c9'));
+  assert.doesNotThrow(
+    () =>
+      read(
+        edited('notices', (w) => {
+          w.required_pieces = 'incomplete';
+          w.status = 'incomplete';
+        }),
+      ),
+    'a lane the engine could not finish still names what is missing',
+  );
+});
+
+void test('effectiveReady reads the engine verdict and keeps its own currentness and write checks', () => {
+  const verdict = read(readyText);
+  const basis = documentReadinessEvaluationBasis(verdict)!;
+  assert.ok(basis);
+  assert.equal(basis.scope, 'document');
+  assert.deepEqual(basis.sourceRevisions, { memo: 'r1' });
+  assert.equal(
+    effectiveReady(view(doc(verdict)), {
+      currentBasis: { ...basis, policyRevision: canon({ icd710_default: true, archival: true }) },
+    }),
+    false,
+    'a verdict from ordinary mode is not current in archival mode',
+  );
+  assert.ok(basis.questionRevisions.sign_offs, 'the sign-offs are part of what the verdict is about');
+  assert.equal(effectiveReady(view(doc(verdict)), { currentBasis: basis }), true);
+  assert.equal(effectiveReady(view(doc(verdict)), {}), false, 'no current basis');
+  assert.equal(
+    effectiveReady(view(doc(verdict)), { currentBasis: { ...basis, sourceRevisions: { memo: 'r2' } } }),
+    false,
+    'the document changed since the verdict',
+  );
+  const { sign_offs: _withdrawn, ...unsigned } = basis.questionRevisions;
+  assert.equal(
+    effectiveReady(view(doc(verdict)), { currentBasis: { ...basis, questionRevisions: unsigned } }),
+    false,
+    'a withdrawn sign-off makes the verdict stale',
+  );
+  const waiting = doc(verdict, { awaitingWrites: ['para1@0'] });
+  assert.equal(effectiveReady(view(waiting), { currentBasis: basis }), false, 'a write is owed');
+  const confirmed = writeConfirmationToken('para1@0', basis)!;
+  assert.equal(effectiveReady(view(waiting), { currentBasis: basis, confirmedWrites: [confirmed] }), true);
+  assert.equal(effectiveReady(view(doc(verdict, { pending: ['p'] })), { currentBasis: basis }), false);
+});
+
+void test('a verdict that is not ready, or incomplete, never makes the document ready', () => {
+  for (const name of ['not-ready', 'missing-pieces', 'no-results'] as const) {
+    const verdict = read(raw(name));
+    const currentBasis = documentReadinessEvaluationBasis(verdict) ?? undefined;
+    assert.equal(effectiveReady(view(doc(verdict)), { currentBasis }), false, name);
+  }
+});
+
+void test('the engine verdict, when given, stands in for the kit-shaped evaluation', () => {
+  const verdict = read(raw('not-ready'));
+  const basis = documentReadinessEvaluationBasis(verdict)!;
+  const evaluation: Evaluation = { basis, completion: 'complete', requirements: [], snapshotReady: true };
+  assert.equal(effectiveReady(view(doc(undefined, { evaluation })), { currentBasis: basis }), true);
+  assert.equal(
+    effectiveReady(view(doc(verdict, { evaluation })), { currentBasis: basis }),
+    false,
+    'the engine says not ready, so a kit-shaped ready evaluation does not count',
+  );
+  const forged = JSON.parse(readyText);
+  assert.equal(effectiveReady(view(doc(forged)), { currentBasis: basis }), false, 'only a parsed verdict counts');
+});
+
+void test('a verdict made for Sentry keeps its mode, and one made without it is another basis', () => {
+  const sentry = read(edited('signed-off', (w) => (w.basis.policy.mode = 'sentry')));
+  assert.equal(sentry.status, 'ready');
+  assert.deepEqual(sentry.basis?.policy, { icd710_default: true, archival: false, mode: 'sentry' });
+  const plain = read(raw('signed-off'));
+  assert.ok(!('mode' in plain.basis!.policy));
+  assert.notDeepEqual(documentReadinessEvaluationBasis(sentry), documentReadinessEvaluationBasis(plain));
+  for (const mode of ['live', '', null, true])
+    assert.throws(() => read(edited('signed-off', (w) => (w.basis.policy.mode = mode))), TypeError, String(mode));
+});
+
+void test('a verdict keeps the banner style it was asked for, and one made without it is another basis', () => {
+  const styled = read(raw('banner-style'));
+  assert.equal(styled.basis?.policy.banner_basis, 'document');
+  const plain = read(edited('banner-style', (w) => delete w.basis.policy.banner_basis));
+  assert.ok(!('banner_basis' in plain.basis!.policy));
+  assert.notDeepEqual(documentReadinessEvaluationBasis(styled), documentReadinessEvaluationBasis(plain));
+  for (const style of ['by-page', '', null, true])
+    assert.throws(
+      () => read(edited('banner-style', (w) => (w.basis.policy.banner_basis = style))),
+      TypeError,
+      String(style),
+    );
+});
+
+void test('a verdict names the markings that leave something out', () => {
+  const left = { contribution_id: 'c1', start: '0', end: '3', names: ['RELIDO'] };
+  const named = read(edited('not-ready', (w) => (w.implied_not_written = [left, { ...left, names: null }])));
+  assert.deepEqual(named.implied_not_written, [left, { ...left, names: null }]);
+  assert.ok(!('implied_not_written' in read(raw('not-ready'))), 'an engine that lists none leaves the key out');
+  const refused = (why: string, edit: (wire: Record<string, any>) => void, name: Fixture = 'not-ready') =>
+    assert.throws(() => read(edited(name, edit)), TypeError, why);
+  refused('an empty list', (w) => (w.implied_not_written = []));
+  refused('no names', (w) => (w.implied_not_written = [{ ...left, names: [] }]));
+  refused('a blank name', (w) => (w.implied_not_written = [{ ...left, names: [' '] }]));
+  refused('a place it did not read', (w) => (w.implied_not_written = [{ ...left, contribution_id: 'c9' }]));
+  refused('an unknown field', (w) => (w.implied_not_written = [{ ...left, says: 'x' }]));
+  refused('a ready marking lane', (w) => (w.implied_not_written = [left]), 'signed-off');
+});

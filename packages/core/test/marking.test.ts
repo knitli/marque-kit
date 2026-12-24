@@ -5,7 +5,7 @@
 // html(): a marking as a string, under plain node, with no DOM at all.
 // `node --conditions=source --test test/marking.test.ts`
 import assert from 'node:assert/strict';
-import { escape, html, tree } from '../src/marking.ts';
+import { escape, html, parse, tree } from '../src/marking.ts';
 import type { Marking } from '../src/types.ts';
 
 assert.equal(typeof (globalThis as { document?: unknown }).document, 'undefined', 'no DOM here');
@@ -23,6 +23,40 @@ assert.equal(
 );
 // Never inside a token: REL TO is one span.
 assert.ok(!/>\/REL <|>TO </.test(p5), 'REL TO not split');
+
+// The engine writes the same tokens: its layout test holds the same cases to this split.
+const engineTokens = (text: string) => parse(text).layers.map((l) => l.tokens.map((t) => t.t));
+assert.deepEqual(engineTokens('SECRET//NOFORN/DEA SENSITIVE/FISA'), [
+  ['SECRET'],
+  ['//NOFORN', '/DEA SENSITIVE', '/FISA'],
+]);
+assert.deepEqual(engineTokens('UNCLASSIFIED//LES NOFORN'), [['UNCLASSIFIED'], ['//LES NOFORN']]);
+assert.deepEqual(engineTokens('UNCLASSIFIED//SBU NOFORN'), [['UNCLASSIFIED'], ['//SBU NOFORN']]);
+assert.deepEqual(engineTokens('UNCLASSIFIED//DOD UCNI'), [['UNCLASSIFIED'], ['//DOD UCNI']]);
+assert.deepEqual(engineTokens('UNCLASSIFIED//DOE UCNI'), [['UNCLASSIFIED'], ['//DOE UCNI']]);
+assert.deepEqual(engineTokens('SECRET//RESTRICTED DATA-SIGMA 14 20//NOFORN'), [
+  ['SECRET'],
+  ['//RESTRICTED DATA-SIGMA ', '14 ', '20'],
+  ['//NOFORN'],
+]);
+assert.deepEqual(engineTokens('SECRET//FORMERLY RESTRICTED DATA//NOFORN'), [
+  ['SECRET'],
+  ['//FORMERLY RESTRICTED DATA'],
+  ['//NOFORN'],
+]);
+assert.deepEqual(engineTokens('UNCLASSIFIED//DOD UNCLASSIFIED CONTROLLED NUCLEAR INFORMATION'), [
+  ['UNCLASSIFIED'],
+  ['//DOD UNCLASSIFIED CONTROLLED NUCLEAR INFORMATION'],
+]);
+assert.deepEqual(engineTokens('//DEU NATO SECRET//NOFORN'), [['//DEU ', 'NATO SECRET'], ['//NOFORN']]);
+assert.deepEqual(engineTokens('//JOINT SECRET CAN GBR USA//REL TO USA, CAN, GBR'), [
+  ['//JOINT ', 'SECRET ', 'CAN ', 'GBR ', 'USA'],
+  ['//REL TO ', 'USA, ', 'CAN, ', 'GBR'],
+]);
+assert.deepEqual(engineTokens('//JOINT TOP SECRET CAN GBR USA//REL TO USA, CAN, GBR'), [
+  ['//JOINT TOP SECRET ', 'CAN ', 'GBR ', 'USA'],
+  ['//REL TO ', 'USA, ', 'CAN, ', 'GBR'],
+]);
 
 // States and sizes are classes; stacked is fixed so a later measure doesn't undo it.
 assert.match(html('(U)', { state: 'derived', size: 'lg' }), /^<span class="mq-mark derived lg" dir="ltr"/);
@@ -121,6 +155,34 @@ assert.ok(
 );
 assert.ok(hostile[1]!.includes('data-help="&quot;&gt;&lt;img onerror=1&gt;"'), 'help escaped');
 assert.equal(escape(`<&>"'`), '&lt;&amp;&gt;&quot;&#39;');
+
+// An unidentified part keeps its letters, but a host span inside it still masks what it covers, as its own kind.
+const split: Marking = {
+  text: '(S//ABCDEF)',
+  layers: [{ tokens: [{ t: '(S//' }, { t: 'ABCDEF', mask: { kind: 'unidentified' } }, { t: ')' }] }],
+  masks: [{ kind: 'concealed', span: [5, 7] }],
+};
+const splitOut = html(split);
+assert.ok(splitOut.includes('>A</span>'), 'the letter before the span stays, unidentified');
+assert.ok(splitOut.includes('class="mq-conceal"') && splitOut.includes('>██</span>'), 'the span is concealed');
+assert.ok(splitOut.includes('>DEF</span>'), 'the letters after the span stay, unidentified');
+assert.ok(!splitOut.includes('BC'), 'the concealed letters never appear');
+assert.equal((splitOut.match(/class="mq-mask"/g) ?? []).length, 2, 'both unidentified pieces are marked');
+assert.ok(
+  splitOut.includes('<span class="mq-i">)</span>') && !splitOut.includes('>F)'),
+  'the closing token does not rewind',
+);
+
+// The summary form draws an unidentified part as a mask too, so it never reads as recognized.
+const summed = html(
+  {
+    text: '(S//REL TO USA, XYZ-CANARY)',
+    layers: [{ tokens: [{ t: '(S//REL TO USA, ' }, { t: 'XYZ-CANARY', mask: { kind: 'unidentified' } }, { t: ')' }] }],
+    masks: [],
+  },
+  { form: 'summary' },
+);
+assert.ok(summed.includes('class="mq-mask"') && summed.includes('>XYZ-CANARY</span>'), summed);
 
 // tree() is the structure html() writes: same root, same children.
 const t = tree('(S//REL TO USA, GBR)');

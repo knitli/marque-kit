@@ -7,10 +7,16 @@ name: Maintainer decision enforcement
 on:
   push:
     branches: [main]
-  # Run the workflow definition from the trusted base branch. The job below
-  # likewise executes only the base branch's checker, tests, and registry.
-  pull_request_target:
-    types: [opened, reopened, synchronize, edited]
+  # The PR check is paused. Every pull_request_target run has ended in
+  # startup_failure since 2026-12-07, with this file unchanged since
+  # 2026-11-23, so it was checking nothing. The maintainer chose to turn it
+  # off until the reverse path work is done, then fix it. To restore it, add
+  # back the trigger below; the PR-only steps are still guarded by event name.
+  # It ran the workflow definition from the trusted base branch, and the job
+  # executes only the base branch's checker, tests and registry.
+  #
+  # pull_request_target:
+  #   types: [opened, reopened, synchronize, edited]
 
 permissions:
   contents: read

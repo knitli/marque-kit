@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 Knitli Inc.
+# SPDX-License-Identifier: AGPL-3.0-only
+
+schema = 1
+id = "MD-0027"
+title = "A joint marking that leaves out the U.S. is completed without asking"
+status = "active"
+decided_at = 2026-12-22
+recorded_at = 2026-12-24
+authority = "direct"
+decision = """
+A joint marking that leaves out the U.S. is completed without asking. The U.S. is always one of the owners of a joint marking, and every owner must be on its release list, so `(//JOINT S AUS GBR//REL TO USA, GBR)` becomes `(//JOINT S AUS GBR USA//REL TO USA, AUS, GBR)`. The kit shows it as a correction, not as a question.
+
+This replaces the JOINT part of MD-0017. The rest of MD-0017 carries on unchanged: Advisory when the safe reading is one the author wrote; Action required when the safe form is one nobody wrote. A portion marked both NOFORN and REL TO resolves to NOFORN and offers the REL TO back as an Advisory. A completed joint marking is the only correct form of what the author wrote, not a fallback, so it is not Action required.
+
+MD-0013 still holds: Marque offers a conservative fallback when it can't fully resolve a marking. Its JOINT example no longer applies, because Marque now resolves that marking.
+"""
+rationale = "It's a trivial change that doesn't require user input."
+rejected = ["Ask who produced the information and offer three readings, with `(S//FGI AUS GBR//NF)` as the fallback."]
+examples = ["`(//JOINT S AUS GBR//REL TO USA, GBR)` becomes `(//JOINT S AUS GBR USA//REL TO USA, AUS, GBR)`."]
+
+[scope]
+areas = ["kit.attention"]
+paths = ["packages/core/src/attention.ts", "fixtures/memo.findings.json", "docs/DERIVATION.md"]
+rule_ids = []
+profiles = ["all"]
+applies_when = "A joint marking leaves out the U.S., or a finding's rung depends on whether the safe form was written by the author."
+excludes = []
+
+[[evidence]]
+kind = "pull_request"
+url = "https://github.com/knitli/marque-kit/pull/53"
+evidence_id = "knitli/marque-kit#53"
+note = "The maintainer's words of 28 November 2026, quoted in the description: \"We do not need to ask a user to add USA to a JOINT --- the live question is the issue. It's a trivial change that doesn't require user input.\" On 22 December 2026 the maintainer was asked about this marking again and chose \"Complete the JOINT marking\"."
+
+[lifecycle]
+supersedes = ["MD-0017"]
+superseded_by = []
+review_by = ""
+
+[enforcement]
+mode = "test"
+guards = ["packages/core/test/fixtures.test.ts", "packages/kit/test/dom/render.test.ts"]

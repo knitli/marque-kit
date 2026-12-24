@@ -21,7 +21,7 @@ It is an embeddable widget, not a box of parts. The model is Stripe Elements: on
 | [`@knitli/marque-kit-web`](packages/web/README.md) | `packages/web` | placeholder | Inline marks on a page's own text. |
 | [`@knitli/marque-kit-word`](packages/word/README.md) | `packages/word` | placeholder | Inline marks in Word: content controls, selection-follow. |
 | [`@knitli/marque-kit-outlook`](packages/outlook/README.md) | `packages/outlook` | placeholder | Marks in the compose body, classification headers, the send gate. |
-| [Office add-in](apps/office-addin/README.md) | `apps/office-addin` | private | The Word task pane: the sample memo, plus views that run only behind a trusted provider. |
+| [Office add-in](apps/office-addin/README.md) | `apps/office-addin` | private | The Word task pane: it checks the open document with Marque's browser build. |
 
 The placeholders are published so their names and versions exist; they export nothing yet. Every package needs Node 24 or later (`engines: >=24`). Working on the repo needs Node 26.
 
@@ -32,7 +32,7 @@ docs/        the design the code implements (reading order below), and the decis
 tools/       decision-lint: checks the decision registry and each PR's impact block
 fixtures/    the fictional six-paragraph memo every example uses, what Marque should say about it
              (memo.findings.json), the vocab and help JSON, the cited manual sections, and their extractors
-demo/        the memo on the left, the pane on the right; answer ¶3 and watch the banner move
+demo/        the memo on the left, the pane on the right; take ¶5's other reading and watch the banner move. live.html is a document you can type in, checked by Marque's browser build
 evidence/    verification notes for runs paired with a specific engine build; not rerun by CI
 ```
 
@@ -43,7 +43,7 @@ pnpm install
 pnpm check        # format, lint and typecheck (vp check)
 pnpm test         # every package: node runs test/*.test.ts; in the kit, vp test runs test/dom/ under happy-dom
 pnpm build        # each package's dist/: modules, .d.ts, and the kit's two stylesheets
-pnpm demo         # vp dev; open /demo/
+pnpm demo         # vp dev; open /demo/, or /demo/live.html with the engine (tools/engine/README.md)
 ```
 
 Packages import each other by name. The `source` export condition points tests, typecheck and the demo at `src/`, so nothing needs building first. To embed the kit, start with [packages/kit/README.md](packages/kit/README.md). To render a marking on a server, see [packages/core/README.md](packages/core/README.md).

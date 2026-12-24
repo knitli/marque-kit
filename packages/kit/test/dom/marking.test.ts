@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 import { enhance, html, relabel, render, settle, unfold } from '../../src/marking.ts';
 import { tips } from '../../src/help.ts';
+import { choicesFinding } from '../../../core/test/choices-doc.ts';
 import type { MarkingInput, MarkingLike, Vocab } from '@knitli/marque-kit-core/types';
 
 const read = (f: string): unknown =>
@@ -26,6 +27,8 @@ const walk = (x: unknown): void => {
   }
 };
 walk(read('memo.findings.json'));
+walk(choicesFinding().outcome.readings);
+walk(choicesFinding().outcome.fallback);
 const memo = readFileSync(join(import.meta.dirname, '../../../../fixtures/memo.txt'), 'utf8');
 const fromText = [...memo.matchAll(/\([A-Z/][^)]*\)/g)].map((m) => m[0]);
 const codes = 'AUS, AUT, BEL, BGR, CAN, CHE, CZE, DEU, DNK, ESP, EST, FIN';

@@ -13,6 +13,8 @@ The concepts from the first day of design: the attention ladder, the two layers 
 
 _Design specification for @knitli/marque-kit. Edit here._
 
+The samples here still show paragraph 3 of the memo as a question, to show what a question with several readings looks like. Marque no longer asks it: it completes that marking itself (MD-0027).
+
 
 ---
 

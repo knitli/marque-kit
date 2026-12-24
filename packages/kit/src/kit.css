@@ -59,6 +59,14 @@
   font-weight: 500;
   line-height: 1.45;
 }
+/* Words quoted from the document. The box shows where a space starts and ends. */
+.mq-quoted {
+  padding: 0 0.2em;
+  border: var(--mq-border-hair) solid var(--mq-rule);
+  font-family: var(--mq-font-mark), ui-monospace, monospace;
+  white-space: pre-wrap;
+  quotes: none;
+}
 .mq-code {
   font-family: var(--mq-font-code);
   font-size: 12px;
@@ -227,6 +235,11 @@
   border: var(--mq-border) solid var(--mq-rule-strong);
   border-radius: var(--mq-radius);
 }
+/* The browser's own grey is too faint on a dark surface. */
+.mq-field input::placeholder {
+  color: var(--mq-text-muted);
+  opacity: 1;
+}
 .mq-field input.mono {
   font-family: var(--mq-font-mark), ui-monospace, monospace;
   letter-spacing: 0.04em;
@@ -370,7 +383,7 @@
 }
 .mq-row-item {
   display: grid;
-  grid-template-columns: 32px 1fr auto;
+  grid-template-columns: minmax(32px, max-content) 1fr auto;
   gap: calc(var(--mq-unit) * 2.5);
   align-items: center;
   padding: calc(var(--mq-unit) * 2.5) calc(var(--mq-unit) * 3);
@@ -395,6 +408,13 @@
   color: var(--mq-text);
   min-width: 0;
 }
+/* A row is a glance: two lines of the sentence, and all of it on the card. The marking is never cut. */
+.mq-row-item .say {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .mq-row-item .what .mq-mark {
   display: block;
   margin-top: 3px;
@@ -413,6 +433,17 @@
 }
 .mq-row-item.mq-undo:hover {
   background: none;
+}
+/* One line of a generated source list: read-only, so full width and no pointer. */
+.mq-source-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mq-unit);
+  padding: calc(var(--mq-unit) * 2.5) calc(var(--mq-unit) * 3);
+  min-width: 0;
+}
+.mq-source-line + .mq-source-line {
+  border-top: var(--mq-border-hair) solid var(--mq-rule);
 }
 .mq-row-detail {
   padding: 0 calc(var(--mq-unit) * 3) calc(var(--mq-unit) * 3);
@@ -604,6 +635,19 @@
   color: var(--mq-attn-ink);
 }
 
+/* A live document (review.ts): the corrections to apply at once, and the gate, above the pane. */
+.mq-do:not(:empty),
+.mq-last:not(:empty) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--mq-unit) * 2);
+  padding: calc(var(--mq-unit) * 3);
+}
+.mq-last-look {
+  align-self: stretch;
+}
+
 /* ── Derivation ─────────────────────────────────────────────────────────── */
 .mq-deriv {
   display: flex;
@@ -793,6 +837,16 @@
   flex-direction: column;
   gap: calc(var(--mq-unit) * 2.5);
   max-width: 460px;
+}
+.mq-notice-text {
+  margin: 0;
+  font-family: var(--mq-font-mark), ui-monospace, monospace;
+  font-size: var(--mq-size-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  color: var(--mq-text);
+  border-left: 3px solid var(--mq-rule-strong);
+  padding: 2px 0 2px 12px;
 }
 .mq-quote {
   font-family: var(--mq-font-mark), ui-monospace, monospace;
@@ -987,7 +1041,8 @@
   color: var(--mq-text-muted);
 }
 /* Two masks, deliberately different. Unidentified bytes: Marque could not
-   read them, so it shows their place and length as underscores. Concealed
+   read them, so it shows them as written, dotted and muted (or, with no
+   letters, their place and length as underscores). Concealed
    codes: Marque read them and must not show them (FGI source concealment),
    so it shows their place and length as blocks. Both carry a tooltip; both
    copy as what is shown, never as the hidden bytes.                         */

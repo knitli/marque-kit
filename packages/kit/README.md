@@ -18,7 +18,8 @@ pnpm add @knitli/marque-kit
 
 | Import | What it gives you |
 |---|---|
-| `@knitli/marque-kit` | `mount()`: the pane wired to the kit's state, the one call most hosts need. Also each component on its own: `card`, `row`, `pane`, `status`, `artifact`, `gate`, `derivation`, `receipt`; and `rung`, `markClass`, `sections` from core. |
+| `@knitli/marque-kit` | `mount()`: the pane wired to the kit's state, the one call most hosts need. Also each component on its own: `card`, `row`, `pane`, `status`, `artifact`, `gate`, `showGate` (the gate drawn in place, keeping focus and what was typed), `derivation`, `receipt`, `noticeCard` (a warning or notice the document needs, or might), and `sourceList(finding, text, otherParts?)` (the source list a native authority block finding generated; when a source is named in another part of the document, `otherParts` maps that part's `contribution_id` to its text, and the call throws if that text is missing); and `rung`, `markClass`, `sections` from core. |
+| `@knitli/marque-kit/review` | `mountReview()`: the pane, the gate and one button for the corrections Marque is sure of, on a live document. You bring the engine and say how the document is read and written. |
 | `@knitli/marque-kit/marking` | `render()` a marking as DOM, `settle()` to stack one that wraps, `enhance()` for markings a server wrote with core's `html()`, `unfold()`, `relabel()`; core's pure marking functions, re-exported. |
 | `@knitli/marque-kit/help` | Help in three tiers (`tip`, `explain`, `why`, `passage`), the vocabulary `lookup`, `tips()` for tier-1 help on server markup, and `float()` for popovers. Renders the engine's help text; writes none of its own. |
 | `@knitli/marque-kit/theme` | The theme gate: `check()` measures a root's `--mq-*` tokens against the contrast and size floors (`PAIRS`, `SIZES`); `watch()` re-checks. |
@@ -77,6 +78,37 @@ p.destroy();                    // when the pane goes away
 The trusted workspace must keep committed history, pending refusals, and the write outbox private to that host. A refused request stays outside ordered history; the same request key can be retried after the host repairs unknown history, while sequence exhaustion is terminal for that chain. A replay reports the original entry with `replayed: true`; the host resumes only its still-pending write by `requestId`, and does not create a second log row. A physical write is not confirmed until the host acknowledges it and a fresh evaluation reflects it. Do not store this interaction log in document metadata, a seal or a portable sidecar.
 
 The repo's demo uses the same checked append helper over an in-memory variable so a normal answer can be demonstrated. Its state resets on reload and is not a trusted durable workspace. `@knitli/marque-kit/help` has what a host needs to answer `onHelp` and `onLookup`. The contract's types and state log are `@knitli/marque-kit-core/types` and `@knitli/marque-kit-core/state`. At mount the kit measures the host's `--mq-*` tokens against the contrast and size floors (`@knitli/marque-kit/theme`); a failing token falls back to the shipped value, and the report is `p.theme` and `onTheme(report)`. Under forced colors the system palette stands and only sizes and the mark font are measured. When the room the host gives the pane is under 240px, the report says `narrow: true` and the kit shows rows only: opening one calls `onOpen(f)` for the host to show it its own way.
+
+## Check a live document
+
+With Marque's browser build, `mountReview()` runs the whole loop. Here the document is a string:
+
+```js
+import { applyEdits } from '@knitli/marque-kit-core/engine';
+import { mountReview } from '@knitli/marque-kit/review';
+const live = mountReview(el, {
+  calls,                          // { check, proposals }: the browser build, or a worker that runs it
+  document: { chain_id, source_id, contribution_id, viewer_id },
+  read: () => text,
+  write: (edits, reviewed) => {
+    const did = applyEdits(reviewed.text, edits);
+    text = did.text;
+    return did.written;           // an edit left out is offered again
+  },
+});
+await live.check();               // and again whenever the text changes
+await live.finalize();            // checks once more, then shows the gate
+```
+
+For example, `(S//REL TO USA FVEY)` comes back as a card marked "Correction". Nothing is written until the person presses Apply; then `write` gets one edit, `(S//REL TO USA, FVEY)`, and the document is checked again. History is in memory only: a host that has to keep it uses `mount()` and its own workspace. `demo/live.html` in the repo is a working example.
+
+## Upgrading from 0.3
+
+These are gone. Use `mountReview()` instead: Marque's browser build now sends the findings, the corrections and one verdict for the whole document.
+
+- `installSourceMarkingSession()` and `renderSourceMarkingView()`, from `@knitli/marque-kit/marking`.
+- The `nativeCabRequest` option of `mount()`, which showed one authority block's evaluation.
+- The `nativeSemanticResultsRequest` option of `mount()`, which showed one viewer only the results cleared for them. Nothing replaces it.
 
 ## Theme
 
