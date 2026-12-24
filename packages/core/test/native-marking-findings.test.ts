@@ -921,6 +921,21 @@ void test('a Declassify On line the engine could not read says why, and an SCI c
   assert.equal(row.facts.system, 'HCS');
 });
 
+void test('a blank Declassify On line the source list can fill says where the value is', () => {
+  const { written } = authorityRow(read(raw('not-applicable')).items)!.facts as NativeNotApplicableFacts;
+  const blank = { ...written, end: written.start };
+  const made = (facts: unknown) =>
+    edited('not-applicable', (w) =>
+      Object.assign(authorityRow<any>(w.items)!, { template: 'declassify_on_blank', facts }),
+    );
+  const row = authorityRow(read(made({ written: blank, longest: written })).items)!;
+  assert.equal(row.lane, 'authority');
+  assert.deepEqual(row.facts, { written: blank, longest: written });
+  assert.throws(() => read(made({ written, longest: written })), /written/);
+  assert.throws(() => read(made({ written: blank })), /facts/);
+  assert.throws(() => read(made({ written: blank, longest: null })), /longest/);
+});
+
 void test('a line apart, a short label, a Reason with no category and a Reason beside Derived From are read', () => {
   const { written } = authorityRow(read(raw('not-applicable')).items)!.facts as NativeNotApplicableFacts;
   const made = (template: string, facts: unknown) =>

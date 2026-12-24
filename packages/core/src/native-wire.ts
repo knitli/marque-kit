@@ -944,6 +944,7 @@ const MARKING_FINDING_TEMPLATES = [
   'declassify_on_repeated',
   'declassify_on_not_applicable',
   'declassify_on_unread',
+  'declassify_on_blank',
   'authority_line_unread',
   'authority_line_apart',
   'authority_label_informal',
@@ -956,6 +957,7 @@ const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'declassify_on_repeated',
   'declassify_on_not_applicable',
   'declassify_on_unread',
+  'declassify_on_blank',
   'authority_line_unread',
   'authority_line_apart',
   'authority_label_informal',
@@ -1055,6 +1057,7 @@ export type NativeAuthorityFacts =
   | NativeRepeatedDeclassifyOnFacts
   | NativeNotApplicableFacts
   | NativeUnreadDeclassifyOnFacts
+  | NativeBlankDeclassifyOnFacts
   | NativeUnreadAuthorityLineFacts
   | NativeAuthorityLineApartFacts
   | NativeInformalLabelFacts
@@ -1069,6 +1072,15 @@ export type NativeAuthorityFacts =
 export type NativeUnreadDeclassifyOnFacts = {
   written: NativeFindingSpan;
   reason: 'blank' | 'not_a_date' | 'undated_code' | 'unrecognized';
+};
+/**
+ * The facts of a `declassify_on_blank` row: the first block's Declassify On holds nothing at `written`, and the engine
+ * read the whole source list, so it can say what belongs there: the value at `longest`. When the engine can't say, the
+ * row is `declassify_on_unread` with the reason `blank`.
+ */
+export type NativeBlankDeclassifyOnFacts = {
+  written: NativeFindingSpan;
+  longest: NativeDocumentPlace;
 };
 /**
  * The facts of an `authority_line_unread` row: the engine could not read the `lines` of an authority block as any of
@@ -1367,6 +1379,13 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
     });
     if (holds.length === 0 || new Set(holds).size !== holds.length) fail(`${where}.holds`);
     if (o.must_say !== null) oneOf(o.must_say, notApplicableSentences(holds), `${where}.must_say`);
+    return;
+  }
+  if (template === 'declassify_on_blank') {
+    const o = keys(x, ['written', 'longest'], where);
+    const at = findingSpan(o.written, `${where}.written`);
+    if (at.start !== at.end) fail(`${where}.written`);
+    documentPlace(o.longest, `${where}.longest`, bound);
     return;
   }
   if (template === 'declassify_on_shorter') {
