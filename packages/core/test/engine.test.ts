@@ -13,6 +13,7 @@ const memo = readFileSync(new URL('../../../fixtures/memo.txt', import.meta.url)
 const CAB = 'Classified By: J. Doe, Analyst\nDerived From: Example Guide, dated 20200101\nDeclassify On: 20450101';
 const page = (banner: string, ...paragraphs: string[]): string =>
   [banner, ...paragraphs, CAB, banner].join('\n\n') + '\n';
+const LEAVE_IT = 'I checked it. Leave it as it is written.';
 const said = (f: FindingView): string[] => (Array.isArray(f.asks?.options) ? f.asks.options.map((o) => o.reading) : []);
 
 void test('the memo goes from its first findings to ready, and every sentence is the engine’s', async () => {
@@ -151,7 +152,11 @@ void test('a marking Marque could not read holds the document until a person loo
   const q = s.find('unread');
   assert.deepEqual([q.needs_person, q.blocks], ['required', 'finalize']);
   assert.equal(q.anchor?.portion, 1);
-  s.pick(q, 0);
+  // One guess is still a guess: it is offered, not put in, and the marking can be left as it is.
+  assert.deepEqual(said(q), ['Write it this way.', LEAVE_IT]);
+  assert.equal((q.asks!.options as { result?: { text: string } }[])[0]!.result?.text, '(S//NF)');
+  assert.equal(s.review.sure.length, 0);
+  s.pick(q, 1);
   await s.write();
   assert.equal(s.ready, true);
   assert.equal(s.review.doc.document.native_document_readiness?.signed_off_unread.length, 1);
@@ -160,6 +165,14 @@ void test('a marking Marque could not read holds the document until a person loo
   assert.equal(s.ready, false);
   // Or the person types what it should say.
   s.act(q.id, { free: '(S//NF)' });
+  await s.write();
+  assert.match(s.text, /\(S\/\/NF\) One/);
+  assert.equal(s.ready, true);
+});
+
+void test('the one guess at an unread marking is written when the person picks it', async () => {
+  const s = await Session.open(await tape('unread'), page('SECRET//NOFORN', '(SX//NF) One.', '(S//NF) Two.'));
+  s.pick(s.find('unread'), 0);
   await s.write();
   assert.match(s.text, /\(S\/\/NF\) One/);
   assert.equal(s.ready, true);
@@ -408,13 +421,14 @@ void test('a damaged marking that could mean several things is asked about, and 
   assert.equal(more.length, 0);
   assert.equal(q?.needs_person, 'required');
   assert.equal(q?.anchor?.portion, 1);
-  // It can't be signed off as it stands: every choice is a marking, or the person types one.
+  assert.equal(q?.blocks, 'finalize');
   const options = q!.asks!.options as { result?: { text: string }; asserts?: unknown }[];
   assert.deepEqual(
     options.map((o) => [o.result?.text, o.asserts]),
     [
       ['(S//XD)', undefined],
       ['(S//ND)', undefined],
+      [undefined, { says: 'sign_off' }],
     ],
   );
   assert.equal(q!.asks!.free_answer, true);
@@ -425,12 +439,22 @@ void test('a damaged marking that could mean several things is asked about, and 
   assert.match(s.text, /\(S\/\/ND\) One/);
 });
 
+void test('a marking with several guesses can be left as it is written too', async () => {
+  const s = await Session.open(await tape('damaged-left'), page('SECRET//NOFORN', '(S//EODIS) One.', '(S//NF) Two.'));
+  const q = s.find('unread');
+  s.pick(q, said(q).indexOf(LEAVE_IT));
+  await s.write();
+  assert.equal(s.ready, true);
+  assert.match(s.text, /\(S\/\/EODIS\) One/);
+  assert.equal(s.review.doc.document.native_document_readiness?.signed_off_unread.length, 1);
+});
+
 void test('a mistyped country offers each country it is close to', async () => {
   const s = await Session.open(await tape('damaged-choices'), page('SECRET', '(S//REL TO USA, CAN, GBB) One.'));
   const q = s.review.doc.findings.find((f) => f.anchor?.portion === 1 && f.asks);
   assert.deepEqual(
     (q!.asks!.options as { result?: { text: string } }[]).map((o) => o.result?.text),
-    ['GBR', 'GAB', 'GMB', 'GNB'].map((c) => `(S//REL TO USA, CAN, ${c})`),
+    [...['GBR', 'GAB', 'GMB', 'GNB'].map((c) => `(S//REL TO USA, CAN, ${c})`), undefined],
   );
   assert.equal(q!.marking?.as_written?.text, '(S//REL TO USA, CAN, GBB)');
 });

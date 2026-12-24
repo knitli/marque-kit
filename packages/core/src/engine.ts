@@ -265,6 +265,7 @@ const LIST_LEAD = /^(?:\(?\d{1,3}[.)]|[-*•])[ \t]+/;
 const PORTION: AskField = { type: 'marking', format: 'portion', hint: '(S//NF)' };
 const BANNER: AskField = { type: 'marking', format: 'banner', hint: 'SECRET//NOFORN' };
 const reading = (text: string, asserts: Asserts): Reading => ({ reading: text, asserts: { ...asserts } });
+const LEAVE_IT = reading('I checked it. Leave it as it is written.', { says: 'sign_off' });
 
 const CAB_LABEL: Record<NativeAuthorityLine, string> = {
   classified_by: 'Classified By',
@@ -404,10 +405,10 @@ class Reader {
     const asked = [...this.questions.values()].flatMap((q) => q.places);
     for (const x of this.offered.repairs) {
       const at = spanOf(x.span);
-      if (x.change === 'needs_person' && (x.choices?.length ?? 0) > 1 && !asked.some((p) => overlaps(p, at)))
+      if (x.change === 'needs_person' && !asked.some((p) => overlaps(p, at)))
         this.damaged(
           at,
-          x.choices!,
+          x.choices ?? [x.becomes],
           take((r) => r.lane === 'portion' && overlaps(at, spanOf(r.anchor.span))),
         );
     }
@@ -545,16 +546,23 @@ class Reader {
         kind: 'sign_off',
         text: 'What should this marking say?',
         says: said([r]),
-        options: [reading('I checked it. Leave it as it is written.', { says: 'sign_off' })],
+        options: [LEAVE_IT],
         field: PORTION,
       },
-      { needs_person: 'required', blocks: this.checked.readiness.status === 'ready' ? 'never' : 'finalize' },
+      this.unreadAttention(),
     ).rows.set('row', r);
   }
+  private unreadAttention(): { needs_person: NeedsPerson; blocks: Blocks } {
+    return { needs_person: 'required', blocks: this.checked.readiness.status === 'ready' ? 'never' : 'finalize' };
+  }
 
-  /** A marking that may have been meant to say one of several things: the person picks one, or types it. */
+  /**
+   * A marking Marque can only guess at, even when it has one guess: the person picks one, or types it. Where the engine
+   * could not read the marking as it stands, it holds the document like any other unread one, and can be left as it is.
+   */
   private damaged(s: Span, choices: readonly string[], rows: readonly NativeMarkingFinding[]): void {
-    this.question(
+    const unread = rows.filter((r) => r.template === 'unread');
+    const made = this.question(
       rows.find((r) => r.template === 'damaged_marking')?.template ?? rows[0]?.template ?? 'repair',
       s,
       {
@@ -562,13 +570,18 @@ class Reader {
         text: 'What should this marking say?',
         says: said(
           rows,
-          sentences(rows) || 'This marking is not written correctly, and it could mean more than one thing.',
+          sentences(rows) || 'This marking is not written correctly, and Marque can only guess what it should say.',
         ),
-        options: choices.map((text) => ({ reading: 'Write it this way.', result: { text } })),
+        options: [
+          ...choices.map((text) => ({ reading: 'Write it this way.', result: { text } })),
+          ...(unread.length ? [LEAVE_IT] : []),
+        ],
         field: PORTION,
       },
-      { ...attention(rows), needs_person: 'required' },
+      unread.length ? this.unreadAttention() : { ...attention(rows), needs_person: 'required' },
     );
+    // Leaving it signs off every part of it the engine could not read.
+    unread.forEach((r, i) => made.rows.set(i ? `row ${i}` : 'row', r));
   }
 
   /** Only the author knows the answer: they type the marking. */
@@ -1022,11 +1035,11 @@ function answer(sent: Answers, q: Question, asserts: Asserts | undefined, docume
   if (!asserts) return false;
   const row = q.rows.get('at' in asserts ? asserts.at : 'row');
   if (!row) return false;
-  const place = (): Place => ({
+  const place = (r = row): Place => ({
     source_id: document.source_id,
     revision_id: document.revision_id,
     contribution_id: document.contribution_id,
-    ...row.anchor.span,
+    ...r.anchor.span,
   });
   switch (asserts.says) {
     case 'holds':
@@ -1039,7 +1052,7 @@ function answer(sent: Answers, q: Question, asserts: Asserts | undefined, docume
       sent.us_information.push(usInformationAnswerFor(row, asserts.says));
       return true;
     case 'sign_off':
-      sent.sign_offs.push(place());
+      sent.sign_offs.push(...[...q.rows.values()].map((r) => place(r)));
       return true;
     case 'not_marking':
       sent.not_markings.push(place());
