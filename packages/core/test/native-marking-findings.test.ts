@@ -952,14 +952,15 @@ void test('a blank Declassify On line the source list can fill says where the va
 });
 
 void test('a date worked out from an old code says what it was counted from and whether it has passed', () => {
-  const counted = { date: '20490101', from: 'source_date', since: '20240101', standing: 'ahead' };
+  const counted = { date: '20490101', from: 'source_date', since: '20240101', standing: 'unknown' };
   const facts = (name: Fixture): any => authorityRow(read(raw(name)).items)!.facts;
   assert.deepEqual(facts('counted-shorter').counted, counted);
-  assert.deepEqual(facts('missing-declassify-on').counted, { ...counted, standing: 'unknown' });
-  assert.deepEqual(facts('retired-code').counted, { ...counted, standing: 'unknown' });
+  assert.deepEqual(facts('missing-declassify-on').counted, counted);
+  assert.deepEqual(facts('retired-code').counted, counted);
 
   const recounted = (value: unknown) =>
     edited('counted-shorter', (w) => (authorityRow<any>(w.items)!.facts.counted = value));
+  assert.doesNotThrow(() => read(recounted({ ...counted, standing: 'ahead' })));
   assert.doesNotThrow(() => read(recounted({ ...counted, from: 'today', standing: 'passed' })));
   assert.throws(() => read(recounted(null)), /counted/);
   assert.throws(() => read(recounted({ ...counted, date: '20490230' })), /date/);
