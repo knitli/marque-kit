@@ -929,6 +929,7 @@ const MARKING_FINDING_TEMPLATES = [
   'release_list_missing',
   'usa_as_foreign_owner',
   'joint_without_usa',
+  'joint_without_co_owner',
   'unknown_control',
   'control_set_aside',
   'unclassified_only_control',
