@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyEdits, type EngineCalls, type EngineSettings, type TextEdit } from '../src/engine.ts';
-import type { NativeCheck, NativeProposals } from '../src/native-wire.ts';
+import { applyEdits, review, type EngineCalls, type EngineSettings, type TextEdit } from '../src/engine.ts';
+import { parseNativeCheckJson, type NativeCheck, type NativeProposals } from '../src/native-wire.ts';
 import { ReviewSession } from '../src/session.ts';
-import { docView, effectiveReady, newActRequestId, snapshot, writeToken } from '../src/state.ts';
+import { docView, effectiveReady, empty, newActRequestId, snapshot, writeToken } from '../src/state.ts';
 import type { ActValue, FindingView } from '../src/types.ts';
 import { tape } from './engine-tape.ts';
 
@@ -335,4 +335,40 @@ void test('one review is made under one set of settings, however many times it a
   await session.check();
   assert.deepEqual(h.under, [{ icd710: true }, { icd710: true }, ...h.under.slice(2).map(() => ({ icd710: false }))]);
   assert.ok(h.under.length > 2);
+});
+
+// The host calls `review()` itself and keeps one revision while it changes a setting that no reply repeats.
+const once = {
+  text: PAGE,
+  document: { chain_id: 'review', source_id: 'memo', revision_id: '1', contribution_id: 'body', viewer_id: 'author' },
+  state: empty(),
+};
+for (const old of [['check'], ['proposals'], ['check', 'proposals']])
+  void test(`replies to an earlier request with nothing else to tell them apart are refused: ${old.join(' and ')}`, async () => {
+    const said = await tape('same-revision');
+    const names: string[] = [];
+    const kept: Partial<Record<Call, string>> = {};
+    const call = (which: Call) => (t: string, request: string) => {
+      names.push(JSON.parse(request).ask);
+      const reply = said[which](t, request) as string;
+      const first = kept[which];
+      kept[which] ??= reply;
+      return first && old.includes(which) ? first : reply;
+    };
+    const calls: EngineCalls = { check: call('check'), proposals: call('proposals') };
+    await review(calls, once);
+    await assert.rejects(review(calls, { ...once, settings: { system: { release_to: ['GBR'] } } }), {
+      message: madeFor('another check'),
+    });
+    assert.deepEqual([names.length, new Set(names).size], [4, 2], 'one name for each request, shared by its two calls');
+  });
+
+void test('a reply that names no request is refused, and so is a name that is not one', async () => {
+  const { h } = await open('stale-text', PAGE, { meddle: (_, reply) => reply.replace(/,"ask":"[^"]*"}$/, '}') });
+  assert.equal(h.error, madeFor('another check'));
+  const said = await tape('same-revision');
+  const reply = (await said.check(PAGE, JSON.stringify({ ask: 'x', document: once.document }))) as string;
+  assert.equal(parseNativeCheckJson(reply, 1 << 20).ask, 'x');
+  for (const ask of ['""', '"a b"', '7', 'null', `"${'x'.repeat(65)}"`])
+    assert.throws(() => parseNativeCheckJson(reply.replace('"ask":"x"', `"ask":${ask}`), 1 << 20), TypeError, ask);
 });

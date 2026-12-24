@@ -11,7 +11,7 @@ The kit shows what Marque's engine says. The engine is a separate Knitli project
 - `demo/live.html`, a plain-text document you can type in. Run `pnpm demo` and open `/demo/live.html`.
 - the Word pane in `apps/office-addin`.
 
-Build it in the engine's repo with `crates/wasm/build.sh <folder>`. Then do one of these:
+Build it in the engine's repo with `crates/wasm/build.sh <folder>`. It must be from 24 December 2026 or later, which knows `ask`; an older one refuses every request. Then do one of these:
 
 - put `marque_wasm.js` and `marque_wasm_bg.wasm` in `engine/` at the root of this repo (git ignores it), or
 - set `MARQUE_ENGINE` to the folder that has them.

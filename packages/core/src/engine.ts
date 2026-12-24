@@ -336,8 +336,16 @@ function reads(quoted: NativeProposals['portions'][number]['marking']['marking']
  * Four of the reply's lists (`repairs`, `authority`, `banner_edges` and a banner's `lines`) say nothing about what they
  * were made for. The portions and banners that came with them speak for the whole reply, so with none of those the
  * lists are refused too.
+ *
+ * Last, both must repeat the name this one request was given (`ask`). That covers what a reply does not say it was
+ * made for, such as the system's highest level.
  */
-function answersThis(request: ReviewRequest, sent: Answers, checked: NativeCheck, offered: NativeProposals): void {
+function answersThis(
+  request: ReviewRequest,
+  { sent, ask }: Sent,
+  checked: NativeCheck,
+  offered: NativeProposals,
+): void {
   const { document, settings } = request;
   const bytes = new Bytes(request.text);
   const refuse = (what: string): never => {
@@ -395,6 +403,8 @@ function answersThis(request: ReviewRequest, sent: Answers, checked: NativeCheck
     const { start, end } = spanOf(span);
     if (!reads(marking.marking, bytes.slice(start, end))) refuse('another version of the document');
   }
+
+  if (checked.ask !== ask || offered.ask !== ask) refuse('another check');
 }
 
 /** Read one answer from the engine into places, ids and cards. */
@@ -418,7 +428,7 @@ class Reader {
 
   constructor(
     request: ReviewRequest,
-    sent: Answers,
+    sent: Sent,
     checked: NativeCheck,
     offered: NativeProposals,
     earlier: readonly Mark[],
@@ -1069,6 +1079,11 @@ interface Answers {
   sign_offs: Place[];
   not_markings: Place[];
 }
+/** One request: the answers it sent, and the name made up for it. */
+interface Sent {
+  sent: Answers;
+  ask: string;
+}
 
 /**
  * Ask the engine about a text and answer for the person whatever they have already answered. Each answer is built
@@ -1081,7 +1096,9 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
   const sent: Answers = { answers: [], us_information: [], sign_offs: [], not_markings: [] };
   const answered = new Map<string, FindingView>();
   const ask = async (): Promise<Reader> => {
+    const name = globalThis.crypto.randomUUID();
     const body = JSON.stringify({
+      ask: name,
       document,
       ...(settings ? { settings } : {}),
       ...Object.fromEntries(Object.entries(sent).filter(([, rows]) => rows.length)),
@@ -1089,7 +1106,7 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
     const [checked, offered] = await Promise.all([calls.check(text, body), calls.proposals(text, body)]);
     const r = new Reader(
       request,
-      sent,
+      { sent, ask: name },
       parseNativeCheckJson(checked, MAX_BYTES),
       parseNativeProposalsJson(offered, MAX_BYTES),
       [...marks.values()],
