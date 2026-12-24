@@ -13,6 +13,8 @@ The inventory in build order, then one section per component: what it is, its ru
 
 _Design specification for @knitli/marque-kit. Edit here._
 
+The samples here still show paragraph 3 of the memo as a question, to show what a question with several readings looks like. Marque no longer asks it: it completes that marking itself (MD-0027).
+
 Readiness and evaluation rows describe the adopted kit consumer target in [CONTRACT.md](CONTRACT.md). Coordinated producer/kit/caller migration remains pending; these component descriptions and mockups do not establish end-to-end integration.
 
 
@@ -400,7 +402,7 @@ Why?CAPCO-2016 §H.8 p145
 The person chose this, so Undo is first-class. The card drops to Noticeable, and the banner line shows the consequence: the document is no longer NOFORN.
 
 What stays constant across rungs. The anchor label (¶3), the marking as the primitive, the Why? and citation footer, the plain-sentence headline, and the rule that gold means a person must act and blue means they can. What changes is only how much of the contract is shown — Matrix A in DERIVATION.md, made real.
-Advisory vs Action required. Advisory when the safe reading is one the author wrote (¶5: NOFORN was half of what they typed); Action required when the safe form is one nobody wrote (¶3: the fallback (S//FGI AUS GBR//NF) is a form, not a reading). Decided 16 Oct.
+Advisory vs Action required. Advisory when the safe reading is one the author wrote (¶5: NOFORN was half of what they typed); Action required when the safe form is a fallback nobody wrote. Decided 16 Oct; since 22 Dec a joint marking that leaves out the U.S. is completed without asking (MD-0027).
 Copy rules applied. Headlines are sentences about the document, never about Marque. Reasons name the rule in plain words and never the severity. The chosen reading on an Advisory is called safe, never correct. System-ideal findings never use an error voice.
 
 

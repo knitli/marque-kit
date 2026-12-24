@@ -13,6 +13,8 @@ The concepts from the first day of design: the attention ladder, the two layers 
 
 _Design specification for @knitli/marque-kit. Edit here._
 
+The samples here still show paragraph 3 of the memo as a question, to show what a question with several readings looks like. Marque no longer asks it: it completes that marking itself (MD-0027).
+
 
 ---
 
@@ -438,7 +440,7 @@ Esc
 Marks information that may not be released in any form to a foreign government, person, or organization — even a close ally — without the originator's permission.
 
 Here
-Paragraph 4 carries NF, so the document banner does too. The document cannot go to the UK while it stands.
+Paragraph 5 carries NF, so the document banner does too. The document cannot go to the UK while it stands.
 
 
 Tip
@@ -471,7 +473,7 @@ Marks information that may not be released in any form to a foreign government, 
 
 
 In this document
-Paragraph 4 carries NF, so the banner does too. The document cannot go to the UK while it stands.
+Paragraph 5 carries NF, so the banner does too. The document cannot go to the UK while it stands.
 
 
 Practical

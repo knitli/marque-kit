@@ -31,7 +31,7 @@ These are not style preferences. Each is a binding maintainer decision, recorded
 - **Question first.** When a finding asks, the question is the card's heading; the marking is context; `says.text` explains; `Why?` and the citation sit in the footer.
 - **A free answer is always possible. "Not my call" is always there.** Every prompt has the typed field and the routing button, whatever the options.
 - **No Undo on a fix the person must own. An override is recorded.** "Keep as written" exists on Noticeable and Advisory; the audit reports the finding as-is.
-- **Advisory when the safe reading is one the author wrote; Action required when the safe form is one nobody wrote.** The NF/REL TO portion is Advisory (REL TO offered back). The JOINT fallback `(S//FGI AUS GBR//NF)` is a fallback, not a reading.
+- **Advisory when the safe reading is one the author wrote; Action required when the safe form is one nobody wrote.** The NF/REL TO portion is Advisory (REL TO offered back). A fallback Marque made up is not a reading. A joint marking that leaves out the U.S. is completed without asking (MD-0027).
 - **Light is the default theme.** No attribute, or `data-mq-theme="light"`, on the kit root (`.mq`). `dark` and `auto` are opt-in. The theme attribute goes on the root, not on `<html>`.
 - **Theme is free; behavior is fixed.** Hosts may set `--mq-*` tokens. They may not change the rungs, the shapes' meanings, the fit rules, the free answer, "not my call", or the override record.
 - **Judge the text, never the person.** Messages say what the marking is and what Marque did. Never "you forgot".
@@ -66,14 +66,14 @@ All documents and markings in this repo are fictional examples.
 |---|---|---|---|
 | 1 | `(U)` | — | — |
 | 2 | `(S//REL TO USA FVEY)` | comma added (§H.8 p151) | Noticeable |
-| 3 | `(//JOINT S AUS GBR//REL TO USA, GBR)` | ownership question, three readings + fallback (§H.3 p55) | Action required / Blocking |
+| 3 | `(//JOINT S AUS GBR//REL TO USA, GBR)` | U.S. added to the joint owners, Australia to the release list (§H.3 p55) | Noticeable |
 | 4 | none | portion mark absent (§C p25); only the author knows | Action required / Blocking |
 | 5 | `(S//NF/REL TO USA, GBR)` | NOFORN kept, REL TO offered back (§H.8 p145); banner becomes NOFORN (§H.3 p57) | Advisory |
 | 6 | `(C//REL TO USA,  GBR)` | extra space removed | Quiet |
 
-Row 3 is the hand-written oracle. The engine asks no question there: the maintainer decided on 22 December 2026 that Marque completes this marking by itself, as `(//JOINT S AUS GBR USA//REL TO USA, AUS, GBR)`. A pane on the engine shows that as a correction, because the kit shows the engine's answer and doesn't add a question to it.
+Row 3 is completed without asking, as `(//JOINT S AUS GBR USA//REL TO USA, AUS, GBR)` (MD-0027); the engine does the same. Tests that need a question with several readings use `packages/core/test/choices-finding.json`, the question this row used to ask.
 
-Row 4 is the hand-written oracle too. The engine's finding needs a person but never holds the document, so at finalize the gate lists it as still open and the document can go out.
+Row 4 is the hand-written oracle. The engine's finding needs a person but never holds the document, so at finalize the gate lists it as still open and the document can go out.
 
 Banner derived: `SECRET//FGI AUS GBR//NOFORN`, or `…//REL TO USA, GBR` if ¶5's alternative is taken. CAB: Classified By known from identity; Derived From blank; Declassify On waits on Derived From.
 

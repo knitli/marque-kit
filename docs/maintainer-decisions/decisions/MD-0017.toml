@@ -4,7 +4,7 @@
 schema = 1
 id = "MD-0017"
 title = "Advisory when the safe reading is one the author wrote; Action required when the safe form is one nobody wrote"
-status = "active"
+status = "superseded"
 decided_at = 2026-10-17
 recorded_at = 2026-10-21
 authority = "direct"
@@ -31,7 +31,7 @@ note = "Row 17 of the kit's decision table, as first recorded."
 
 [lifecycle]
 supersedes = []
-superseded_by = []
+superseded_by = ["MD-0027"]
 review_by = ""
 
 [enforcement]

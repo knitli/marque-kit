@@ -13,6 +13,8 @@ Tokens, the switch, fit, shapes, states, long markings, and the contrast audit. 
 
 _Design specification for @knitli/marque-kit. Edit here._
 
+The samples here still show paragraph 3 of the memo as a question, to show what a question with several readings looks like. Marque no longer asks it: it completes that marking itself (MD-0027).
+
 
 ---
 

@@ -32,7 +32,7 @@ docs/        the design the code implements (reading order below), and the decis
 tools/       decision-lint: checks the decision registry and each PR's impact block
 fixtures/    the fictional six-paragraph memo every example uses, what Marque should say about it
              (memo.findings.json), the vocab and help JSON, the cited manual sections, and their extractors
-demo/        the memo on the left, the pane on the right; answer ¶3 and watch the banner move. live.html is a document you can type in, checked by Marque's browser build
+demo/        the memo on the left, the pane on the right; take ¶5's other reading and watch the banner move. live.html is a document you can type in, checked by Marque's browser build
 evidence/    verification notes for runs paired with a specific engine build; not rerun by CI
 ```
 

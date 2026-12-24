@@ -13,6 +13,8 @@ The shape of a finding the kit consumes and the engine builds to. Each slot has 
 
 _Design specification for @knitli/marque-kit. Edit here._
 
+The samples here still show paragraph 3 of the memo as a question, to show what a question with several readings looks like. Marque no longer asks it: it completes that marking itself (MD-0027).
+
 **Adoption and migration status:** the readiness model was adopted on 14 November 2026. Coordinated contract/runtime migration across engine, kit and internal callers remains pending; this document states the target and does not claim end-to-end conformance.
 
 
@@ -55,7 +57,7 @@ _M · U_
 **says.citation**
 **says.caveat**
 says.help[]
-CAPCO-2016 §H.3 · p. 57
+CAPCO-2016 §H.3 · p. 55
 Typed citation → the chip. The ISM caveat, when present, must show. help[] lists which tokens in the marking have help entries — the tooltip hooks. Today: citation · caveat as is; help lives on a separate vocab endpoint.
 _M · (U) · I_
 
