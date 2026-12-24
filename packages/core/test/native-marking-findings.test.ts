@@ -921,6 +921,35 @@ void test('a Declassify On line the engine could not read says why, and an SCI c
   assert.equal(row.facts.system, 'HCS');
 });
 
+void test('a line apart, a short label, a Reason with no category and a Reason beside Derived From are read', () => {
+  const { written } = authorityRow(read(raw('not-applicable')).items)!.facts as NativeNotApplicableFacts;
+  const made = (template: string, facts: unknown) =>
+    edited('not-applicable', (w) => Object.assign(authorityRow<any>(w.items)!, { template, facts }));
+  const apart = { written, line: 'declassify_on', shares_a_line: false, block_has_one: true };
+  const informal = { written, write: ['Classified By', 'Classification Reason'] };
+  const both = { reason: written, derived_from: written };
+  for (const [template, facts] of [
+    ['authority_line_apart', apart],
+    ['authority_label_informal', informal],
+    ['reason_unrecognized', { written }],
+    ['reason_beside_derived_from', both],
+  ] as const) {
+    const row = authorityRow(read(made(template, facts)).items)!;
+    assert.equal(row.template, template);
+    assert.equal(row.lane, 'authority');
+    assert.deepEqual(row.facts, facts);
+    assert.throws(() => read(made(template, { ...facts, text: 'x' })), /facts/, `${template} quotes nothing`);
+  }
+  const refused: [string, unknown, RegExp][] = [
+    ['authority_line_apart', { ...apart, line: 'office' }, /line/],
+    ['authority_line_apart', { ...apart, shares_a_line: null }, /shares_a_line/],
+    ['authority_label_informal', { written, write: [] }, /write/],
+    ['authority_label_informal', { written, write: ['Declassify On', 'Declassify On'] }, /write/],
+    ['authority_label_informal', { written, write: ['DECL ON'] }, /write/],
+  ];
+  for (const [template, facts, error] of refused) assert.throws(() => read(made(template, facts)), error);
+});
+
 void test('a document of only RD and FRD portions gets the sentence with no source list', () => {
   const row = authorityRow(read(raw('not-applicable-alone')).items)!;
   const facts = row.facts as NativeNotApplicableFacts;
