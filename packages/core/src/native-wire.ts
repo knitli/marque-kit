@@ -2076,10 +2076,20 @@ export type NativeCheck = {
   findings: NativeMarkingFindingsView;
   readiness: NativeDocumentReadiness;
   document_date: NativeDocumentDateNote | null;
+  /** The request's own `ask`, repeated. Absent when the request had none. */
+  ask?: string;
+};
+/** The key a reply has only when its request named one, and the name it repeats. */
+const askKey = (reply: Record<string, unknown>): string[] => ('ask' in reply ? ['ask'] : []);
+const asked = (reply: Record<string, unknown>, where: string): { ask?: string } => {
+  if (!('ask' in reply)) return {};
+  const ask = str(reply.ask, `${where}.ask`);
+  return /^[A-Za-z0-9-]{1,64}$/.test(ask) ? { ask } : fail(`${where}.ask`);
 };
 /** Parse the browser build's `check` answer, each part by its own reader. */
 export function parseNativeCheckJson(text: string, maxBytes: number): NativeCheck {
-  const o = keys(parseJson(text, maxBytes), ['findings', 'readiness', 'document_date'], 'check');
+  const reply = object(parseJson(text, maxBytes), 'check');
+  const o = keys(reply, ['findings', 'readiness', 'document_date', ...askKey(reply)], 'check');
   const part = (x: unknown): string => JSON.stringify(object(x, 'check part'));
   let document_date: NativeDocumentDateNote | null = null;
   if (o.document_date !== null) {
@@ -2094,6 +2104,7 @@ export function parseNativeCheckJson(text: string, maxBytes: number): NativeChec
     findings: parseNativeMarkingFindingsJson(part(o.findings), maxBytes),
     readiness: parseNativeDocumentReadinessJson(part(o.readiness), maxBytes),
     document_date,
+    ...asked(o, 'check'),
   };
 }
 
@@ -2134,13 +2145,16 @@ export type NativeProposals = {
   }[];
   authority: NativeEdit[];
   banner_edges: NativeEdit[];
+  /** The request's own `ask`, repeated. Absent when the request had none. */
+  ask?: string;
 };
 /** Parse the browser build's `proposals` answer, each envelope by its own reader. */
 export function parseNativeProposalsJson(text: string, maxBytes: number): NativeProposals {
   const where = 'proposals';
+  const reply = object(parseJson(text, maxBytes), where);
   const o = keys(
-    parseJson(text, maxBytes),
-    ['withheld', 'repairs', 'portions', 'banners', 'authority', 'banner_edges'],
+    reply,
+    ['withheld', 'repairs', 'portions', 'banners', 'authority', 'banner_edges', ...askKey(reply)],
     where,
   );
   // `masked` says that the text can't be written, so it stands only on one that hides an owner and waits for a person.
@@ -2219,6 +2233,7 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
     }),
     authority: edits(o.authority, `${where}.authority`),
     banner_edges: edits(o.banner_edges, `${where}.banner_edges`),
+    ...asked(o, where),
   };
   if (view.withheld && Object.values(view).some((v) => Array.isArray(v) && v.length))
     fail(`${where}: withheld beside a correction`);
