@@ -219,6 +219,7 @@ const MODE_DECISION_RULES = [
   'protective_reading',
   'banner_only_name_held',
   'unfinished_list_closed',
+  'unknown_country_left_out',
   'owner_beside_fgi_concealed',
   'unread_portion_noforn',
   'unread_level_system_maximum',
@@ -231,6 +232,7 @@ const MODE_DECISION_RULES = [
  * the line says NOFORN.
  * `unread_level_system_maximum`: a portion's level can't be read, so the line takes the system's highest level.
  * `unfinished_list_closed`: a country list stops early, so it ends where the author stopped.
+ * `unknown_country_left_out`: a country list names a country Marque doesn't know, so only the ones it knows stay.
  * `owner_beside_fgi_concealed`: FGI stands beside a country code, so the owner is treated as concealed. `kept` and
  * `set_aside` may each be empty. These are Marque's own choices, not a manual's rule, and `citation` says so.
  */
