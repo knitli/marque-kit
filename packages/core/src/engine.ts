@@ -934,7 +934,10 @@ class Reader {
     limits?.forEach((l, i) => note(`limit-${i + 1}`, l.says.text, 'finalize', l.span ? spanOf(l.span) : undefined));
     const { withheld } = this.offered;
     // A person is told that the corrections ran out only when there is something to correct.
-    const unneeded = withheld === 'processing_limit' && !items.length && !limits && !turned_off;
+    const { implied_not_written, missing_pieces } = this.checked.readiness;
+    const nothingFound = !items.length && !limits && !turned_off;
+    const unneeded =
+      withheld === 'processing_limit' && nothingFound && !implied_not_written?.length && !missing_pieces.length;
     if (withheld && !unneeded) note('corrections-withheld', WITHHELD[withheld]);
     if (this.checked.document_date) note('date', this.checked.document_date.says.text);
     if (turned_off)

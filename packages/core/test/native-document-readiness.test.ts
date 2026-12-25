@@ -192,6 +192,42 @@ void test('a notice whose rule comes from ISM says so and cites no manual page',
   );
 });
 
+void test('a NATO statement for another level, or for a level nobody can tell, says so', () => {
+  const nato = (edit: (row: Record<string, any>) => void) =>
+    openNotices(read(edited('notices-from-ism', (w) => edit(w.notices[1])))).find((v) => v.notice.notice === 'nato')!;
+  const place = { contribution_id: 'c1', start: '0', end: '10' };
+  const wrong = nato((row) => (row.found = [{ ...place, wording: 'exact', text: 'nato_confidential' }]));
+  assert.equal(wrong.heading, 'The NATO statement names a different NATO level.');
+  const mixed = nato((row) => row.texts.push({ ...row.texts[0], text: 'nato_confidential' }));
+  assert.equal(mixed.explain[0], 'Pick the one that names the level of the NATO information.');
+});
+
+void test('a statement that only a banner names, or none does, is asked about without a false reason', () => {
+  const stray = (notice: string) =>
+    openNotices(read(edited('notices-without-text', (w) => Object.assign(w.notices[3], { notice, causes: [] })))).find(
+      (v) => v.notice.notice === notice,
+    )!.explain;
+  assert.match(stray('limdis')[0]!, /^No portion mark in this document calls for it/);
+  assert.match(stray('limdis')[1]!, /not to use it in a document that holds classified information/);
+  assert.equal(stray('rawfisa').length, 1);
+});
+
+void test('the reader refuses notices that contradict themselves', () => {
+  const refused = (why: string, name: Parameters<typeof edited>[0], edit: (wire: Record<string, any>) => void) =>
+    assert.throws(() => read(edited(name, edit)), TypeError, why);
+  refused('another notice\u2019s reason', 'notices-from-ism', (w) => (w.notices[0].reason = 'ism_rules_ask_for_it'));
+  refused('an offer that lost its text', 'notices-from-ism', (w) => (w.notices[2].texts = []));
+  refused('a left-over statement that something calls for', 'notices-without-text', (w) =>
+    w.notices[3].causes.push(w.notices[0].causes[0]),
+  );
+  refused('a left-over statement with a text to insert', 'notices-without-text', (w) =>
+    w.notices[3].texts.push(w.notices[0].texts[0]),
+  );
+  refused('a left-over statement that is missing', 'notices-without-text', (w) =>
+    w.notices[3].missing_from.push(w.notices[0].missing_from[0]),
+  );
+});
+
 void test('the reader refuses notices that disagree with the verdict', () => {
   const refused = (why: string, edit: (wire: Record<string, any>) => void) =>
     assert.throws(() => read(edited('notices', edit)), TypeError, why);

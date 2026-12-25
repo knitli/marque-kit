@@ -2007,6 +2007,19 @@ function noticeText(x: unknown, where: string): NativeNoticeText {
     parts,
   };
 }
+/** Why each notice that is only offered is offered. Every other kind is required. */
+const OFFERED_FOR: Partial<Record<NativeNoticeKind, NonNullable<NativeNotice['reason']>>> = {
+  rsen: 'source_may_carry_it',
+  dod_ucni: 'source_may_carry_it',
+  sigma: 'some_categories_need_one',
+  dea_sensitive: 'sent_to_another_agency',
+  display_only: 'derivative_use_not_authorized',
+  fisa: 'agency_chooses_warning',
+  rawfisa: 'agency_chooses_warning',
+  geocap: 'ism_rules_ask_for_it',
+};
+/** Notices the manual asks for and does not print. */
+const UNPRINTED: readonly NativeNoticeKind[] = ['sigma', 'dod_ucni'];
 function notice(x: unknown, where: string, basis: NativeDocumentReadinessBasis | null): NativeNotice {
   const o = keys(
     x,
@@ -2047,11 +2060,14 @@ function notice(x: unknown, where: string, basis: NativeDocumentReadinessBasis |
       return { ...noticePlace(f, at, basis), wording, text };
     }),
   };
-  if (row.texts.length === 0 && row.need === 'required') fail(`${where}.texts`);
-  if ((row.need === 'not_called_for') !== (row.state === 'not_called_for'))
-    fail(`${where}: a notice nothing calls for and its state disagree`);
-  if (row.need === 'not_called_for' && row.found.length === 0) fail(`${where}: not called for and not there`);
-  if ((row.need === 'offered') !== (row.reason !== null)) fail(`${where}: an offer gives its reason`);
+  const stray = row.need === 'not_called_for';
+  if ((row.texts.length === 0) !== (stray || UNPRINTED.includes(row.notice))) fail(`${where}.texts`);
+  if (stray !== (row.state === 'not_called_for')) fail(`${where}: a notice nothing calls for and its state disagree`);
+  if (stray && (row.found.length === 0 || row.missing_from.length > 0)) fail(`${where}: not called for and not there`);
+  if (stray && row.causes.length > 0 && row.notice !== 'limdis') fail(`${where}: not called for and called for`);
+  const reason = stray ? null : (OFFERED_FOR[row.notice] ?? null);
+  if (row.reason !== reason || (!stray && (row.need === 'offered') !== (reason !== null)))
+    fail(`${where}: an offer gives its reason`);
   if (row.state === 'missing' && row.missing_from.length === 0) fail(`${where}: missing from nowhere`);
   if ((row.state === 'present' || row.state === 'reworded') && row.missing_from.length > 0)
     fail(`${where}: present and missing`);

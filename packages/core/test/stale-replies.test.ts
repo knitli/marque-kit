@@ -120,6 +120,23 @@ void test('corrections that ran out are mentioned only when there is something t
   assert.equal(right.h.error, '');
   assert.equal(right.h.text, FIXED);
   assert.equal(told(right.view().findings), 0);
+  // Nothing is wrong, but a marking leaves something out, so a correction is owed.
+  const implied = await open('take-back', PAGE, {
+    meddle(call, reply, asked, all) {
+      if (call !== 'check' || asked < 2) return ranOut(2)(call, reply, asked, all);
+      const o = JSON.parse(reply);
+      Object.assign(o.readiness, {
+        status: 'not_ready',
+        marking_findings: 'not_ready',
+        implied_not_written: [{ contribution_id: 'body', start: '16', end: '23', names: ['RELIDO'] }],
+      });
+      return JSON.stringify(o);
+    },
+  });
+  implied.act(implied.session.review!.sure[0]!, { apply: true });
+  await implied.session.check();
+  assert.equal(implied.h.error, '');
+  assert.equal(told(implied.view().findings), 1);
 });
 
 type Offered = { -readonly [K in keyof NativeProposals]: NativeProposals[K] };

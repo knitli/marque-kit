@@ -200,6 +200,8 @@ const DOD_UCNI_OFFER = {
 function said(row: NativeNotice): { heading: string; explain: string[] } {
   const { name } = WORDS[row.notice];
   const place = PLACE[row.placement];
+  const unsure =
+    row.notice === 'nato' && row.texts.length > 1 ? ['Pick the one that names the level of the NATO information.'] : [];
   const base = (id: string) => id.replace(/_ism$/, '');
   if (row.need === 'not_called_for')
     return row.causes.length > 0
@@ -210,7 +212,10 @@ function said(row: NativeNotice): { heading: string; explain: string[] } {
       : {
           heading: `Does the ${name} belong here?`,
           explain: [
-            'No marking in this document calls for it. If your source had it, keep it. If not, either it is left over or a marking is missing.',
+            'No portion mark in this document calls for it. If your source had it, keep it. If not, either it is left over or a marking is missing.',
+            ...(row.notice === 'limdis'
+              ? ['The manual also says not to use it in a document that holds classified information.']
+              : []),
           ],
         };
   if (row.state === 'reworded')
@@ -241,7 +246,10 @@ function said(row: NativeNotice): { heading: string; explain: string[] } {
     return here.some((f) => row.texts.some((t) => t.text === base(f.text!)))
       ? { heading: `The ${name} is on another page.`, explain: [place] }
       : {
-          heading: `The ${name} does not match the release marking.`,
+          heading:
+            row.notice === 'nato'
+              ? `The ${name} names a different NATO level.`
+              : `The ${name} does not match the release marking.`,
           explain: ['The document has a different version of it. This is the one its markings call for.', place],
         };
   const pages = row.missing_from.length;
@@ -250,7 +258,7 @@ function said(row: NativeNotice): { heading: string; explain: string[] } {
       heading: pages === 1 ? `A page needs the ${name}.` : `${pages} pages need the ${name}.`,
       explain: [place],
     };
-  return { heading: `This document needs the ${name}.`, explain: [place] };
+  return { heading: `This document needs the ${name}.`, explain: [...unsure, place] };
 }
 
 function view(row: NativeNotice): NoticeView {
@@ -270,7 +278,7 @@ function view(row: NativeNotice): NoticeView {
     must: row.need === 'required' && (row.state === 'missing' || row.state === 'unchecked'),
     asks: row.reason !== null || row.need === 'not_called_for' || texts.length > 1,
     heading,
-    explain: citation ? explain : [...explain, FROM_ISM],
+    explain: citation || row.need === 'not_called_for' ? explain : [...explain, FROM_ISM],
     texts,
     citation: row.need === 'not_called_for' && row.causes.length > 0 ? LIMDIS_BESIDE_CLASSIFIED : citation,
   };

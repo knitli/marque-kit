@@ -571,6 +571,9 @@ describe('no internal id reaches a person', () => {
       expect(card.querySelector('blockquote')).toBeNull();
       expect(card.querySelector('.mq-field input')).not.toBeNull();
       expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Answer', 'Not my call']);
+      expect(card.querySelector('.mq-field label')!.textContent).toBe('Type your answer');
+      [...card.querySelectorAll('button')].find((b) => b.textContent === 'Answer')!.click();
+      expect(card.querySelector('.err')!.textContent).toBe('Type an answer, or "not my call".');
     }
   });
   test('an open notice shows its text while writing, and a missing required one holds the gate', () => {
