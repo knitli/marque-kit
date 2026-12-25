@@ -650,6 +650,21 @@ function sourceMarkingBasis(x: unknown): NativeSourceMarkingBasis {
   };
 }
 
+/** An answer that could not be worked out may name no source; every other answer names the one it was read from. */
+const basisHoldsSource = (
+  { source_revisions, completeness }: NativeSourceMarkingBasis,
+  from: { source_id: string; revision_id: string; contribution_id: string },
+  outcome: string,
+): boolean =>
+  source_revisions.length === 0
+    ? outcome === 'unavailable' && completeness !== 'complete'
+    : source_revisions.some(
+        (r) =>
+          r.source_id === from.source_id &&
+          r.revision_id === from.revision_id &&
+          r.contribution_id === from.contribution_id,
+      );
+
 const acceptedSourceViewsV3 = new WeakSet<object>();
 export function isParsedNativeSourceMarkingViewV3(value: unknown): value is NativeSourceMarkingViewV3 {
   return value !== null && typeof value === 'object' && acceptedSourceViewsV3.has(value);
@@ -681,15 +696,7 @@ export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): 
   const basis = sourceMarkingBasis(o.basis);
   if (basis.scope.contribution_id !== binding.contribution_id || basis.scope.scope_id !== binding.scope_id)
     fail('source marking basis scope');
-  if (
-    !basis.source_revisions.some(
-      (r) =>
-        r.source_id === binding.source_id &&
-        r.revision_id === binding.revision_id &&
-        r.contribution_id === binding.contribution_id,
-    )
-  )
-    fail('source marking basis source');
+  if (!basisHoldsSource(basis, binding, proposed.outcome)) fail('source marking basis source');
   const picks =
     'mode_decisions' in o
       ? modeDecisions(o.mode_decisions, proposed.outcome, basis.policy.mode, 'source marking')
@@ -771,15 +778,7 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
   const basis = sourceMarkingBasis(o.basis);
   if (basis.scope.contribution_id !== binding.contribution_id || basis.scope.scope_id !== binding.scope_id)
     fail('page banner basis scope');
-  if (
-    !basis.source_revisions.some(
-      (r) =>
-        r.source_id === binding.source_id &&
-        r.revision_id === binding.revision_id &&
-        r.contribution_id === binding.contribution_id,
-    )
-  )
-    fail('page banner basis source');
+  if (!basisHoldsSource(basis, binding, proposed.outcome)) fail('page banner basis source');
   const picks =
     'mode_decisions' in o
       ? { mode_decisions: modeDecisions(o.mode_decisions, proposed.outcome, basis.policy.mode, 'page banner') }
@@ -1537,6 +1536,11 @@ function findingCitation(x: unknown, where: string): NativeFindingCitation {
   if (!short.trim()) fail(`${where}.short`);
   return { source: oneOf(o.source, ['capco_2016'] as const, `${where}.source`), section, page, short };
 }
+/** A question about owners the page conceals can't name them, so it has no `asks`: the person edits the text instead. */
+const ownersConcealed = (facts: unknown): boolean => {
+  const { owners } = facts as { owners?: unknown };
+  return Array.isArray(owners) && owners.length > 0 && owners.every((owner) => owner === '█');
+};
 function markingFinding(x: unknown, where: string, bound: string, mode?: NativeDeploymentMode): NativeMarkingFinding {
   const names = ['lane', 'template', 'severity', 'attention', 'anchor', 'says', 'proposed_level', 'facts', 'asks'];
   if (Object.hasOwn(object(x, where), 'citation')) names.push('citation');
@@ -1591,7 +1595,7 @@ function markingFinding(x: unknown, where: string, bound: string, mode?: NativeD
       if (person !== 'none') fail(`${where}.asks a person in Sentry mode`);
     } else if (answer === 'present_or_absent' ? person !== 'optional' && person !== 'required' : person !== 'required')
       fail(`${where}.asks without a person`);
-  } else if (expected && scopeId !== null) fail(`${where}: a question with no asks`);
+  } else if (expected && scopeId !== null && !ownersConcealed(o.facts)) fail(`${where}: a question with no asks`);
   return {
     lane,
     template,
@@ -2309,8 +2313,8 @@ const DATE_NOTES = ['missing_document_date', 'document_dates_differ', 'document_
 /** Which Marque answered, and for whom. The last two repeat the request's `person`: Marque can't check them. */
 export type NativeSession = {
   marque: string;
-  /** The source the build was made from. */
-  commit: string;
+  /** The source the build was made from, or null when the build doesn't know. */
+  commit: string | null;
   classifier_id: string | null;
   classification_authority: string | null;
 };
@@ -2319,7 +2323,7 @@ const session = (x: unknown): NativeSession => {
   const named = (v: unknown, at: string): string | null => (v === null ? null : str(v, at));
   return {
     marque: str(s.marque, 'session.marque'),
-    commit: str(s.commit, 'session.commit'),
+    commit: named(s.commit, 'session.commit'),
     classifier_id: named(s.classifier_id, 'session.classifier_id'),
     classification_authority: named(s.classification_authority, 'session.classification_authority'),
   };

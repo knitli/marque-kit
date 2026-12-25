@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { applyEdits, callOver, review, serveCalls, type CallPort, type EngineCalls } from '../src/engine.ts';
-import { parseNativeCheckJson } from '../src/native-wire.ts';
+import { parseNativeCheckJson, parseNativeProposalsJson } from '../src/native-wire.ts';
 import { documentReadinessEvaluationBasis, empty, sameBasis } from '../src/state.ts';
 import { sections } from '../src/attention.ts';
 import type { FindingView } from '../src/types.ts';
@@ -14,6 +14,13 @@ const memo = readFileSync(new URL('../../../fixtures/memo.txt', import.meta.url)
 const CAB = 'Classified By: J. Doe, Analyst\nDerived From: Example Guide, dated 20200101\nDeclassify On: 20450101';
 const page = (banner: string, ...paragraphs: string[]): string =>
   [banner, ...paragraphs, CAB, banner].join('\n\n') + '\n';
+const DOCUMENT = {
+  chain_id: 'review',
+  source_id: 'memo',
+  revision_id: 'r1',
+  contribution_id: 'body',
+  viewer_id: 'author',
+};
 const LEAVE_IT = 'I checked it. Leave it as it is written.';
 const said = (f: FindingView): string[] => (Array.isArray(f.asks?.options) ? f.asks.options.map((o) => o.reading) : []);
 
@@ -585,13 +592,7 @@ void test('a marking with a hidden or look-alike character holds the document un
 void test('a build that says who answered is read, and so is a warning about an unlikely owner', async () => {
   const calls = await tape('unlikely-owner');
   const text = 'SECRET//NOFORN\n\n(//ABW S//NF) The survey starts on the third.\n\nSECRET//NOFORN\n';
-  const document = {
-    chain_id: 'review',
-    source_id: 'memo',
-    revision_id: 'r1',
-    contribution_id: 'body',
-    viewer_id: 'author',
-  };
+  const document = DOCUMENT;
   const request = JSON.stringify({ ask: 'one', document });
   const checked = parseNativeCheckJson(calls.check(text, request) as string, 1 << 20);
   const { marque, commit, classifier_id, classification_authority } = checked.session!;
@@ -604,13 +605,8 @@ void test('a build that says who answered is read, and so is a warning about an 
   const withSession = (session: unknown) => parseNativeCheckJson(JSON.stringify({ ...said, session }), 1 << 20).session;
   const person = { ...said.session, classifier_id: 'example-7', classification_authority: 'Example Guide 3' };
   assert.deepEqual(withSession(person), person);
-  for (const wrong of [
-    null,
-    {},
-    { ...person, time: 'now' },
-    { ...person, classifier_id: 7 },
-    { ...person, commit: null },
-  ])
+  assert.equal(withSession({ ...person, commit: null })!.commit, null);
+  for (const wrong of [null, {}, { ...person, time: 'now' }, { ...person, classifier_id: 7 }, { ...person, commit: 7 }])
     assert.throws(() => withSession(wrong), TypeError, JSON.stringify(wrong));
   const { session: _, ...older } = said;
   assert.ok(!('session' in parseNativeCheckJson(JSON.stringify(older), 1 << 20)));
@@ -618,15 +614,48 @@ void test('a build that says who answered is read, and so is a warning about an 
   assert.ok(doc.findings.some((f) => /check this owner/.test(f.says.text)));
 });
 
+const HIDDEN_OWNER =
+  'SECRET//FGI//NOFORN\n(S//FGI//NF) a.\nSECRET//FGI//NOFORN\n\fSECRET//FGI GBR//NOFORN\n(S//NF) b.\nSECRET//FGI GBR//NOFORN\n';
+
+void test('a question about owners the page conceals names none of them, and is still shown', async () => {
+  const calls = await tape('concealed-owner-question');
+  const { doc } = await Session.open(calls, HIDDEN_OWNER, { banner_style: 'document' });
+  const asked = doc.findings.filter((f) => /information\?/.test(f.says.text));
+  assert.ok(asked.length > 0);
+  for (const f of asked) {
+    assert.equal(f.needs_person, 'required');
+    assert.ok(!f.says.text.includes('GBR'));
+  }
+});
+
+void test('a question with no asks is refused when its owners are named', async () => {
+  const calls = await tape('concealed-owner-question');
+  const said = JSON.parse(
+    calls.check(
+      HIDDEN_OWNER,
+      JSON.stringify({ ask: 'one', document: DOCUMENT, settings: { banner_style: 'document' } }),
+    ) as string,
+  );
+  const item = said.findings.items.find((f: { template: string }) => f.template === 'names_extra_owners');
+  parseNativeCheckJson(JSON.stringify(said), 1 << 20);
+  item.facts.owners = ['GBR'];
+  assert.throws(() => parseNativeCheckJson(JSON.stringify(said), 1 << 20), /a question with no asks/);
+});
+
+void test('a proposal that could not be worked out may name no source', async () => {
+  const calls = await tape('unavailable-proposal');
+  const text = '(S//FGI//X1) a.';
+  const said = JSON.parse(calls.proposals(text, JSON.stringify({ ask: 'one', document: DOCUMENT })) as string);
+  const read = (reply: unknown) => parseNativeProposalsJson(JSON.stringify(reply), 1 << 20);
+  assert.deepEqual(read(said).portions[0]!.marking.basis.source_revisions, []);
+  await Session.open(calls, text);
+  said.portions[0].marking.basis.completeness = 'complete';
+  assert.throws(() => read(said), /source marking basis source/);
+});
+
 void test('a note that the date was not looked for in full is read', async () => {
   const calls = await tape('unlikely-owner');
-  const document = {
-    chain_id: 'review',
-    source_id: 'memo',
-    revision_id: 'r1',
-    contribution_id: 'body',
-    viewer_id: 'author',
-  };
+  const document = DOCUMENT;
   const text = 'SECRET//NOFORN\n\n(//ABW S//NF) The survey starts on the third.\n\nSECRET//NOFORN\n';
   const said = JSON.parse(calls.check(text, JSON.stringify({ ask: 'one', document })) as string);
   said.document_date = {
