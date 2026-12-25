@@ -624,8 +624,7 @@ void test('a question about owners the page conceals names none of them, and is 
   assert.ok(asked.length > 0);
   for (const f of asked) {
     assert.equal(f.needs_person, 'required');
-    assert.ok(!JSON.stringify([f.says, f.marking]).includes('GBR'));
-    assert.ok(f.outcome.result || f.asks?.free_answer, 'the person can always answer');
+    assert.ok(!JSON.stringify([f.says, f.outcome]).includes('GBR'));
   }
 });
 

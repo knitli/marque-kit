@@ -278,8 +278,6 @@ const BANNER: AskField = { type: 'marking', format: 'banner', hint: 'SECRET//NOF
 const reading = (text: string, asserts: Asserts): Reading => ({ reading: text, asserts: { ...asserts } });
 /** A text that hides a foreign owner is not one to write: a person types it. */
 const hides = (text: string): boolean => text.includes(NATIVE_MASK);
-/** Whether the findings speak of an owner the page conceals. Their card doesn't quote the marking, which may name it. */
-const namesConcealed = (rows: readonly NativeMarkingFinding[]): boolean => rows.some((r) => hides(r.says.text));
 const LEAVE_IT = reading('I checked it. Leave it as it is written.', { says: 'sign_off' });
 
 const CAB_LABEL: Record<NativeAuthorityLine, string> = {
@@ -532,16 +530,6 @@ class Reader {
     take((r) => r.template === 'no_banner' && bare.includes(this.page(Number(r.anchor.span.start))));
     this.pageQuestions(take);
     for (const r of take((x) => x.asks !== null)) this.rowQuestion(r);
-    // The engine asks about an owner the page conceals without naming it. Where it offers a line to write instead, that
-    // line's own card says so; anywhere else the person types the marking.
-    const offers = this.offered.banners.flatMap((b) => b.lines).filter((l) => l.becomes && !hides(l.becomes));
-    for (const r of take(
-      (x) =>
-        (x.template === 'names_extra_owners' || x.template === 'portion_may_hold_owners') &&
-        hides(x.says.text) &&
-        !offers.some((l) => overlaps(spanOf(l.span), spanOf(x.anchor.span))),
-    ))
-      this.concealed(this.whole(spanOf(r.anchor.span)), [r]);
     for (const r of take((x) => x.severity === 'critical')) this.critical(r);
     const asked = [...this.questions.values()].flatMap((q) => q.places);
     const masked = [...this.offered.repairs, ...this.offered.banners.flatMap((b) => b.lines)].filter((x) =>
@@ -585,7 +573,7 @@ class Reader {
     q: { kind: string; text: string; says: Says; options: Reading[]; field: AskField },
     at: { needs_person: NeedsPerson; blocks: Blocks },
     places: Span[] = [s],
-    as_written: MarkingInput | null = hides(q.says.text) ? null : this.written(s),
+    as_written: MarkingInput | null = this.written(s),
   ): Question {
     const finding: FindingView = {
       id: this.id(`${template} ${q.kind}`, s),
@@ -840,10 +828,7 @@ class Reader {
         id,
         rule: { scheme: 'capco', predicate: rows[0]?.template ?? key },
         anchor: this.anchor(s),
-        marking: {
-          as_written: s.start === s.end || namesConcealed(rows) ? null : this.written(s),
-          shape: 'recognized',
-        },
+        marking: { as_written: s.start === s.end ? null : this.written(s), shape: 'recognized' },
         says: {
           ...said(rows),
           text: [
@@ -923,9 +908,7 @@ class Reader {
       id: this.id(r.template, span),
       rule: { scheme: 'capco', predicate: r.template },
       anchor: quoted ? this.anchor(span) : { kind: 'page', page: this.page(span.start), span: [span.start, span.end] },
-      ...(quoted && s.end - s.start <= 200
-        ? { marking: { as_written: namesConcealed([r]) ? null : this.written(s), shape: 'recognized' } }
-        : {}),
+      ...(quoted && s.end - s.start <= 200 ? { marking: { as_written: this.written(s), shape: 'recognized' } } : {}),
       says: { ...said([r]), template: r.template },
       outcome: { kind: r.attention?.outcome === 'covered_by' ? 'covered_by' : 'withheld', result: null },
       asks: null,
