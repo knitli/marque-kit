@@ -32,6 +32,7 @@ Until these land, the kit renders from a hand-written oracle in the contract's s
 | `member_of` on the engine's vocab trigraph lookup | The lookup shows which groups a country is in; today `answer()` inverts every tetragraph's members itself. |
 | Repeat a request's own mark on both replies | Each reply repeats the document, the answers and four of the settings, but not the system limits, corrections or turned-off findings, and the rows for repairs, the authority block and missing banner lines say nothing about what they were made for. Both replies now repeat `ask`, a name the kit makes up for each request, and `review()` refuses a pair that doesn't. For example, a late reply from before the host limited release to GBR is refused, even under the same `revision_id`. Still open: the finalize verdict's basis doesn't name those settings, so a host that calls `review()` itself still gives new settings a new revision, as `ReviewSession` does. |
 | Serve the cited CAPCO-2016 section with the quote's offsets | Tier 3 lands on the quoted sentence. Until then hosts have only `fixtures/memo.manual.json`. |
+| The marking as written, with concealed owners masked, on every finding and correction | A sentence about a concealed owner says `█`, but the card beside it quotes the document's own line, which can name that owner. The kit can't tell which letters to hide. |
 
 Listed 21 Oct 2026 from the kit build (help tiers and lookup).
 
