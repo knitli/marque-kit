@@ -198,13 +198,19 @@ export type NativePageBannerView = {
    */
   answers?: NativeHoldAnswer[];
 };
-const BANNER_REASON_RULES = ['no_foreign_over_foreign_audience', 'control_supersedes_control'] as const;
+const BANNER_REASON_RULES = [
+  'no_foreign_over_foreign_audience',
+  'control_supersedes_control',
+  'nato_owner_sets_aside_sci_requirement',
+] as const;
 /**
  * A conflict the engine resolved inside one portion on the way to the banner. `no_foreign_over_foreign_audience`:
  * the portion wrote NOFORN and a foreign audience, NOFORN was kept and the audience set aside, so the banner carries
  * NOFORN. `control_supersedes_control`: the portion wrote two dissemination controls and the manual says one takes
  * the other's place, so the one that wins is kept and the other set aside: `(U//FOUO/DSEN)` keeps DSEN and sets FOUO
- * aside. `kept` and `set_aside` name the supports of each side; `citation` is the manual's text for the rule.
+ * aside. `nato_owner_sets_aside_sci_requirement`: a portion owned only by NATO holds a U.S. SCI control, which a NATO
+ * marking can't carry, so what that control would require was set aside: `(//CTS//SI)` keeps CTS as written.
+ * `kept` and `set_aside` name the supports of each side; `citation` is the manual's text for the rule.
  * `kept` is never empty. `set_aside` is empty when the portion wrote NOFORN beside a REL with no list, such as
  * `(S//NF/REL TO)`: there was no named audience to set aside. A superseded control always has something set aside.
  */
@@ -921,6 +927,8 @@ const MARKING_FINDING_TEMPLATES = [
   'relido_conflict',
   'portion_level_form',
   'control_form',
+  'noforn_spelled_twice',
+  'second_mark',
   'out_of_order',
   'leading_slashes_missing',
   'release_list_without_usa',

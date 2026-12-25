@@ -662,3 +662,30 @@ void test('a note that the date was not looked for in full is read', async () =>
     'document_date_not_checked',
   );
 });
+
+void test('a second portion mark, NOFORN written twice and a U.S. control on NATO information are all read', async () => {
+  const calls = await tape('newer-findings');
+  const twice = await Session.open(calls, page('SECRET//NOFORN', '(S//NF) (C//NF) One.'));
+  const second = twice.find('second_mark');
+  assert.deepEqual([second.needs_person, second.blocks], ['required', 'finalize']);
+  assert.match(second.says.text, /A portion carries one portion marking/);
+  assert.equal(twice.ready, false);
+
+  const spelled = await Session.open(calls, page('UNCLASSIFIED//NOFORN//LES', '(U//NF//LES-NF) One.'));
+  const extra = spelled.find('noforn_spelled_twice');
+  assert.equal(extra.outcome.result?.text, '(U//NF//LES)');
+  spelled.act(extra.id, { apply: true });
+  await spelled.write();
+  assert.match(spelled.text, /\(U\/\/NF\/\/LES\) One/);
+
+  const nato = await Session.open(calls, page('//COSMIC TOP SECRET', '(//CTS//SI) One.'));
+  assert.match(nato.find('not_nato_control').says.text, /one of its controls is a U\.S\. SCI control/);
+  const { portions } = parseNativeProposalsJson(
+    calls.proposals(page('', '(//CTS//SI) One.'), JSON.stringify({ ask: 'one', document: DOCUMENT })) as string,
+    1 << 20,
+  );
+  assert.deepEqual(
+    portions[0]!.marking.decisions.map((d) => [d.rule, d.set_aside.map((s) => s.kind)]),
+    [['nato_owner_sets_aside_sci_requirement', ['implied_confidential']]],
+  );
+});
