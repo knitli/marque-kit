@@ -15,7 +15,15 @@ import {
 import { missingNoticeLines, openNotices } from '../src/notices.ts';
 import type { Doc, Evaluation } from '../src/types.ts';
 
-type Fixture = 'no-results' | 'not-ready' | 'signed-off' | 'missing-pieces' | 'notices' | 'banner-style';
+type Fixture =
+  | 'no-results'
+  | 'not-ready'
+  | 'signed-off'
+  | 'missing-pieces'
+  | 'notices'
+  | 'notices-without-text'
+  | 'notices-from-ism'
+  | 'banner-style';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-document-readiness-v1-${name}.fixture`, import.meta.url), 'utf8');
 const read = (text: string) => parseNativeDocumentReadinessJson(text, 65_536);
@@ -136,6 +144,96 @@ void test('the notices row says what each marking brings, with the official text
   assert.equal(views[1]!.texts[0]!.text.split('(insert agency name here)').length, 3, 'both blanks are shown');
   assert.ok(views[3]!.explain.includes('This version also covers the IMCON notice.'));
   assert.deepEqual(openNotices(JSON.parse(raw('notices'))), [], 'only a parsed verdict is read');
+});
+
+void test('a statement the manual does not print, and a notice nothing calls for, are shown without a text', () => {
+  const verdict = read(raw('notices-without-text'));
+  const views = openNotices(verdict);
+  assert.deepEqual(
+    views.map((v) => [v.notice.notice, v.must, v.asks, v.texts.length, v.heading, v.citation?.page]),
+    [
+      ['restricted_data', true, false, 1, 'This document needs the Restricted Data warning.', 105],
+      ['sigma', false, true, 0, 'Does this SIGMA category need another statement?', 109],
+      ['dod_ucni', false, true, 0, 'Did your source have a DOD UCNI warning?', 117],
+      ['cnwdi', false, true, 0, 'Does the CNWDI statement belong here?', 107],
+    ],
+  );
+  const limdis = read(
+    edited('notices-without-text', (w) => {
+      w.notices[3].notice = 'limdis';
+      w.notices[3].causes = w.notices[2].causes;
+    }),
+  );
+  const beside = openNotices(limdis)[3]!;
+  assert.equal(beside.heading, 'Should the LIMDIS warning come out?');
+  assert.match(beside.citation?.short ?? '', /^Do not apply the LIMDIS warning/);
+  const refused = (why: string, edit: (wire: Record<string, any>) => void) =>
+    assert.throws(() => read(edited('notices-without-text', edit)), TypeError, why);
+  refused('a notice nothing calls for that was not found', (w) => (w.notices[3].found = []));
+  refused('a need and a state that disagree', (w) => (w.notices[3].state = 'present'));
+  refused('a required notice with no text', (w) => (w.notices[0].texts = []));
+});
+
+void test('a notice whose rule comes from ISM says so and cites no manual page', () => {
+  const views = openNotices(read(raw('notices-from-ism')));
+  assert.deepEqual(
+    views.map((v) => [v.notice.notice, v.must, v.asks, v.texts.length, v.heading, v.citation?.page]),
+    [
+      ['rawfisa', false, true, 1, 'Does this RAWFISA information need a warning?', undefined],
+      ['nato', true, false, 1, 'This document needs the NATO statement.', 127],
+      ['geocap', false, true, 1, 'Does this document need the GEOCAP notice?', undefined],
+    ],
+  );
+  assert.equal(views[1]!.texts[0]!.text, '(U) This document contains NATO SECRET information.');
+  const fromIsm = 'This comes from the ISM rules. Marque could not verify it against the CAPCO manual.';
+  assert.deepEqual(
+    views.map((v) => v.explain.includes(fromIsm)),
+    [true, false, true],
+  );
+});
+
+void test('a NATO statement for another level, or for a level nobody can tell, says so', () => {
+  const nato = (edit: (row: Record<string, any>) => void) =>
+    openNotices(read(edited('notices-from-ism', (w) => edit(w.notices[1])))).find((v) => v.notice.notice === 'nato')!;
+  const place = { contribution_id: 'c1', start: '0', end: '10' };
+  const wrong = nato((row) => (row.found = [{ ...place, wording: 'exact', text: 'nato_confidential' }]));
+  assert.equal(wrong.heading, 'The NATO statement names a different NATO level.');
+  const mixed = nato((row) => row.texts.push({ ...row.texts[0], text: 'nato_confidential' }));
+  assert.equal(mixed.explain[0], 'Pick the one that names the level of the NATO information.');
+  const wrongAndMixed = nato((row) => {
+    row.texts.push({ ...row.texts[0], text: 'nato_confidential' });
+    row.found = [{ ...place, wording: 'exact', text: 'nato_cosmic_top_secret' }];
+  });
+  assert.deepEqual(wrongAndMixed.explain.slice(0, 2), [
+    'Its markings call for one of these.',
+    'Pick the one that names the level of the NATO information.',
+  ]);
+});
+
+void test('a statement that only a banner names, or none does, is asked about without a false reason', () => {
+  const stray = (notice: string) =>
+    openNotices(read(edited('notices-without-text', (w) => Object.assign(w.notices[3], { notice, causes: [] })))).find(
+      (v) => v.notice.notice === notice,
+    )!.explain;
+  assert.match(stray('limdis')[0]!, /^No portion mark that Marque could read calls for it/);
+  assert.match(stray('limdis')[1]!, /not to use it in a document that holds classified information/);
+  assert.equal(stray('rawfisa').length, 1);
+});
+
+void test('the reader refuses notices that contradict themselves', () => {
+  const refused = (why: string, name: Parameters<typeof edited>[0], edit: (wire: Record<string, any>) => void) =>
+    assert.throws(() => read(edited(name, edit)), TypeError, why);
+  refused('another notice\u2019s reason', 'notices-from-ism', (w) => (w.notices[0].reason = 'ism_rules_ask_for_it'));
+  refused('an offer that lost its text', 'notices-from-ism', (w) => (w.notices[2].texts = []));
+  refused('a left-over statement that something calls for', 'notices-without-text', (w) =>
+    w.notices[3].causes.push(w.notices[0].causes[0]),
+  );
+  refused('a left-over statement with a text to insert', 'notices-without-text', (w) =>
+    w.notices[3].texts.push(w.notices[0].texts[0]),
+  );
+  refused('a left-over statement that is missing', 'notices-without-text', (w) =>
+    w.notices[3].missing_from.push(w.notices[0].missing_from[0]),
+  );
 });
 
 void test('the reader refuses notices that disagree with the verdict', () => {

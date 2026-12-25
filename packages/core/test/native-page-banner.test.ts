@@ -482,6 +482,8 @@ void test('what a banner rests on in Sentry mode is read, and refused without a 
     }),
   );
   assert.deepEqual(alone.mode_decisions, [unread]);
+  const list = { ...pick, rule: 'unknown_country_left_out', set_aside: [] };
+  assert.deepEqual(read(picked('sentry', [list])).mode_decisions, [list]);
   const basis = (completeness: string, decisions: unknown) =>
     edited('d328', (wire) => {
       wire.basis.policy.mode = 'sentry';

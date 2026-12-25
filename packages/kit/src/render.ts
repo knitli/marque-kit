@@ -1616,14 +1616,17 @@ function noticeAnswer(view: NoticeView, host: Host): HTMLElement {
   err.id = `${id}-err`;
   err.setAttribute('role', 'alert');
   free.setAttribute('aria-describedby', err.id);
-  const label = el('label', null, 'Or type your answer');
+  const label = el('label', null, view.texts.length ? 'Or type your answer' : 'Type your answer');
   label.htmlFor = free.id;
   const field = el('div', 'mq-field');
   field.append(label, free, err);
+  const ways = view.texts.length
+    ? 'Insert a text, type an answer, or "not my call".'
+    : 'Type an answer, or "not my call".';
   const commit = () => {
     const text = free.value.trim();
     field.classList.toggle('bad', !text);
-    err.textContent = text ? '' : 'Insert a text, type an answer, or "not my call".';
+    err.textContent = text ? '' : ways;
     if (text) host.onNotice?.({ act: 'answered', notice, text });
     else free.focus();
   };

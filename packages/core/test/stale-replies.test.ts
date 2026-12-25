@@ -95,6 +95,50 @@ void test('corrections made for older text are never offered, and nothing is wri
   assert.deepEqual(h.writes, []);
 });
 
+void test('corrections that ran out are mentioned only when there is something to correct', async () => {
+  const ranOut =
+    (from: number): Meddle =>
+    (call, reply, asked) =>
+      call === 'proposals' && asked >= from
+        ? JSON.stringify({
+            ...JSON.parse(reply),
+            withheld: 'processing_limit',
+            repairs: [],
+            portions: [],
+            banners: [],
+            authority: [],
+            banner_edges: [],
+          })
+        : reply;
+  const told = (findings: FindingView[]) => findings.filter((f) => f.id === 'document-corrections-withheld').length;
+  const wrong = await open('take-back', PAGE, { meddle: ranOut(1) });
+  assert.equal(wrong.h.error, '');
+  assert.equal(told(wrong.view().findings), 1);
+  const right = await open('take-back', PAGE, { meddle: ranOut(2) });
+  right.act(right.session.review!.sure[0]!, { apply: true });
+  await right.session.check();
+  assert.equal(right.h.error, '');
+  assert.equal(right.h.text, FIXED);
+  assert.equal(told(right.view().findings), 0);
+  // Nothing is wrong, but a marking leaves something out, so a correction is owed.
+  const implied = await open('take-back', PAGE, {
+    meddle(call, reply, asked, all) {
+      if (call !== 'check' || asked < 2) return ranOut(2)(call, reply, asked, all);
+      const o = JSON.parse(reply);
+      Object.assign(o.readiness, {
+        status: 'not_ready',
+        marking_findings: 'not_ready',
+        implied_not_written: [{ contribution_id: 'body', start: '16', end: '23', names: ['RELIDO'] }],
+      });
+      return JSON.stringify(o);
+    },
+  });
+  implied.act(implied.session.review!.sure[0]!, { apply: true });
+  await implied.session.check();
+  assert.equal(implied.h.error, '');
+  assert.equal(told(implied.view().findings), 1);
+});
+
 type Offered = { -readonly [K in keyof NativeProposals]: NativeProposals[K] };
 const meddled: [string, string, (o: Offered) => void][] = [
   ['another text under the same revision', VERSION, (o) => void (o.portions[0]!.span = { start: '17', end: '24' })],
