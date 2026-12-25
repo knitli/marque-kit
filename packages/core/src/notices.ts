@@ -23,7 +23,8 @@ export type NoticeView = {
   explain: string[];
   /** The official texts that satisfy it, the recommended one first, ready to insert. */
   texts: { id: string; text: string; blank: string | null }[];
-  citation: Citation;
+  /** The manual's passage, or null when the rule comes from ISM and the manual doesn't state it. */
+  citation: Citation | null;
 };
 
 const BLANK = {
@@ -44,7 +45,7 @@ const capco = (section: string, page: number, short: string): Citation => ({
   short,
 });
 
-const WORDS: Record<NativeNoticeKind, { name: string; citation: Citation }> = {
+const WORDS: Record<NativeNoticeKind, { name: string; citation: Citation | null }> = {
   restricted_data: {
     name: 'Restricted Data warning',
     citation: capco(
@@ -129,6 +130,12 @@ const WORDS: Record<NativeNoticeKind, { name: string; citation: Citation }> = {
       'Applicable FISA Warning(s) are to be collocated with the FISA information within the body of the document',
     ),
   },
+  rawfisa: { name: 'RAWFISA warning', citation: null },
+  nato: {
+    name: 'NATO statement',
+    citation: capco('H.7', 127, '[Insert NATO warning statement]'),
+  },
+  geocap: { name: 'GEOCAP notice', citation: null },
   sigma: {
     name: 'SIGMA statement',
     citation: capco('H.6', 109, 'Some SIGMA categories require additional admonition blocks on the first page.'),
@@ -175,7 +182,16 @@ const OFFER: Record<NonNullable<NativeNotice['reason']>, { ask: string; why: str
     ask: 'Does this SIGMA category need another statement?',
     why: 'Some SIGMA categories do. The manual does not print the wording or say which ones. The National Nuclear Security Administration can say.',
   },
+  ism_rules_ask_for_it: {
+    ask: 'Does this document need the GEOCAP notice?',
+    why: 'The ISM rules ask for one in a document that names a TK compartment. Ask the agency the information came from whether it applies here.',
+  },
 };
+const RAWFISA_OFFER = {
+  ask: 'Does this RAWFISA information need a warning?',
+  why: 'The agency it came from decides whether it does. This is the published one.',
+};
+const FROM_ISM = 'This comes from the ISM rules. Marque could not verify it against the CAPCO manual.';
 const DOD_UCNI_OFFER = {
   ask: 'Did your source have a DOD UCNI warning?',
   why: 'If it did, this document needs the same warning. The manual does not print the wording, so copy it from the source.',
@@ -208,7 +224,8 @@ function said(row: NativeNotice): { heading: string; explain: string[] } {
       explain: ['The text still says “insert” where a name or contact details belong.'],
     };
   if (row.reason !== null) {
-    const offer = row.notice === 'dod_ucni' ? DOD_UCNI_OFFER : OFFER[row.reason];
+    const offer =
+      row.notice === 'dod_ucni' ? DOD_UCNI_OFFER : row.notice === 'rawfisa' ? RAWFISA_OFFER : OFFER[row.reason];
     const covers = row.texts.some((t) => t.text.startsWith('rsen_imcon'))
       ? ['This version also covers the IMCON notice.']
       : [];
@@ -246,14 +263,16 @@ function view(row: NativeNotice): NoticeView {
         ? 'Fill in the agency name before the document goes out.'
         : null,
   }));
+  const { heading, explain } = said(row);
+  const { citation } = WORDS[row.notice];
   return {
     notice: row,
     must: row.need === 'required' && (row.state === 'missing' || row.state === 'unchecked'),
     asks: row.reason !== null || row.need === 'not_called_for' || texts.length > 1,
-    ...said(row),
+    heading,
+    explain: citation ? explain : [...explain, FROM_ISM],
     texts,
-    citation:
-      row.need === 'not_called_for' && row.causes.length > 0 ? LIMDIS_BESIDE_CLASSIFIED : WORDS[row.notice].citation,
+    citation: row.need === 'not_called_for' && row.causes.length > 0 ? LIMDIS_BESIDE_CLASSIFIED : citation,
   };
 }
 

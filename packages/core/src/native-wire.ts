@@ -1824,6 +1824,9 @@ const NOTICE_KINDS = [
   'dea_sensitive',
   'display_only',
   'fisa',
+  'rawfisa',
+  'nato',
+  'geocap',
   'sigma',
   'dod_ucni',
 ] as const;
@@ -1834,6 +1837,7 @@ const NOTICE_REASONS = [
   'derivative_use_not_authorized',
   'agency_chooses_warning',
   'some_categories_need_one',
+  'ism_rules_ask_for_it',
 ] as const;
 const NOTICE_PLACEMENTS = [
   'first_page',
