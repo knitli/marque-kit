@@ -33,7 +33,7 @@ const memo = readFileSync(join(import.meta.dirname, '../../../../fixtures/memo.t
 const fromText = [...memo.matchAll(/\([A-Z/][^)]*\)/g)].map((m) => m[0]);
 const codes = 'AUS, AUT, BEL, BGR, CAN, CHE, CZE, DEU, DNK, ESP, EST, FIN';
 const masks: MarkingLike[] = [
-  { text: '(//FGI AUS S//REL TO USA, GBR)', masks: [{ kind: 'concealed', span: [7, 10] }] },
+  { text: '(//FGI AUS S//REL TO USA, GBR)', masks: [{ kind: 'unidentified', span: [7, 10] }] },
   { text: `(TS//REL TO USA, KOR, ${codes})`, masks: [{ kind: 'unidentified', layer: 0, len: 18 }] },
   { text: `(TS//REL TO USA, ${codes}, KOR)`, masks: [{ kind: 'unidentified', span: [20, 23] }] },
 ];
@@ -81,10 +81,10 @@ describe('html() is render() as a string', () => {
     ])
       expect(parsed(html(m, o)).isEqualNode(render(m, o))).toBe(true);
   });
-  test('a concealed code is written nowhere, and its blocks are', () => {
+  test('a masked code is written nowhere, and its underscores are', () => {
     const s = html(masks[0]!, { form: 'folded', fold: 0 });
     expect(s).not.toContain('AUS');
-    expect(parsed(s).querySelector('.mq-conceal')?.textContent).toBe('███');
+    expect(parsed(s).querySelector('.mq-mask')?.textContent).toBe('___');
   });
 });
 

@@ -22,7 +22,7 @@ const b: EvaluationBasis = {
   replacements: {
     x: {
       kind: 'reading',
-      reading: { reading: 'x', result: { text: 'HIDDEN', masks: [{ kind: 'concealed', span: [0, 6] }] } },
+      reading: { reading: 'x', result: { text: 'HIDDEN', masks: [{ kind: 'unidentified', span: [0, 6] }] } },
     },
   },
 };

@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 Knitli Inc.
+# SPDX-License-Identifier: AGPL-3.0-only
+
+schema = 1
+id = "MD-0028"
+title = "An owner the document names is always shown, and History still lists every act"
+status = "active"
+decided_at = 2026-12-25
+recorded_at = 2026-12-25
+authority = "direct"
+decision = """
+The kit never hides the name of a foreign owner that the document names. The name is shown in markings, messages, questions, offered corrections, History and the receipt, also when another portion on the page conceals its foreign source and when a correction takes the name out.
+
+A portion marked FGI alone names no owner. Marque doesn't know who the owner is, so there is no name to hide. Concealment is about how a marking is projected, not about facts: the banner line Marque projects for such a page carries FGI and names no owner, and the kit shows that line as the engine sends it.
+
+This changes what the kit displays, not which marking is correct. A part of a marking that Marque could not identify is still marked as not identified.
+
+This replaces the last clause of MD-0024, that a code concealed since is masked in History too. The rest of MD-0024 carries on unchanged. History lists every act, newest first, and the answer still in force can be taken back. Once anything is done the pane has two tabs, Findings and History. History keeps every act, overrides and take-backs included. "Take back" is on the answer or override a finding still stands on, written or not: it is a take-back (`changed`, null), and it returns to Findings with that card open, the question asked again. Routing acts (later, not my call) have nothing to take back. An artifact's apply or removal can be taken back only until it is written, and a typed field not yet: core has no reversal for either. Only the act in force shows its marking, from the latest view.
+"""
+rationale = "The name is already in the document the reader has open. Hiding it on a card protects nothing and makes the card harder to act on. The engine already shows it."
+rejected = [
+  "Mask an owner code the document names, as `(//FGI ███ S//NF)`.",
+  "Withhold a correction, and make the person type the marking, because the correction names an owner.",
+]
+examples = [
+  "`(//DEU S//FGI GBR//NF)` is valid: Germany gave the U.S. British information. The kit shows GBR wherever it shows that marking.",
+  "`TOP SECRET/FGI GBR/NOFORN` over only `(//FGI S//NF)`: the card quotes the line with GBR in it, and the banner line Marque projects is `//FGI SECRET//NOFORN`.",
+]
+
+[scope]
+areas = ["kit.marking", "kit.copy", "kit.contract", "kit.state", "kit.pane"]
+paths = [
+  "packages/core/src/marking.ts",
+  "packages/core/src/types.ts",
+  "packages/core/src/native-wire.ts",
+  "packages/core/src/engine.ts",
+  "packages/kit/src/render.ts",
+  "packages/kit/src/kit.css",
+]
+rule_ids = []
+profiles = ["all"]
+applies_when = "A marking or message names a foreign owner, a part of a marking would be hidden from the person, or the History tab or take-back changes."
+excludes = []
+
+[[evidence]]
+kind = "direct_maintainer_conversation"
+url = "https://github.com/knitli/marque-dev/pull/4070"
+evidence_id = "knitli/marque-dev#4070"
+note = "On 25 December 2026 the maintainer was asked: \"The UI kit still hides concealed owners' names. Should it show them, like the engine now does?\" The answer was \"Yes\". The engine pull request quotes the maintainer's reasons, given the same day: \"that's a projection issue, not a fact issue\" and \"they're really not concealed.... we don't know who the concealed owner is... it was never a fact.\" Claude drafted this record from them."
+
+[lifecycle]
+supersedes = ["MD-0024"]
+superseded_by = []
+review_by = ""
+
+[enforcement]
+mode = "test"
+guards = [
+  "packages/core/test/engine.test.ts",
+  "packages/kit/test/marking.test.ts",
+  "packages/kit/test/dom/render.test.ts",
+]

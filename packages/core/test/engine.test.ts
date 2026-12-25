@@ -528,53 +528,47 @@ void test('the choices of a repair are held to their shape', async () => {
 
 const CONCEALED = page('TOP SECRET/FGI GBR/NOFORN', '(//FGI S//NF) One.');
 
-void test('a correction that hides a foreign owner is typed by the person, never offered or written', async () => {
+void test('an owner the document names is shown and offered beside a portion that conceals its source', async () => {
   const s = await Session.open(await tape('concealed'), CONCEALED);
-  const asked = s.review.doc.findings.filter((f) => f.asks);
-  assert.equal(asked.length, 2, 'the banner line at the top and at the bottom');
-  for (const q of asked) {
-    assert.deepEqual([said(q), q.asks!.free_answer, q.asks!.field?.format], [[], true, 'banner']);
-    assert.deepEqual([q.needs_person, q.marking], ['required', { as_written: null, shape: 'recognized' }]);
-    assert.match(q.says.text, /Type the whole marking\.$/);
-    assert.equal(q.anchor?.kind, 'page', 'a banner line is not a paragraph');
+  const lines = s.review.doc.findings.filter((f) => f.outcome.result);
+  assert.equal(lines.length, 2, 'the banner line at the top and at the bottom');
+  for (const f of lines) {
+    assert.equal(f.asks, null, 'nothing is left for the person to type');
+    assert.equal(f.marking?.as_written?.text, 'TOP SECRET/FGI GBR/NOFORN');
+    assert.match(f.says.text, /"TOP SECRET\/\/FGI GBR\/\/NOFORN"/);
+    assert.equal(f.outcome.result?.text, 'TOP SECRET//FGI GBR//NOFORN');
   }
-  assert.ok(!JSON.stringify(s.review.doc).includes('GBR'), 'no card names the owner');
-  assert.deepEqual([s.review.sure, s.review.edits], [[], {}]);
-  assert.equal(s.ready, false);
-  for (const q of asked) s.act(q.id, { free: '//FGI SECRET//NOFORN' });
-  await s.write();
+  // Written as the author meant it, the line is then brought to what the page supports, which names no owner.
+  for (let turn = 0; turn < 2; turn++) {
+    for (const id of s.review.sure) s.act(id, { apply: true });
+    for (const f of s.review.doc.findings.filter((x) => x.outcome.result)) s.act(f.id, { apply: true });
+    await s.write();
+  }
   assert.equal(s.text, page('//FGI SECRET//NOFORN', '(//FGI S//NF) One.'));
   assert.equal(s.ready, true);
 });
 
-void test('a banner line whose correction hides an owner is asked about too', async () => {
-  const s = await Session.open(await tape('concealed'), page('SECRET//FGI GBR//NF', '(//FGI S//ZZQ) One.'));
-  const asked = s.review.doc.findings.filter((f) => f.asks?.field?.format === 'banner');
-  assert.equal(asked.length, 2);
-  assert.ok(!JSON.stringify(s.review.doc.findings).includes('GBR'));
-  assert.ok(!Object.values(s.review.edits).some((edits) => edits.some((e) => e.text.includes('█'))));
+void test('a German portion that holds British information is valid, and is left as written', async () => {
+  const portions = ['(//DEU S//FGI GBR//NF) One.', '(//FGI S//NF) Two.'];
+  const s = await Session.open(await tape('concealed'), page('//FGI SECRET//NOFORN', ...portions));
+  assert.deepEqual(
+    s.review.doc.findings.filter((f) => f.marking),
+    [],
+  );
+  assert.deepEqual([s.review.sure, s.review.edits, s.ready], [[], {}, true]);
 });
 
-void test('a masked correction is held to its shape', async () => {
+void test('a reply that still hides an owner is refused', async () => {
   const calls = await tape('concealed');
-  const with_ = (change: Record<string, unknown>): Promise<Session> =>
-    Session.open(
-      {
-        ...calls,
-        proposals: async (t, body) => {
-          const all = JSON.parse(await calls.proposals(t, body));
-          Object.assign(all.repairs[0], change);
-          return JSON.stringify(all);
-        },
-      },
-      CONCEALED,
-    );
-  const hidden = 'TOP SECRET//FGI █//NOFORN';
-  for (const bad of [{ masked: false }, { change: 'sure' }, { becomes: 'TOP SECRET//FGI//NOFORN' }])
-    await assert.rejects(with_(bad), /masked/, JSON.stringify(bad));
-  // Two owners hidden in the same place read the same, and neither is offered.
-  const s = await with_({ choices: [hidden, hidden] });
-  assert.deepEqual(said(s.review.doc.findings.find((f) => f.asks)!), []);
+  const hiding: EngineCalls = {
+    ...calls,
+    proposals: async (t, body) => {
+      const all = JSON.parse(await calls.proposals(t, body));
+      Object.assign(all.repairs[0], { change: 'needs_person', becomes: 'TOP SECRET//FGI █//NOFORN', masked: true });
+      return JSON.stringify(all);
+    },
+  };
+  await assert.rejects(Session.open(hiding, CONCEALED), TypeError);
 });
 
 void test('a marking with a hidden or look-alike character holds the document until it is typed again', async () => {
@@ -614,38 +608,31 @@ void test('a build that says who answered is read, and so is a warning about an 
   assert.ok(doc.findings.some((f) => /check this owner/.test(f.says.text)));
 });
 
-const HIDDEN_OWNER =
+const BESIDE_CONCEALED =
   'SECRET//FGI//NOFORN\n(S//FGI//NF) a.\nSECRET//FGI//NOFORN\n\fSECRET//FGI GBR//NOFORN\n(S//NF) b.\nSECRET//FGI GBR//NOFORN\n';
 
-void test('a question about owners the page conceals names none of them, and is still shown', async () => {
+void test('a question about an owner names it, also in a document that conceals a source', async () => {
   const calls = await tape('concealed-owner-question');
-  const { doc } = await Session.open(calls, HIDDEN_OWNER, { banner_style: 'document' });
-  const asked = doc.findings.filter((f) => /information\?/.test(f.says.text));
-  assert.ok(asked.length > 0);
-  for (const f of asked) {
-    assert.equal(f.needs_person, 'required');
-    assert.ok(!JSON.stringify([f.says, f.outcome]).includes('GBR'));
-  }
+  const { doc } = await Session.open(calls, BESIDE_CONCEALED, { banner_style: 'document' });
+  const asked = doc.findings.filter((f) => f.asks);
+  assert.deepEqual(
+    asked.map((f) => [f.asks!.text, f.needs_person]),
+    [['Does a portion on this page hold information from GBR?', 'required']],
+  );
+  assert.match(asked[0]!.says.text, /This banner line names GBR/);
 });
 
-void test('a question with no asks is refused when its owners are named', async () => {
+void test('a question with no asks is refused', async () => {
   const calls = await tape('concealed-owner-question');
   const said = JSON.parse(
     calls.check(
-      HIDDEN_OWNER,
+      BESIDE_CONCEALED,
       JSON.stringify({ ask: 'one', document: DOCUMENT, settings: { banner_style: 'document' } }),
     ) as string,
   );
-  const item = said.findings.items.find((f: { template: string }) => f.template === 'names_extra_owners');
   parseNativeCheckJson(JSON.stringify(said), 1 << 20);
-  const refused = (attention: unknown) => {
-    const changed = structuredClone(said);
-    changed.findings.items.find((f: { asks: unknown }) => f.asks === null).attention = attention;
-    assert.throws(() => parseNativeCheckJson(JSON.stringify(changed), 1 << 20), /a question without a person/);
-  };
-  refused(null);
-  refused({ ...item.attention, needs_person: 'none' });
-  item.facts.owners = ['GBR'];
+  const item = said.findings.items.find((f: { template: string }) => f.template === 'names_extra_owners');
+  item.asks = null;
   assert.throws(() => parseNativeCheckJson(JSON.stringify(said), 1 << 20), /a question with no asks/);
 });
 

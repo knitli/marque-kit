@@ -21,8 +21,8 @@ const withMarking = (visible: string, tokens: object[]) =>
   });
 const read = (wire: string) => parseNativeSourceMarkingV3Json(wire, LIMIT);
 
-void test('a source marking keeps its mask kinds distinct and carries no offsets', () => {
-  const tokens = [{ t: '', mask: { kind: 'concealed' } }, { t: 'S' }, { t: '', mask: { kind: 'unidentified' } }];
+void test('a source marking keeps its masks and carries no offsets', () => {
+  const tokens = [{ t: '', mask: { kind: 'unidentified' } }, { t: 'S' }, { t: '', mask: { kind: 'unidentified' } }];
   const parsed = read(withMarking('S', tokens));
   assert.equal(parsed.marking.text, 'S');
   assert.deepEqual(parsed.marking.layers[0]?.tokens, tokens);
@@ -36,7 +36,7 @@ void test('a source marking keeps its mask kinds distinct and carries no offsets
   assert.throws(() => read(edited((w) => (w.authorization = 'host_authorized'))), TypeError);
 });
 
-void test('an unidentified source token carries its letters as written; a concealed one never does', () => {
+void test('an unidentified source token carries its letters as written; no other mask is read', () => {
   const visible = '(S//REL TO USA, XYZ-CANARY)';
   const tokens = (kind: string) => [{ t: '(S//REL TO USA, ' }, { t: 'XYZ-CANARY', mask: { kind } }, { t: ')' }];
   const parsed = read(withMarking(visible, tokens('unidentified')));

@@ -344,7 +344,7 @@
   color: var(--mq-text-muted);
 }
 
-/* Findings and History (MD-0024): the chosen tab is underlined, the other muted. */
+/* Findings and History (MD-0028): the chosen tab is underlined, the other muted. */
 .mq-tabs {
   display: flex;
   gap: calc(var(--mq-unit) * 4);
@@ -1040,12 +1040,9 @@
   border-color: var(--mq-text-muted);
   color: var(--mq-text-muted);
 }
-/* Two masks, deliberately different. Unidentified bytes: Marque could not
-   read them, so it shows them as written, dotted and muted (or, with no
-   letters, their place and length as underscores). Concealed
-   codes: Marque read them and must not show them (FGI source concealment),
-   so it shows their place and length as blocks. Both carry a tooltip; both
-   copy as what is shown, never as the hidden bytes.                         */
+/* Unidentified bytes: Marque could not read them, so it shows them as
+   written, dotted and muted (or, with no letters, their place and length as
+   underscores). The mask carries a tooltip and copies as what is shown.     */
 .mq-mask {
   color: var(--mq-text-muted);
   letter-spacing: 0.04em;
@@ -1053,10 +1050,6 @@
   text-decoration-thickness: 1.5px;
   text-underline-offset: 3px;
   text-decoration-color: var(--mq-text-muted);
-  cursor: help;
-}
-.mq-conceal {
-  color: var(--mq-text-muted);
   cursor: help;
 }
 /* A token with help: dotted on hover and focus only, never at rest, so a

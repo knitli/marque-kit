@@ -339,18 +339,25 @@ describe('gold is must-act only', () => {
 
 describe('masks', () => {
   const text = '(S//REL TO USA, GBR)';
-  test('a concealed span is drawn as a mask, and its bytes are gone', () => {
-    const m = mark({ text, masks: [{ kind: 'concealed', span: [16, 19] }] });
+  test('an owner the document names is drawn in full in every form (MD-0028)', () => {
+    for (const form of ['full', 'folded', 'summary', 'diff'] as const) {
+      const m = mark('(//DEU S//FGI GBR//NF)', { form });
+      expect(m.textContent).toContain('FGI GBR');
+      expect(m.querySelector('.mq-mask')).toBeNull();
+    }
+  });
+  test('an unidentified span is drawn as a mask, and its bytes are gone', () => {
+    const m = mark({ text, masks: [{ kind: 'unidentified', span: [16, 19] }] });
     expect(m.textContent).not.toContain('GBR');
-    expect(m.querySelector('.mq-conceal')?.textContent).toBe('███');
+    expect(m.querySelector('.mq-mask')?.textContent).toBe('___');
   });
   test('mismatched tokens and covered fragment metadata do not escape visible, copy or accessible output', () => {
     const m = mark({
       text: 'PUBLIC HIDE END',
       layers: [{ tokens: [{ t: 'PUBLIC HIDE END-CANARY', help: 'CANARY-HELP' }] }],
-      masks: [{ kind: 'concealed', span: [7, 11] }],
+      masks: [{ kind: 'unidentified', span: [7, 11] }],
     });
-    expect(m.textContent).toBe('PUBLIC ████ END');
+    expect(m.textContent).toBe('PUBLIC ____ END');
     expect(m.outerHTML).not.toContain('CANARY');
     expect(m.outerHTML).not.toContain('HIDE');
     expect(m.getAttribute('aria-label')).not.toContain('HIDE');
@@ -360,24 +367,24 @@ describe('masks', () => {
     const m = mark({
       text: 'PUBLIC HIDE END',
       layers: [{ tokens: [{ t: 'PUBLIC HIDE END', help: 'HIDE' }] }],
-      masks: [{ kind: 'concealed', span: [7, 11] }],
+      masks: [{ kind: 'unidentified', span: [7, 11] }],
     });
     expect(m.outerHTML).not.toContain('HIDE');
-    expect(m.textContent).toBe('PUBLIC ████ END');
+    expect(m.textContent).toBe('PUBLIC ____ END');
   });
   test('unbound inline mask suppresses ambiguous text', () => {
     const m = mark({
       text: 'PUBLIC SECRET END',
-      layers: [{ tokens: [{ t: 'PUBLIC ' }, { t: '', mask: { kind: 'concealed', len: 2 } }, { t: 'END' }] }],
+      layers: [{ tokens: [{ t: 'PUBLIC ' }, { t: '', mask: { kind: 'unidentified', len: 2 } }, { t: 'END' }] }],
       masks: [],
     });
     expect(m.outerHTML).not.toContain('SECRET');
     expect(m.dataset.text).toBe('');
   });
   test('a mask with neither span nor layer is drawn at the end, and kept in the plain text', () => {
-    const m = mark({ text, masks: [{ kind: 'concealed', len: 3 }] });
-    expect(m.querySelector('.mq-conceal')?.textContent).toBe('███');
-    expect(masked({ text, masks: [{ kind: 'concealed', len: 3 }] })).toBe(`${text}███`);
+    const m = mark({ text, masks: [{ kind: 'unidentified', len: 3 }] });
+    expect(m.querySelector('.mq-mask')?.textContent).toBe('___');
+    expect(masked({ text, masks: [{ kind: 'unidentified', len: 3 }] })).toBe(`${text}___`);
   });
 });
 
@@ -920,7 +927,7 @@ describe('the undo window (MD-0023)', () => {
     await redraw();
     expect(radios().some((input) => input.checked)).toBe(false);
     const result = reading.result!;
-    reading.result = { ...result, masks: [{ kind: 'concealed', span: [1, 2] }] };
+    reading.result = { ...result, masks: [{ kind: 'unidentified', span: [1, 2] }] };
     target.outcome.readings = [reading];
     await redraw();
     choose(0);
@@ -929,7 +936,7 @@ describe('the undo window (MD-0023)', () => {
     done();
   });
 
-  test('a re-lint that conceals a code in the answer masks it in the strip too', async () => {
+  test('a re-lint that masks a part of the answer masks it in the strip too', async () => {
     const { root, p, answer, done } = setup();
     const evaluationBasis: EvaluationBasis = {
       sourceRevisions: { memo: 'r1' },
@@ -950,7 +957,7 @@ describe('the undo window (MD-0023)', () => {
     await answer();
     const r = f(P3).outcome!.readings![0]!.result!;
     const at = r.text.indexOf('AUS');
-    const result = { ...r, masks: [{ kind: 'concealed' as const, span: [at, at + 3] as [number, number] }] };
+    const result = { ...r, masks: [{ kind: 'unidentified' as const, span: [at, at + 3] as [number, number] }] };
     const settled = {
       ...f(P3),
       evaluationBasis,
@@ -963,7 +970,7 @@ describe('the undo window (MD-0023)', () => {
       doc: { ...memo, findings: memo.findings.map((x) => (x.id === P3 ? settled : x)) },
       linted: p.state.log.length,
     });
-    expect(strip(root)?.querySelector('.mq-conceal')).toBeTruthy();
+    expect(strip(root)?.querySelector('.mq-mask')).toBeTruthy();
     expect(strip(root)?.querySelector('.mq-l')?.textContent).not.toContain('AUS');
     done();
   });
@@ -1589,7 +1596,7 @@ describe('host-acknowledged append', () => {
   });
 });
 
-describe('History (MD-0024)', () => {
+describe('History (MD-0028)', () => {
   const setup = () => {
     const box = document.createElement('div'),
       root = document.createElement('div');

@@ -43,21 +43,21 @@ const toks = tokens(layers(long)[1]!);
 assert.equal(toks.filter((t) => /^[A-Z]{3},? ?\)?$/.test(t)).length, 25, '25 codes');
 assert.equal(layers(long).join(''), long, 'round-trips');
 assert.equal(spoken('(S//REL TO USA, GBR)'), 'S, REL TO, U-S-A, G-B-R');
-// A concealed span the tokens still carry is never said: only that a source is concealed.
+// A masked span the tokens still carry is never said: only how many characters Marque could not identify.
 const hidden: Marking = {
   text: '(S//FGI AUS//NF)',
   layers: [{ tokens: [{ t: '(S' }] }, { tokens: [{ t: '//FGI ' }, { t: 'AUS' }] }, { tokens: [{ t: '//NF)' }] }],
-  masks: [{ kind: 'concealed', span: [8, 11] }],
+  masks: [{ kind: 'unidentified', span: [8, 11] }],
 };
-assert.equal(spoken(hidden).includes('A-U-S'), false, 'concealed code not spoken');
-assert.equal(spoken(hidden), 'S, F-G-I, source concealed, NF');
+assert.equal(spoken(hidden).includes('A-U-S'), false, 'masked code not spoken');
+assert.equal(spoken(hidden), 'S, F-G-I, 3 characters not identified, NF');
 // Spans are UTF-8 bytes: text before the mask that isn't ASCII doesn't shift it onto another token.
 const wide: Marking = {
   text: '(S//éééé AUS//NF)',
   layers: [{ tokens: [{ t: '(S' }] }, { tokens: [{ t: '//éééé ' }, { t: 'AUS' }] }, { tokens: [{ t: '//NF)' }] }],
-  masks: [{ kind: 'concealed', span: [13, 16] }],
+  masks: [{ kind: 'unidentified', span: [13, 16] }],
 };
-assert.equal(spoken(wide).includes('A-U-S'), false, 'byte span conceals AUS');
+assert.equal(spoken(wide).includes('A-U-S'), false, 'byte span masks AUS');
 assert.equal(spoken(wide).includes('NF'), true, 'and only AUS');
 // A span through part of a token keeps the rest of it, and the mask is said where it stands.
 const part: Marking = {
@@ -66,32 +66,35 @@ const part: Marking = {
   masks: [{ kind: 'unidentified', span: [12, 13] }],
 };
 assert.equal(spoken(part), 'S, REL TO, U, 1 character not identified, A');
+// An owner the document names is drawn and said like any other token (MD-0028).
+assert.equal(masked('(//DEU S//FGI GBR//NF)'), '(//DEU S//FGI GBR//NF)');
+assert.equal(spoken('(//DEU S//FGI GBR//NF)'), 'D-E-U, S, F-G-I, G-B-R, NF');
 // As plain text (a receipt label), the mask is drawn and the bytes it covers never are.
-assert.equal(masked(hidden), '(S//FGI ███//NF)');
+assert.equal(masked(hidden), '(S//FGI ___//NF)');
 assert.equal(masked(part), '(S//REL TO U_A)');
 // Inconsistent producer tokens never override the source text or its span masks.
 const mismatch: Marking = {
   text: 'PUBLIC HIDE END',
   layers: [{ tokens: [{ t: 'PUBLIC HIDE END-CANARY', help: 'CANARY-HELP' }] }],
-  masks: [{ kind: 'concealed', span: [7, 11] }],
+  masks: [{ kind: 'unidentified', span: [7, 11] }],
 };
-assert.equal(masked(mismatch), 'PUBLIC ████ END');
+assert.equal(masked(mismatch), 'PUBLIC ____ END');
 assert.ok(!spoken(mismatch).includes('CANARY'));
 const inline: Marking = {
   text: 'PUBLIC END',
-  layers: [{ tokens: [{ t: 'PUBLIC ' }, { t: '', mask: { kind: 'concealed', len: 2 } }, { t: 'END' }] }],
+  layers: [{ tokens: [{ t: 'PUBLIC ' }, { t: '', mask: { kind: 'unidentified', len: 2 } }, { t: 'END' }] }],
   masks: [],
 };
-assert.equal(masked(inline), 'PUBLIC ██END');
-assert.ok(spoken(inline).includes('source concealed'));
+assert.equal(masked(inline), 'PUBLIC __END');
+assert.ok(spoken(inline).includes('2 characters not identified'));
 const both: Marking = {
   ...inline,
   text: 'PUBLIC HIDE END',
   layers: [{ tokens: [{ t: 'PUBLIC HIDE ' }, { t: '', mask: { kind: 'unidentified', len: 2 } }, { t: 'END' }] }],
-  masks: [{ kind: 'concealed', span: [7, 11] }],
+  masks: [{ kind: 'unidentified', span: [7, 11] }],
 };
-assert.equal(masked(both), 'PUBLIC ████ __END');
-assert.ok(spoken(both).includes('source concealed'));
+assert.equal(masked(both), 'PUBLIC ____ __END');
+assert.ok(spoken(both).includes('4 characters not identified'));
 assert.ok(spoken(both).includes('2 characters not identified'));
 const ambiguous: Marking = { ...inline, text: 'PUBLIC SECRET END' };
 assert.ok(!masked(ambiguous).includes('SECRET'));
@@ -99,14 +102,14 @@ assert.ok(!spoken(ambiguous).includes('SECRET'));
 const invalid: Marking = {
   text: 'éSECRET',
   layers: [{ tokens: [{ t: 'éSECRET' }] }],
-  masks: [{ kind: 'concealed', span: [1, 3] }],
+  masks: [{ kind: 'unidentified', span: [1, 3] }],
 };
 assert.ok(!masked(invalid).includes('SECRET'));
 assert.ok(!spoken(invalid).includes('SECRET'));
 const malformedSpan = {
   text: 'SECRET',
   layers: [{ tokens: [{ t: 'SECRET' }] }],
-  masks: [{ kind: 'concealed', span: 'bad' }],
+  masks: [{ kind: 'unidentified', span: 'bad' }],
 } as unknown as Marking;
 assert.ok(!masked(malformedSpan).includes('SECRET'));
 assert.ok(!spoken(malformedSpan).includes('SECRET'));

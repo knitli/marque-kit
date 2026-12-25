@@ -4,7 +4,7 @@
 schema = 1
 id = "MD-0024"
 title = "History lists every act, newest first, and the answer still in force can be taken back"
-status = "active"
+status = "superseded"
 decided_at = 2026-10-25
 recorded_at = 2026-10-25
 authority = "direct"
@@ -31,7 +31,7 @@ note = "Row 24 of the kit's decision table, as first recorded."
 
 [lifecycle]
 supersedes = []
-superseded_by = []
+superseded_by = ["MD-0028"]
 review_by = ""
 
 [enforcement]
