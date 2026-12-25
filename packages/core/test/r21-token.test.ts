@@ -25,7 +25,7 @@ const one: EvaluationBasis = {
       kind: 'reading',
       reading: {
         reading: 'candidate',
-        result: { text: '(S//SECRET_A)', masks: [{ kind: 'concealed', span: [4, 12] }] },
+        result: { text: '(S//SECRET_A)', masks: [{ kind: 'unidentified', span: [4, 12] }] },
       },
     },
   },
@@ -43,7 +43,10 @@ const inline = {
       kind: 'reading' as const,
       reading: {
         reading: 'masked',
-        result: { text: '(S)', layers: [{ tokens: [{ t: '(S)' }, { t: '', mask: { kind: 'concealed' as const } }] }] },
+        result: {
+          text: '(S)',
+          layers: [{ tokens: [{ t: '(S)' }, { t: '', mask: { kind: 'unidentified' as const } }] }],
+        },
       },
     },
   },

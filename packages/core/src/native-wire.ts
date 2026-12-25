@@ -379,8 +379,7 @@ function sourceMarking(x: unknown): Marking {
       const token = keys(raw, ['t', 'mask'], `source marking.tokens[${index}]`);
       const letters = str(token.t, `source marking.tokens[${index}].t`);
       const maskObject = keys(token.mask, ['kind'], `source marking.tokens[${index}].mask`);
-      const mask: Mask = { kind: oneOf(maskObject.kind, ['concealed', 'unidentified'] as const, 'mask.kind') };
-      if (letters !== '' && mask.kind !== 'unidentified') fail('source marking mask token');
+      const mask: Mask = { kind: oneOf(maskObject.kind, ['unidentified'] as const, 'mask.kind') };
       visiblePieces.push(letters);
       tokens.push({ t: letters, mask });
     } else {
@@ -1536,11 +1535,6 @@ function findingCitation(x: unknown, where: string): NativeFindingCitation {
   if (!short.trim()) fail(`${where}.short`);
   return { source: oneOf(o.source, ['capco_2016'] as const, `${where}.source`), section, page, short };
 }
-/** A question about owners the page conceals can't name them, so it has no `asks`: the person edits the text instead. */
-const ownersConcealed = (facts: unknown): boolean => {
-  const { owners } = facts as { owners?: unknown };
-  return Array.isArray(owners) && owners.length > 0 && owners.every((owner) => owner === '█');
-};
 function markingFinding(x: unknown, where: string, bound: string, mode?: NativeDeploymentMode): NativeMarkingFinding {
   const names = ['lane', 'template', 'severity', 'attention', 'anchor', 'says', 'proposed_level', 'facts', 'asks'];
   if (Object.hasOwn(object(x, where), 'citation')) names.push('citation');
@@ -1595,11 +1589,7 @@ function markingFinding(x: unknown, where: string, bound: string, mode?: NativeD
       if (person !== 'none') fail(`${where}.asks a person in Sentry mode`);
     } else if (answer === 'present_or_absent' ? person !== 'optional' && person !== 'required' : person !== 'required')
       fail(`${where}.asks without a person`);
-  } else if (expected && scopeId !== null) {
-    if (!ownersConcealed(o.facts)) fail(`${where}: a question with no asks`);
-    if (attention?.needs_person !== (mode === 'sentry' ? 'none' : 'required'))
-      fail(`${where}: a question without a person`);
-  }
+  } else if (expected && scopeId !== null) fail(`${where}: a question with no asks`);
   return {
     lane,
     template,
@@ -2379,17 +2369,11 @@ const CHANGES = ['sure', 'needs_person', 'none', 'after_portions'] as const;
  * line; `after_portions`, put the portions in first, then ask again.
  */
 export type NativeChange = (typeof CHANGES)[number];
-/** What the engine writes in place of a foreign owner the page conceals. */
-export const NATIVE_MASK = '█';
-/**
- * One text to write over a span of the document. An empty span is a place to insert at. With `masked`, `becomes` shows
- * `█` where the page conceals a foreign owner: it is never written, and a person types the marking instead.
- */
+/** One text to write over a span of the document. An empty span is a place to insert at. */
 export type NativeEdit = {
   span: NativeFindingSpan;
   change: 'sure' | 'needs_person';
   becomes: string;
-  masked?: true;
 };
 /**
  * A marking written so Marque could not read it as it stands. With `needs_person`, `choices` lists what it may have
@@ -2405,7 +2389,7 @@ export type NativeProposals = {
   repairs: NativeRepair[];
   portions: { span: NativeFindingSpan; change: NativeChange; marking: NativeSourceMarkingViewV3 }[];
   banners: {
-    lines: { span: NativeFindingSpan; change: NativeChange; becomes?: string; masked?: true }[];
+    lines: { span: NativeFindingSpan; change: NativeChange; becomes?: string }[];
     banner: NativePageBannerView;
   }[];
   authority: NativeEdit[];
@@ -2422,21 +2406,12 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
     ['withheld', 'repairs', 'portions', 'banners', 'authority', 'banner_edges', ...askKey(reply)],
     where,
   );
-  // `masked` says that the text can't be written, so it stands only on one that hides an owner and waits for a person.
-  const masked = (row: Record<string, unknown>, at: string): { masked?: true } => {
-    if (!('masked' in row)) return {};
-    const holds = row.masked === true && row.change === 'needs_person' && String(row.becomes).includes(NATIVE_MASK);
-    if (!holds) fail(`${at}.masked`);
-    return { masked: true };
-  };
   const edit = (raw: unknown, at: string, more: string[] = []): NativeEdit => {
-    const row = object(raw, at);
-    const e = keys(raw, ['span', 'change', 'becomes', ...('masked' in row ? ['masked'] : []), ...more], at);
+    const e = keys(raw, ['span', 'change', 'becomes', ...more], at);
     return {
       span: findingSpan(e.span, `${at}.span`),
       change: oneOf(e.change, ['sure', 'needs_person'] as const, `${at}.change`),
       becomes: str(e.becomes, `${at}.becomes`),
-      ...masked(row, at),
     };
   };
   const edits = (x: unknown, at: string): NativeEdit[] => arr(x, at).map((raw, i) => edit(raw, `${at} ${i}`));
@@ -2446,9 +2421,7 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
     const e: NativeRepair = edit(raw, at, more);
     if ('choices' in row) {
       const choices = arr(row.choices, `${at}.choices`).map((c) => str(c, `${at}.choices`));
-      // Two choices that differ only in the owner they hide read the same.
-      const open = choices.filter((c) => !c.includes(NATIVE_MASK));
-      const several = new Set(open).size === open.length && choices.length >= 1 && choices.length <= MAX_CHOICES;
+      const several = new Set(choices).size === choices.length && choices.length >= 1 && choices.length <= MAX_CHOICES;
       if (!several) fail(`${at}.choices`);
       e.choices = choices;
     }
@@ -2483,14 +2456,11 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
           const row = object(r, `${at}.line ${n}`);
           const change = oneOf(row.change, CHANGES, `${at}.line ${n}.change`);
           const writes = change === 'sure' || change === 'needs_person';
-          const hides = 'masked' in row ? ['masked'] : [];
-          const l = keys(r, ['span', 'change', ...(writes ? ['becomes', ...hides] : [])], `${at}.line ${n}`);
+          const l = keys(r, ['span', 'change', ...(writes ? ['becomes'] : [])], `${at}.line ${n}`);
           return {
             span: findingSpan(l.span, `${at}.line ${n}.span`),
             change,
-            ...(writes
-              ? { becomes: str(l.becomes, `${at}.line ${n}.becomes`), ...masked(row, `${at}.line ${n}`) }
-              : {}),
+            ...(writes ? { becomes: str(l.becomes, `${at}.line ${n}.becomes`) } : {}),
           };
         }),
         banner: parseNativePageBannerJson(JSON.stringify(object(b.banner, at)), maxBytes),

@@ -15,7 +15,6 @@
 import { hasUnpairedSurrogate } from './marking.ts';
 import {
   answersFor,
-  NATIVE_MASK,
   parseNativeCheckJson,
   parseNativeProposalsJson,
   usInformationAnswerFor,
@@ -276,8 +275,6 @@ const LIST_LEAD = /^(?:\(?\d{1,3}[.)]|[-*•])[ \t]+/;
 const PORTION: AskField = { type: 'marking', format: 'portion', hint: '(S//NF)' };
 const BANNER: AskField = { type: 'marking', format: 'banner', hint: 'SECRET//NOFORN' };
 const reading = (text: string, asserts: Asserts): Reading => ({ reading: text, asserts: { ...asserts } });
-/** A text that hides a foreign owner is not one to write: a person types it. */
-const hides = (text: string): boolean => text.includes(NATIVE_MASK);
 const LEAVE_IT = reading('I checked it. Leave it as it is written.', { says: 'sign_off' });
 
 const CAB_LABEL: Record<NativeAuthorityLine, string> = {
@@ -302,17 +299,15 @@ const WITHHELD: Record<NonNullable<NativeProposals['withheld']>, string> = {
 type AnyAnswer = NativeHoldAnswer | NativeUsInformationAnswer;
 /**
  * Whether the engine took exactly the answers it was sent, or with `some`, none but those. `placed` compares the
- * marking each is about too. An owner the page conceals comes back masked.
+ * marking each is about too.
  */
 function sameAnswers(took: readonly AnyAnswer[], sent: readonly AnyAnswer[], placed: boolean, some = false): boolean {
   const left = [...sent];
-  const masked = (a: AnyAnswer): boolean => 'item' in a && a.item.value === NATIVE_MASK;
   const same = (a: AnyAnswer, b: AnyAnswer): boolean =>
     a.answer === b.answer &&
     (!placed || a.scope_id === b.scope_id) &&
-    (!('item' in a) || ('item' in b && a.item.kind === b.item.kind && (masked(a) || a.item.value === b.item.value)));
-  // Those that name their item are matched first, so a masked one takes only what is left.
-  for (const a of [...took].sort((x, y) => Number(masked(x)) - Number(masked(y)))) {
+    (!('item' in a) || ('item' in b && a.item.kind === b.item.kind && a.item.value === b.item.value));
+  for (const a of took) {
     const at = left.findIndex((b) => same(a, b));
     if (at < 0) return false;
     left.splice(at, 1);
@@ -532,23 +527,12 @@ class Reader {
     for (const r of take((x) => x.asks !== null)) this.rowQuestion(r);
     for (const r of take((x) => x.severity === 'critical')) this.critical(r);
     const asked = [...this.questions.values()].flatMap((q) => q.places);
-    const masked = [...this.offered.repairs, ...this.offered.banners.flatMap((b) => b.lines)].filter((x) =>
-      hides(x.becomes ?? ''),
-    );
-    for (const x of masked) {
-      const at = spanOf(x.span);
-      if (!asked.some((p) => overlaps(p, at)))
-        this.concealed(
-          at,
-          take((r) => overlaps(at, spanOf(r.anchor.span))),
-        );
-    }
     for (const x of this.offered.repairs) {
       const at = spanOf(x.span);
-      if (x.change === 'needs_person' && !masked.includes(x) && !asked.some((p) => overlaps(p, at)))
+      if (x.change === 'needs_person' && !asked.some((p) => overlaps(p, at)))
         this.damaged(
           at,
-          (x.choices ?? [x.becomes]).filter((text) => !hides(text)),
+          x.choices ?? [x.becomes],
           take((r) => r.lane === 'portion' && overlaps(at, spanOf(r.anchor.span))),
         );
     }
@@ -724,36 +708,6 @@ class Reader {
     unread.forEach((r, i) => made.rows.set(i ? `row ${i}` : 'row', r));
   }
 
-  /**
-   * A marking whose correction would name an owner that its page conceals. The engine sends `█` in place of the owner,
-   * so there is no text to offer: the person types the marking. The card doesn't quote the old one, which names it.
-   */
-  private concealed(s: Span, rows: readonly NativeMarkingFinding[]): void {
-    const unread = rows.filter((r) => r.template === 'unread');
-    const made = this.question(
-      rows[0]?.template ?? 'concealed_owner',
-      s,
-      {
-        kind: 'portion_marking',
-        text: 'What should this marking say?',
-        says: said(
-          rows,
-          [
-            sentences(rows),
-            "Marque can't write this marking for you without naming an owner that this page conceals. Type the whole marking.",
-          ]
-            .filter(Boolean)
-            .join(' '),
-        ),
-        options: unread.length ? [LEAVE_IT] : [],
-        field: this.fieldAt(s),
-      },
-      unread.length ? this.unreadAttention() : { ...attention(rows), needs_person: 'required' },
-      [s],
-      null,
-    );
-    unread.forEach((r, i) => made.rows.set(i ? `row ${i}` : 'row', r));
-  }
   /** A banner line has its line to itself and no parentheses around it; a portion marking starts a paragraph. */
   private fillsLine(s: Span): boolean {
     const { all } = this.bytes;
@@ -806,8 +760,7 @@ class Reader {
   }
 
   private proposal(p: NativeProposals['portions'][number]['marking']['proposed']): MarkingInput | null {
-    // A masked owner has no text to write.
-    return p.outcome === 'generated' && !hides(p.text) ? { text: p.text, layers: p.layers, masks: [] } : null;
+    return p.outcome === 'generated' ? { text: p.text, layers: p.layers, masks: [] } : null;
   }
 
   private corrections(take: (test: (r: NativeMarkingFinding) => boolean) => NativeMarkingFinding[]): void {
@@ -815,7 +768,7 @@ class Reader {
     const busy = (s: Span): boolean => asked.some((q) => q.places.some((p) => overlaps(p, s)));
     const add = (key: string, s: Span, becomes: MarkingInput, sure: boolean, fallback: string): void => {
       // An offer of what is already written would never be done.
-      if (busy(s) || hides(becomes.text) || becomes.text === this.bytes.slice(s.start, s.end)) return;
+      if (busy(s) || becomes.text === this.bytes.slice(s.start, s.end)) return;
       const rows = take((r) => {
         const at = spanOf(r.anchor.span);
         return s.start === s.end
@@ -967,7 +920,7 @@ class Reader {
       const line =
         proposed.outcome === 'generated' ? { text: proposed.text, layers: proposed.layers, masks: [] } : null;
       const id = target.level === 'page' ? `banner-page-${page}` : 'banner';
-      const writes = absent && line && !hides(line.text);
+      const writes = absent && line;
       if (writes && target.level === 'page') this.edits[id] = this.bannerEdits(id, page, line.text);
       else if (writes && this.pages.length === 0) this.edits[id] = this.bannerEdits(id, 1, line.text);
       const where = many ? `Page ${page}` : 'This page';

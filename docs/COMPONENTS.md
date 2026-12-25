@@ -40,7 +40,7 @@ v0.3 · T1–T5
 2
 Marking
 the text primitive
-A marking rendered verbatim in OCR-B, never wrapped or dimmed, with derived / review / plain states. The kit adds what Knitli's lacks: a masked region for bytes Marque couldn't identify ((TS//______//REL TO USA, KOR, ___)), FGI source concealment, and a per-token hover target for tier-1 help.
+A marking rendered verbatim in OCR-B, never wrapped or dimmed, with derived / review / plain states. The kit adds what Knitli's lacks: a masked region for bytes Marque couldn't identify ((TS//______//REL TO USA, KOR, ___)), and a per-token hover target for tier-1 help.
 marking.as_written · .shape · outcome.result
 Marking (base)
 v1 · C2
@@ -144,7 +144,7 @@ Cross-cutting, not components: keyboard focus order and live-region announcement
 ---
 
 ## Marking — the text primitive
-Component 2. Everything else in the kit renders markings through this. Four states, three sizes, two masks, help on every token, and the fit and long-marking rules from T3 and T5 — in both themes.
+Component 2. Everything else in the kit renders markings through this. Four states, three sizes, one mask, help on every token, and the fit and long-marking rules from T3 and T5 — in both themes.
 
 States · light
 (S//REL TO USA, GBR)plain — as written or as read
@@ -165,27 +165,27 @@ Sizes
 (S//REL TO USA, GBR)sm · 13.5px · the default, in cards and options
 SECRET//FGI AUS GBR//NOFORNmd · 16.5px · a banner in the status strip; stacks like any other
 What this component is
-The text primitive every other component uses. It renders a marking verbatim in the mark font — never wrapped inside a token, never dimmed, never truncated — and carries four states, three sizes, two masks, and help on each token. It reads the marking as layers and tokens from the engine; it never parses a string. Copy yields the plain marking (minus masked bytes).
+The text primitive every other component uses. It renders a marking verbatim in the mark font — never wrapped inside a token, never dimmed, never truncated — and carries four states, three sizes, one mask, and help on each token. It reads the marking as layers and tokens from the engine; it never parses a string. Copy yields the plain marking (minus masked bytes).
 
 Props
 1marking — layered tokens (what the engine emits), or a string for the host's own text.
 2state — plain · derived · review · unverified.
 3size — xs · sm · md. Floors apply; density never changes these.
 4form — full · folded · summary · diff (see T5). Default full; stacks itself when it must wrap.
-5masks — unidentified spans and concealed codes arrive from the engine as typed regions; the kit draws them, never decides them.
+5masks — unidentified spans arrive from the engine as typed regions; the kit draws them, never decides them.
 6help — token ids resolved against the vocabulary for tier-1 tooltips and the spoken form.
-Two masks · light
+The mask · light
 (TS//__________________//REL TO USA, KOR, _____)Unidentified. Marque could not read these bytes. It shows where they are and how long they are, as underscores — never the bytes. The recognized tokens around them are shown in full. Hover: "18 characters Marque couldn't identify."
-(//FGI ███ S//REL TO USA, GBR)Concealed. Marque read the owner code and must not show it: the source is concealed under the manual's FGI rules. Blocks, one per character, everywhere the marking appears — before-image, result, every reading. Only the presence of FGI is disclosed. Hover: "Source concealed."
-(//FGI S//REL TO USA, GBR)What Marque writes when the source must stay concealed: FGI with no code. That is a lawful marking, not a mask, so it is set plainly.
-Two masks · dark
+(//DEU S//FGI GBR//NF)Owners the document names are shown like any other token, everywhere the marking appears, also when another portion on the page conceals its source (MD-0028).
+(//FGI S//REL TO USA, GBR)FGI with no code. Marque doesn't know who the owner is, so there is nothing to hide. That is a lawful marking, not a mask, so it is set plainly.
+The mask · dark
 (TS//__________________//REL TO USA, KOR, _____)Unidentified. Marque could not read these bytes. It shows where they are and how long they are, as underscores — never the bytes. The recognized tokens around them are shown in full. Hover: "18 characters Marque couldn't identify."
-(//FGI ███ S//REL TO USA, GBR)Concealed. Marque read the owner code and must not show it: the source is concealed under the manual's FGI rules. Blocks, one per character, everywhere the marking appears — before-image, result, every reading. Only the presence of FGI is disclosed. Hover: "Source concealed."
-(//FGI S//REL TO USA, GBR)What Marque writes when the source must stay concealed: FGI with no code. That is a lawful marking, not a mask, so it is set plainly.
-Why two masks
-Underscores say "we couldn't read this"; blocks say "we read this and may not show it." A classifier needs to tell those apart at a glance: the first means the document has a problem, the second means Marque is doing its job. Both are drawn the same way on every surface — in the card, in the row, in the receipt, in print — because a mask that appears in one place and not another is a leak.
+(//DEU S//FGI GBR//NF)Owners the document names are shown like any other token, everywhere the marking appears, also when another portion on the page conceals its source (MD-0028).
+(//FGI S//REL TO USA, GBR)FGI with no code. Marque doesn't know who the owner is, so there is nothing to hide. That is a lawful marking, not a mask, so it is set plainly.
+Why one mask
+Underscores say "we couldn't read this": the document has a problem. There is no second mask for "we read this and may not show it." The owner's name is already in the document the reader has open, so hiding it on a card protects nothing and makes the card harder to act on. The mask is drawn the same way on every surface: in the card, in the row, in the receipt, in print.
 
-Engine side. Masks must arrive as typed regions on the layered marking (kind: unidentified · concealed; span; length), not as pre-rendered underscores in a string — otherwise a marking that legitimately contains underscores is indistinguishable from a mask. Logged.
+Engine side. Masks must arrive as typed regions on the layered marking (kind: unidentified; span; length), not as pre-rendered underscores in a string — otherwise a marking that legitimately contains underscores is indistinguishable from a mask. Logged.
 
 Help on a token · light
 (S//REL TO USA, FVEY)
@@ -1382,7 +1382,7 @@ What this is
 The audit stream, rendered for a person: what changed, by whom, when, under which rule — including the question that was asked, the advisory that was declined, and the override that was kept and reported. Every line is a marking, a place, a rule, a time and an actor. No document text appears, because none is in the audit: the receipt is content-ignorant by construction, not by redaction.
 
 Rules
-1Markings verbatim, with the arrow drawn in CSS. Masked and concealed regions appear exactly as they do in the pane.
+1Markings verbatim, with the arrow drawn in CSS. Masked regions appear exactly as they do in the pane.
 2Two actors, named plainly. "Marque" for the engine's own determinations; the classifier's id for decisions, values and overrides; "host" for what the host did at finalize. Each line also says the kind of act: determined, derived, decision, override.
 3The override is a first-class line, bold "reported", and it stays in the receipt no matter how quiet the pane was about it.
 4Verifiable. The session root is the stream's hash; Verify recomputes it and checks the signature with no engine and no key custody. Print is the paper form.

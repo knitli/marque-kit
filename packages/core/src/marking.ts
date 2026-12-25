@@ -147,20 +147,15 @@ function matchesText(layers: Layer[], text: string): boolean {
   let at = 0;
   for (const layer of layers) {
     for (const token of layer.tokens) {
-      if (
-        hasUnpairedSurrogate(token.t) ||
-        !text.startsWith(token.t, at) ||
-        (token.mask && token.t !== '' && !lettered(token))
-      )
-        return false;
+      if (hasUnpairedSurrogate(token.t) || !text.startsWith(token.t, at)) return false;
       at += token.t.length;
     }
   }
   return at === text.length;
 }
 
-/** An unidentified token that carries its letters as written. A concealed token never does. */
-export const lettered = (token: Token): boolean => token.mask?.kind === 'unidentified' && token.t !== '';
+/** An unidentified token that carries its letters as written. */
+export const lettered = (token: Token): boolean => token.mask !== undefined && token.t !== '';
 
 function placeholder(mask: Mask, length = mask.len): Token {
   const len = length !== undefined && Number.isSafeInteger(length) && length >= 0 ? length : undefined;
@@ -284,11 +279,9 @@ export function masked(marking: MarkingLike): string {
 /** The layer a mask without a span is drawn at the end of: its own, else the last. */
 const layerOf = (m: Marking, mask: Mask): number => mask.layer ?? m.layers.length - 1;
 const shown = (t: Token): string => (t.mask && !lettered(t) ? glyphs(t.mask) : t.t);
-const glyphs = (mask: Mask): string => {
-  const glyph = mask.kind === 'concealed' ? '█' : '_';
-  // A long withheld region is represented by a single mark, with its count in the accessible label.
-  return mask.len === undefined || mask.len > 4096 ? glyph : glyph.repeat(Math.max(1, mask.len));
-};
+// A long withheld region is represented by a single mark, with its count in the accessible label.
+const glyphs = (mask: Mask): string =>
+  mask.len === undefined || mask.len > 4096 ? '_' : '_'.repeat(Math.max(1, mask.len));
 
 /* ── the structure ─────────────────────────────────────────────────────── */
 
@@ -311,18 +304,16 @@ const addClass = (n: MarkNode, cls: string): void => {
   else n.attrs.unshift(['class', cls]);
 };
 const maskNode = (mask: Mask, letters = ''): MarkNode => {
-  const s = node('span', mask.kind === 'concealed' ? 'mq-conceal' : 'mq-mask', letters || glyphs(mask));
+  const s = node('span', 'mq-mask', letters || glyphs(mask));
   s.attrs.push(
     ['tabindex', '0'],
     [
       'title',
-      mask.kind === 'concealed'
-        ? 'Source concealed.'
-        : letters
-          ? 'Marque could not identify this part of the marking.'
-          : mask.len === undefined
-            ? 'Marque could not identify this marking token.'
-            : `${chars(mask.len)} Marque could not identify.`,
+      letters
+        ? 'Marque could not identify this part of the marking.'
+        : mask.len === undefined
+          ? 'Marque could not identify this marking token.'
+          : `${chars(mask.len)} Marque could not identify.`,
     ],
   );
   return s;
@@ -430,7 +421,7 @@ function summary(m: Marking, root: MarkNode): MarkNode {
       L.kids.push(node('span', 'mq-count', `${strip(codes[0]!)}…${strip(codes[codes.length - 1]!)} · ${codes.length}`));
       if (closing) L.kids.push(closing);
     } else {
-      // An unidentified or concealed part keeps its mask node, so it never reads as a recognized marking.
+      // An unidentified part keeps its mask node, so it never reads as a recognized marking.
       let run = '';
       for (const t of layer.tokens) {
         if (!t.mask) {
@@ -494,11 +485,7 @@ export function spoken(marking: MarkingLike, vocab: SpokenVocab = {}): string {
   const words: string[] = [];
   // Masks are said as what they are, never as what they cover: in place, or at the end for one given by layer.
   const said = (mask: Mask): string =>
-    mask.kind === 'concealed'
-      ? 'source concealed'
-      : mask.len === undefined
-        ? 'not identified'
-        : `${chars(mask.len)} not identified`;
+    mask.len === undefined ? 'not identified' : `${chars(mask.len)} not identified`;
   for (const layer of m.layers)
     for (const token of layer.tokens) {
       const { t, mask } = token;

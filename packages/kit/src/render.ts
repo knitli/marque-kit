@@ -1313,7 +1313,7 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
     p.append(ro);
   }
 
-  // Once anything is done, it can be looked back on: the findings or the History (MD-0024).
+  // Once anything is done, it can be looked back on: the findings or the History (MD-0028).
   const out = host.log?.length ? tabbed(p, host) : p;
   const findings = !host.log?.length || host.tab !== 'history';
   const notices = currentNotices(doc, host);
@@ -2179,7 +2179,7 @@ export function mount(
       // of a written one, so once the host re-lints the strip goes.
       return !x || [x.person, isArtifact(x) ? null : decision(x)].some((d) => d && canon(d) === entry);
     };
-    // The marking as the latest view has it: a re-lint may have concealed a code in it since.
+    // The marking as the latest view has it: a re-lint may have changed it since.
     let seen: Subject | undefined;
     const paint = (): void => {
       const x = target() ?? seen;

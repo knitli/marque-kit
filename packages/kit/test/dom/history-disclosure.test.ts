@@ -37,7 +37,7 @@ function setup(withdrawn = false) {
   const f = doc.findings.find((x) => x.id === 'f-p2-rel-to-separator')!;
   f.marking!.as_written = { text: '(S//OLD-SECRET)', layers: [{ tokens: [{ t: '(S//OLD-SECRET)' }] }], masks: [] };
   const state = record(empty(), f.id, 'kept_as_written', null, 'TIME', snapshot(f));
-  f.marking!.as_written = { ...f.marking!.as_written, masks: [{ kind: 'concealed', span: [4, 14] }] };
+  f.marking!.as_written = { ...f.marking!.as_written, masks: [{ kind: 'unidentified', span: [4, 14] }] };
   doc.document.evaluation = { basis, completion: 'incomplete', requirements: [], snapshotReady: false };
   if (withdrawn) doc.findings = doc.findings.filter((x) => x.id !== f.id);
   state.log[0]!.binding = { documentId: 'doc', chain: 'chain', basis };
@@ -58,7 +58,7 @@ function setup(withdrawn = false) {
         marking: {
           text: '(S//HIDDEN)',
           layers: [{ tokens: [{ t: '(S//HIDDEN)' }] }],
-          masks: [{ kind: 'concealed', span: [4, 10] }],
+          masks: [{ kind: 'unidentified', span: [4, 10] }],
         },
       },
     ],
@@ -76,9 +76,9 @@ for (const withdrawn of [false, true])
     expect(base.textContent).toContain('TIME');
     const bound = receipt(d, { ...context, historyDisclosure: projection });
     expect(bound.textContent).toContain('authorized summary');
-    expect(bound.textContent).toContain('(S//██████)');
+    expect(bound.textContent).toContain('(S//______)');
     expect(bound.outerHTML).not.toContain('HIDDEN');
-    expect(bound.outerHTML).toContain('source concealed');
+    expect(bound.outerHTML).toContain('6 characters not identified');
     expect(bound.outerHTML).not.toContain('OLD-SECRET');
     const invalid: Session[] = [
       { ...context, currentDisclosureRevision: 'other', historyDisclosure: projection },

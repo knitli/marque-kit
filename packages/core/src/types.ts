@@ -11,11 +11,11 @@ import type { NativeDocumentReadiness, NativeNotice } from './native-wire.ts';
  */
 
 /* ── markings ────────────────────────────────────────────────────────── */
-/** A typed region the engine couldn't identify, or a source concealed. A concealed region never
- *  carries characters. An unidentified token from the engine carries the letters as written in its
- *  `t` (MD-0051 in the engine: a marking that passes the gate is carried whole). */
+/** A typed region the engine couldn't identify. A token from the engine carries the letters as written in
+ *  its `t` (MD-0051 in the engine: a marking that passes the gate is carried whole). A foreign owner the
+ *  document names is never one (MD-0028). */
 export interface Mask {
-  kind: 'concealed' | 'unidentified';
+  kind: 'unidentified';
   /** [start, end) in UTF-8 bytes of the marking's text, as every span is. */
   span?: [number, number];
   /** A mask with no span is drawn at the end of this layer. */
@@ -721,7 +721,7 @@ export interface Host {
   narrow?: boolean | undefined;
   /** The id whose card is open. */
   open?: string | null | undefined;
-  /** What the pane shows once anything is done: the findings, or the History of acts (MD-0024). */
+  /** What the pane shows once anything is done: the findings, or the History of acts (MD-0028). */
   tab?: Tab | undefined;
   /** The person's acts, oldest first. History lists them; without any, there are no tabs. */
   log?: readonly LogEntry[] | undefined;

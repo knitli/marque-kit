@@ -145,7 +145,7 @@ export const disclosedAppendRequest = (request: ActAppendRequest): ActAppendRequ
   ...(request.about && { about: disclosedSnapshot(request.about) }),
   ...(request.binding?.basis && { binding: { ...request.binding, basis: disclosedBasis(request.binding.basis) } }),
 });
-/** A concealed or unknown reading is not physical write text. */
+/** A reading with a part Marque could not identify is not physical write text. */
 export const canWriteMarking = (marking: MarkingLike | null | undefined): boolean =>
   marking == null ||
   typeof marking === 'string' ||

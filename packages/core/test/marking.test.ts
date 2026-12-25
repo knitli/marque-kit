@@ -76,19 +76,19 @@ assert.match(folded, /<span class="mq-fold" role="button" tabindex="0">\+8 more<
 assert.match(folded, / data-model="\{&quot;layers&quot;:/);
 assert.ok(!html(`(S//REL TO USA, ${codes})`).includes('data-model'), 'the full form carries no model');
 
-// Both masks: underscores and blocks, never the bytes they cover, in text, label or model.
-const concealed: Marking = {
+// A mask: underscores, never the bytes they cover, in text, label or model.
+const hidden: Marking = {
   text: '(S//FGI AUS//NF)',
   layers: [{ tokens: [{ t: '(S' }] }, { tokens: [{ t: '//FGI ' }, { t: 'AUS' }] }, { tokens: [{ t: '//NF)' }] }],
-  masks: [{ kind: 'concealed', span: [8, 11] }],
+  masks: [{ kind: 'unidentified', span: [8, 11] }],
 };
 for (const form of ['full', 'folded', 'summary', 'diff'] as const) {
-  const s = html(concealed, { form, fold: 0 });
-  assert.ok(!s.includes('AUS'), `${form}: concealed code never written`);
+  const s = html(hidden, { form, fold: 0 });
+  assert.ok(!s.includes('AUS'), `${form}: masked code never written`);
   if (form !== 'summary')
-    assert.match(s, /<span class="mq-conceal" tabindex="0" title="Source concealed.">███<\/span>/);
-  else assert.ok(s.includes('███'));
-  assert.match(s, /aria-label="S, F-G-I, source concealed, NF"/);
+    assert.match(s, /<span class="mq-mask" tabindex="0" title="3 characters Marque could not identify.">___<\/span>/);
+  else assert.ok(s.includes('___'));
+  assert.match(s, /aria-label="S, F-G-I, 3 characters not identified, NF"/);
 }
 const unread = html({ text: '(TS//REL TO USA, KOR)', masks: [{ kind: 'unidentified', layer: 0, len: 5 }] });
 assert.match(
@@ -156,18 +156,22 @@ assert.ok(
 assert.ok(hostile[1]!.includes('data-help="&quot;&gt;&lt;img onerror=1&gt;"'), 'help escaped');
 assert.equal(escape(`<&>"'`), '&lt;&amp;&gt;&quot;&#39;');
 
-// An unidentified part keeps its letters, but a host span inside it still masks what it covers, as its own kind.
+// An unidentified part keeps its letters, but a host span inside it still masks what it covers.
 const split: Marking = {
   text: '(S//ABCDEF)',
   layers: [{ tokens: [{ t: '(S//' }, { t: 'ABCDEF', mask: { kind: 'unidentified' } }, { t: ')' }] }],
-  masks: [{ kind: 'concealed', span: [5, 7] }],
+  masks: [{ kind: 'unidentified', span: [5, 7] }],
 };
 const splitOut = html(split);
 assert.ok(splitOut.includes('>A</span>'), 'the letter before the span stays, unidentified');
-assert.ok(splitOut.includes('class="mq-conceal"') && splitOut.includes('>██</span>'), 'the span is concealed');
+assert.ok(splitOut.includes('>__</span>'), 'the span is masked');
 assert.ok(splitOut.includes('>DEF</span>'), 'the letters after the span stay, unidentified');
-assert.ok(!splitOut.includes('BC'), 'the concealed letters never appear');
-assert.equal((splitOut.match(/class="mq-mask"/g) ?? []).length, 2, 'both unidentified pieces are marked');
+assert.ok(!splitOut.includes('BC'), 'the masked letters never appear');
+assert.equal(
+  (splitOut.match(/class="mq-mask"/g) ?? []).length,
+  3,
+  'both unidentified pieces and the masked span are marked',
+);
 assert.ok(
   splitOut.includes('<span class="mq-i">)</span>') && !splitOut.includes('>F)'),
   'the closing token does not rewind',

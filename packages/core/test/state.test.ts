@@ -1459,7 +1459,7 @@ for (const act of ['deferred', 'declined'] as const) {
     ...p2,
     outcome: {
       ...p2.outcome,
-      result: { ...p2.outcome.result!, masks: [{ kind: 'concealed' as const, start: 0, end: 1 }] },
+      result: { ...p2.outcome.result!, masks: [{ kind: 'unidentified' as const, start: 0, end: 1 }] },
     },
   };
   assert.equal(view(masked, s).seen, false);
@@ -1504,7 +1504,7 @@ for (const act of ['deferred', 'declined'] as const) {
     ...p3,
     marking: {
       ...p3.marking!,
-      as_written: { ...p3.marking!.as_written!, masks: [{ kind: 'concealed' as const, span: [12, 15] }] },
+      as_written: { ...p3.marking!.as_written!, masks: [{ kind: 'unidentified' as const, span: [12, 15] }] },
     },
   };
   assert.notEqual(view(p3, a).stale, true);
