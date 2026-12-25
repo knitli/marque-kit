@@ -212,7 +212,7 @@ function said(row: NativeNotice): { heading: string; explain: string[] } {
       : {
           heading: `Does the ${name} belong here?`,
           explain: [
-            'No portion mark in this document calls for it. If your source had it, keep it. If not, either it is left over or a marking is missing.',
+            'No portion mark that Marque could read calls for it. If your source had it, keep it. If not, either it is left over or a marking is missing.',
             ...(row.notice === 'limdis'
               ? ['The manual also says not to use it in a document that holds classified information.']
               : []),
@@ -244,13 +244,19 @@ function said(row: NativeNotice): { heading: string; explain: string[] } {
   const here = row.found.filter((f) => f.text !== null);
   if (row.placement !== 'bottom_of_every_page' && here.length > 0)
     return here.some((f) => row.texts.some((t) => t.text === base(f.text!)))
-      ? { heading: `The ${name} is on another page.`, explain: [place] }
+      ? { heading: `The ${name} is on another page.`, explain: [...unsure, place] }
       : {
           heading:
             row.notice === 'nato'
               ? `The ${name} names a different NATO level.`
-              : `The ${name} does not match the release marking.`,
-          explain: ['The document has a different version of it. This is the one its markings call for.', place],
+              : `This document needs a different version of the ${name}.`,
+          explain: [
+            row.texts.length > 1
+              ? 'Its markings call for one of these.'
+              : 'The document has a different version of it. This is the one its markings call for.',
+            ...unsure,
+            place,
+          ],
         };
   const pages = row.missing_from.length;
   if (row.placement === 'bottom_of_every_page')

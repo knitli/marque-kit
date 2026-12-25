@@ -937,7 +937,10 @@ class Reader {
     const { implied_not_written, missing_pieces } = this.checked.readiness;
     const nothingFound = !items.length && !limits && !turned_off;
     const unneeded =
-      withheld === 'processing_limit' && nothingFound && !implied_not_written?.length && !missing_pieces.length;
+      withheld === 'processing_limit' &&
+      nothingFound &&
+      !implied_not_written?.length &&
+      !missing_pieces.some((m) => m.piece === 'page_banner');
     if (withheld && !unneeded) note('corrections-withheld', WITHHELD[withheld]);
     if (this.checked.document_date) note('date', this.checked.document_date.says.text);
     if (turned_off)

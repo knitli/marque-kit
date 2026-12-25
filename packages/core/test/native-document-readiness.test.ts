@@ -200,6 +200,14 @@ void test('a NATO statement for another level, or for a level nobody can tell, s
   assert.equal(wrong.heading, 'The NATO statement names a different NATO level.');
   const mixed = nato((row) => row.texts.push({ ...row.texts[0], text: 'nato_confidential' }));
   assert.equal(mixed.explain[0], 'Pick the one that names the level of the NATO information.');
+  const wrongAndMixed = nato((row) => {
+    row.texts.push({ ...row.texts[0], text: 'nato_confidential' });
+    row.found = [{ ...place, wording: 'exact', text: 'nato_cosmic_top_secret' }];
+  });
+  assert.deepEqual(wrongAndMixed.explain.slice(0, 2), [
+    'Its markings call for one of these.',
+    'Pick the one that names the level of the NATO information.',
+  ]);
 });
 
 void test('a statement that only a banner names, or none does, is asked about without a false reason', () => {
@@ -207,7 +215,7 @@ void test('a statement that only a banner names, or none does, is asked about wi
     openNotices(read(edited('notices-without-text', (w) => Object.assign(w.notices[3], { notice, causes: [] })))).find(
       (v) => v.notice.notice === notice,
     )!.explain;
-  assert.match(stray('limdis')[0]!, /^No portion mark in this document calls for it/);
+  assert.match(stray('limdis')[0]!, /^No portion mark that Marque could read calls for it/);
   assert.match(stray('limdis')[1]!, /not to use it in a document that holds classified information/);
   assert.equal(stray('rawfisa').length, 1);
 });
