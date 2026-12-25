@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { applyEdits, callOver, review, serveCalls, type CallPort, type EngineCalls } from '../src/engine.ts';
+import { parseNativeCheckJson } from '../src/native-wire.ts';
 import { documentReadinessEvaluationBasis, empty, sameBasis } from '../src/state.ts';
 import { sections } from '../src/attention.ts';
 import type { FindingView } from '../src/types.ts';
@@ -579,4 +580,62 @@ void test('a marking with a hidden or look-alike character holds the document un
   await s.write();
   assert.equal(s.text, page('SECRET//NOFORN', '(S//NF) One.', '(S//NF) Two.'));
   assert.equal(s.ready, true);
+});
+
+void test('a build that says who answered is read, and so is a warning about an unlikely owner', async () => {
+  const calls = await tape('unlikely-owner');
+  const text = 'SECRET//NOFORN\n\n(//ABW S//NF) The survey starts on the third.\n\nSECRET//NOFORN\n';
+  const document = {
+    chain_id: 'review',
+    source_id: 'memo',
+    revision_id: 'r1',
+    contribution_id: 'body',
+    viewer_id: 'author',
+  };
+  const request = JSON.stringify({ ask: 'one', document });
+  const checked = parseNativeCheckJson(calls.check(text, request) as string, 1 << 20);
+  const { marque, commit, classifier_id, classification_authority } = checked.session!;
+  assert.ok(marque && commit);
+  assert.deepEqual([classifier_id, classification_authority], [null, null]);
+  const owner = checked.findings.items.find((f) => f.template === 'likely_owner')!;
+  assert.equal(owner.lane, 'portion');
+  assert.match(owner.says.text, /check this owner/);
+  const said = JSON.parse(calls.check(text, request) as string);
+  const withSession = (session: unknown) => parseNativeCheckJson(JSON.stringify({ ...said, session }), 1 << 20).session;
+  const person = { ...said.session, classifier_id: 'example-7', classification_authority: 'Example Guide 3' };
+  assert.deepEqual(withSession(person), person);
+  for (const wrong of [
+    null,
+    {},
+    { ...person, time: 'now' },
+    { ...person, classifier_id: 7 },
+    { ...person, commit: null },
+  ])
+    assert.throws(() => withSession(wrong), TypeError, JSON.stringify(wrong));
+  const { session: _, ...older } = said;
+  assert.ok(!('session' in parseNativeCheckJson(JSON.stringify(older), 1 << 20)));
+  const { doc } = await review(calls, { text, document, state: empty() });
+  assert.ok(doc.findings.some((f) => /check this owner/.test(f.says.text)));
+});
+
+void test('a note that the date was not looked for in full is read', async () => {
+  const calls = await tape('unlikely-owner');
+  const document = {
+    chain_id: 'review',
+    source_id: 'memo',
+    revision_id: 'r1',
+    contribution_id: 'body',
+    viewer_id: 'author',
+  };
+  const text = 'SECRET//NOFORN\n\n(//ABW S//NF) The survey starts on the third.\n\nSECRET//NOFORN\n';
+  const said = JSON.parse(calls.check(text, JSON.stringify({ ask: 'one', document })) as string);
+  said.document_date = {
+    template: 'document_date_not_checked',
+    severity: 'info',
+    says: { text: 'A limit stopped it.' },
+  };
+  assert.equal(
+    parseNativeCheckJson(JSON.stringify(said), 1 << 20).document_date!.template,
+    'document_date_not_checked',
+  );
 });

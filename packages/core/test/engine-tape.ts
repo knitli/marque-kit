@@ -15,9 +15,9 @@ import type { Act, ActValue, Doc, FindingView } from '../src/types.ts';
  * `MARQUE_ENGINE=/path/to/wasm-pkg pnpm --filter @knitli/marque-kit-core test`; `MARQUE_ENGINE_SECRET` names a build
  * for a system whose highest level is SECRET. A call that was never recorded fails the test.
  *
- * Every request carries a new `ask`, so the tape leaves it out and puts it back on the reply, last, as the engine does.
+ * Every request carries a new `ask`, so the tape leaves it out and puts it back on the reply, last.
  */
-const repeated = (ask: string): string => `,"ask":${JSON.stringify(ask)}}`;
+const repeated = (ask: string): string => `,"ask":${JSON.stringify(ask)}`;
 
 const packages: Record<'any' | 'secret', string | undefined> = {
   any: process.env.MARQUE_ENGINE,
@@ -53,15 +53,16 @@ export async function tape(name: string, build: keyof typeof packages = 'any'): 
       const key = JSON.stringify([call, text, rest]);
       if (live && !calls.has(key)) {
         const said = live[call](text, request) as string;
-        if (!said.endsWith(repeated(ask))) throw new Error(`the engine's ${call} did not repeat the request's ask`);
-        calls.set(key, `${said.slice(0, -repeated(ask).length)}}`);
+        if (said.split(repeated(ask)).length !== 2)
+          throw new Error(`the engine's ${call} did not repeat the request's ask`);
+        calls.set(key, said.replace(repeated(ask), ''));
         // Tests share tapes, so one adds to what another recorded.
         const all = [...new Map([...lines(), ...calls])].map(([k, v]) => `[${k.slice(1, -1)},${v}]`);
         writeFileSync(file, `${all.join('\n')}\n`);
       }
       const said = calls.get(key);
       if (said === undefined) throw new Error(`the tape "${name}" has no ${call} for ${key}`);
-      return said.slice(0, -1) + repeated(ask);
+      return `${said.slice(0, -1)}${repeated(ask)}}`;
     };
   return { check: answer('check'), proposals: answer('proposals') };
 }

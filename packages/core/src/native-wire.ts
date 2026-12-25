@@ -912,6 +912,7 @@ const MARKING_FINDING_TEMPLATES = [
   'country_name',
   'house_list_name',
   'likely_recipient',
+  'likely_owner',
   'unusual_release',
   'level_below_control',
   'level_unread',
@@ -2304,12 +2305,32 @@ export type NativeDocumentDateNote = {
   severity: 'info';
   says: { text: string };
 };
-const DATE_NOTES = ['missing_document_date', 'document_dates_differ'] as const;
+const DATE_NOTES = ['missing_document_date', 'document_dates_differ', 'document_date_not_checked'] as const;
+/** Which Marque answered, and for whom. The last two repeat the request's `person`: Marque can't check them. */
+export type NativeSession = {
+  marque: string;
+  /** The source the build was made from. */
+  commit: string;
+  classifier_id: string | null;
+  classification_authority: string | null;
+};
+const session = (x: unknown): NativeSession => {
+  const s = keys(x, ['marque', 'commit', 'classifier_id', 'classification_authority'], 'session');
+  const named = (v: unknown, at: string): string | null => (v === null ? null : str(v, at));
+  return {
+    marque: str(s.marque, 'session.marque'),
+    commit: str(s.commit, 'session.commit'),
+    classifier_id: named(s.classifier_id, 'session.classifier_id'),
+    classification_authority: named(s.classification_authority, 'session.classification_authority'),
+  };
+};
 /** What the browser build's `check` returns. */
 export type NativeCheck = {
   findings: NativeMarkingFindingsView;
   readiness: NativeDocumentReadiness;
   document_date: NativeDocumentDateNote | null;
+  /** Absent from a browser build older than 25 December 2026. */
+  session?: NativeSession;
   /** The request's own `ask`, repeated. Absent when the request had none. */
   ask?: string;
 };
@@ -2323,7 +2344,8 @@ const asked = (reply: Record<string, unknown>, where: string): { ask?: string } 
 /** Parse the browser build's `check` answer, each part by its own reader. */
 export function parseNativeCheckJson(text: string, maxBytes: number): NativeCheck {
   const reply = object(parseJson(text, maxBytes), 'check');
-  const o = keys(reply, ['findings', 'readiness', 'document_date', ...askKey(reply)], 'check');
+  const more = [...askKey(reply), ...('session' in reply ? ['session'] : [])];
+  const o = keys(reply, ['findings', 'readiness', 'document_date', ...more], 'check');
   const part = (x: unknown): string => JSON.stringify(object(x, 'check part'));
   let document_date: NativeDocumentDateNote | null = null;
   if (o.document_date !== null) {
@@ -2338,7 +2360,8 @@ export function parseNativeCheckJson(text: string, maxBytes: number): NativeChec
     findings: parseNativeMarkingFindingsJson(part(o.findings), maxBytes),
     readiness: parseNativeDocumentReadinessJson(part(o.readiness), maxBytes),
     document_date,
-    ...asked(o, 'check'),
+    ...('session' in reply ? { session: session(reply.session) } : {}),
+    ...asked(reply, 'check'),
   };
 }
 
