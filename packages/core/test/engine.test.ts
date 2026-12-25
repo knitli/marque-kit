@@ -624,7 +624,8 @@ void test('a question about owners the page conceals names none of them, and is 
   assert.ok(asked.length > 0);
   for (const f of asked) {
     assert.equal(f.needs_person, 'required');
-    assert.ok(!f.says.text.includes('GBR'));
+    assert.ok(!JSON.stringify([f.says, f.marking]).includes('GBR'));
+    assert.ok(f.outcome.result || f.asks?.free_answer, 'the person can always answer');
   }
 });
 
@@ -638,6 +639,13 @@ void test('a question with no asks is refused when its owners are named', async 
   );
   const item = said.findings.items.find((f: { template: string }) => f.template === 'names_extra_owners');
   parseNativeCheckJson(JSON.stringify(said), 1 << 20);
+  const refused = (attention: unknown) => {
+    const changed = structuredClone(said);
+    changed.findings.items.find((f: { asks: unknown }) => f.asks === null).attention = attention;
+    assert.throws(() => parseNativeCheckJson(JSON.stringify(changed), 1 << 20), /a question without a person/);
+  };
+  refused(null);
+  refused({ ...item.attention, needs_person: 'none' });
   item.facts.owners = ['GBR'];
   assert.throws(() => parseNativeCheckJson(JSON.stringify(said), 1 << 20), /a question with no asks/);
 });

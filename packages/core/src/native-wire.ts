@@ -1595,7 +1595,11 @@ function markingFinding(x: unknown, where: string, bound: string, mode?: NativeD
       if (person !== 'none') fail(`${where}.asks a person in Sentry mode`);
     } else if (answer === 'present_or_absent' ? person !== 'optional' && person !== 'required' : person !== 'required')
       fail(`${where}.asks without a person`);
-  } else if (expected && scopeId !== null && !ownersConcealed(o.facts)) fail(`${where}: a question with no asks`);
+  } else if (expected && scopeId !== null) {
+    if (!ownersConcealed(o.facts)) fail(`${where}: a question with no asks`);
+    if (attention?.needs_person !== (mode === 'sentry' ? 'none' : 'required'))
+      fail(`${where}: a question without a person`);
+  }
   return {
     lane,
     template,
