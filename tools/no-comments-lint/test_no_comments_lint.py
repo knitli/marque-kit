@@ -614,6 +614,35 @@ class Removal(unittest.TestCase):
             self.assertEqual(lines("python", f"{made}\ndef a():\n    'Say it.'\n    b()\n"), [], made)
         self.assertEqual(lines("python", "@cache\ndef a():\n    'Say it.'\n    b()\n"), [3])
 
+    def test_typescript_and_linter_directives_stay(self):
+        for kept in (
+            "// @ts-expect-error", "// @ts-ignore", "// @ts-nocheck", "/* @ts-ignore */",
+            "// eslint-disable-next-line no-var", "/* eslint-disable no-var */", "// prettier-ignore",
+            "// eslint-disable-line @a/b, c-d", "// biome-ignore lint/a: it needs a reason", "/* @__PURE__ */",
+        ):
+            self.assertEqual(stripped("script", f"{kept}\nconst x = 1;\n"), f"{kept}\nconst x = 1;\n")
+        self.assertEqual(stripped("script", "// @ts-ignore: old types\nb;\n"), "// @ts-ignore\nb;\n")
+        self.assertEqual(stripped("script", "// eslint-disable-line no-var -- old\nb;\n"), "// eslint-disable-line no-var\nb;\n")
+        self.assertEqual(stripped("script", "// @ts-ignorant\nconst x = 1;\n"), "const x = 1;\n")
+
+    def test_nested_file_patterns_are_part_of_a_word(self):
+        self.assertEqual(lines("shell", "echo +(foo|+(bar))#a # b\n"), [1])
+        self.assertEqual(stripped("shell", "echo +(foo|+(bar))#a # b\n"), "echo +(foo|+(bar))#a\n")
+        for source in ("echo +('a b')#c\n", "echo +(a|+(b|+(c)))#d\n"):
+            with self.assertRaises(lint.LexError):
+                lines("shell", source)
+        self.assertEqual(lines("shell", "if !(a b); then c; fi # d\n"), [1])
+
+    def test_a_byte_order_mark_inside_a_script_is_refused(self):
+        with self.assertRaises(lint.LexError):
+            lines("script", 'a(x\ufeff / /[//]/.test("/"));\n')
+        self.assertEqual(lines("script", "a('\ufeff'); // b\n"), [1])
+
+    def test_a_shebang_on_the_second_line_of_a_toml_command_stays(self):
+        for quote in ('"""', "'''"):
+            source = f"[tasks.a]\nshell = 'sh -c'\nrun = {quote}\n#!/bin/bash\n# b\nc\n{quote}\n"
+            self.assertEqual(stripped("toml", source), source.replace("# b\n", ""))
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

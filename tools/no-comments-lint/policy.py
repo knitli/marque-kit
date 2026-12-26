@@ -60,6 +60,12 @@ DIRECTIVES = {
         r"/// <reference [^>\n]*/>$"
         r"|// oxlint-disable-next-line [a-z@/-]+(?:, [a-z@/-]+)*"
         r"|/\* @vite-ignore \*/$"
+        r"|///?[ \t]*@ts-(?:expect-error|ignore|check|nocheck)(?![\w-])"
+        r"|/\*+[ \t]*@ts-(?:expect-error|ignore)(?![\w-])[^\n]*\*/$"
+        r"|//[ \t]*eslint-disable-(?:next-)?line(?![\w-])(?:[ \t]+[\w@/-]*\w[\w@/-]*(?:,[ \t]*[\w@/-]+)*)?"
+        r"|//[ \t]*prettier-ignore(?![\w-])|//[ \t]*biome-ignore[ \t][^\n]*"
+        r"|/\*[ \t]*(?:eslint-(?:disable|enable)|biome-ignore|prettier-ignore)(?!\w)[^\n]*\*/$"
+        r"|/\*[ \t]*(?:(?:v8|c8|istanbul) ignore [^\n]*|[@#]__(?:PURE|NO_SIDE_EFFECTS)__[ \t]*)\*/$"
         rf"|// {SPELLING}"
     ),
     "shell": re.compile(rf"# (?:shellcheck (?:disable|source|shell|enable)=\S+|{SPELLING})"),

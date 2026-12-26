@@ -343,7 +343,8 @@ RUNS_SHELL = re.compile(
 PRINTS = re.compile(r"\s*(?:cat|echo|printf|tee|read)\b")
 WRITES = re.compile(r"(?<![0-9&])1?>>?(?!&)")
 AWK = re.compile(rf"{STARTS}[gmn]?awk(?:\s+-[Fv]\s*{SHELL_WORD})*\s+$")
-GLOB = re.compile(r"[@?*+!]\([^()\s'\"`$\\]*\)")
+GLOB = re.compile(r"[@?*+!]\((?:[^()\s'\"`$\\]|[@?*+!]\([^()\s'\"`$\\]*\))*\)")
+OTHER_GLOB = re.compile(r"[@?*+!]\(")
 REGEX_OPERAND = re.compile(r"=~[ \t]+(?:(?!&&)\S)*$")
 OTHER_INPUT = re.compile(r"(?<![^\s;|&()])(?:0*[1-9]\d*|\{\w+\})$")
 PLAIN_QUOTE = re.compile(r"""["'](?!\d+["'])([\w./=:+$-]+)["']""")
@@ -594,6 +595,8 @@ class _Shell:
             if m := GLOB.match(s, i):
                 i, word, fresh = m.end(), word + "(", False
                 continue
+            if not test and OTHER_GLOB.match(s, i) and not (c == "!" and COMMAND_START.fullmatch(s, command, i)):
+                raise LexError("a file pattern that this reader can't follow")
             if c in "<>" and s[i + 1:i + 2] == "(":
                 i, word, fresh = self.commands(i + 2, ")"), word + "<", False
                 continue
@@ -746,7 +749,8 @@ def toml(s: str) -> Found:
             while s[end:end + 1] == c:
                 end += 1
             if TOML_RUN.match(s[s.rfind("\n", 0, i) + 1:i]) and _runs_shell(s, i, end, i + 3):
-                found.extend(_toml_command(s, i + 3, end - 3, c == '"'))
+                body = i + 3 + (2 if s.startswith("\r\n", i + 3) else s.startswith("\n", i + 3))
+                found.extend(_toml_command(s, body, end - 3, c == '"'))
             i = end
         elif c == '"':
             i = _quoted(s, i, '"')
@@ -985,6 +989,8 @@ def script(s: str) -> Found:
         if not between:
             token_end = i
         between = c.isspace() or s.startswith(("//", "/*"), i)
+        if c == "\ufeff":
+            raise LexError("a byte order mark inside a script")
         if c.isspace():
             i += 1
         elif s.startswith("<!--", i) or (s.startswith("-->", i) and (not last or LINE_BREAK.search(s, token_end, i))):
