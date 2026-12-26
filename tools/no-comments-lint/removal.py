@@ -15,7 +15,7 @@ def _blank(line: str) -> bool:
 
 
 def _ends_a_statement(src: str, c: Comment) -> bool:
-    if c.lang != "script" or "\n" not in src[c.start:c.end]:
+    if c.lang != "script" or not set("\n\r\u2028\u2029") & set(src[c.start:c.end]):
         return False
     before = src[src.rfind("\n", 0, c.start) + 1:c.start]
     after = src[c.end:].split("\n", 1)[0]

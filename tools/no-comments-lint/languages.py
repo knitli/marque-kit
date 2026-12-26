@@ -452,7 +452,7 @@ def _yaml_code_end(s: str, i: int, end: int, found: Found) -> tuple[int, int]:
                 end = _line_end(s, i)
             continue
         if c not in " \t":
-            opens = c in "[{," or (c in ":-?" and s[i + 1:i + 2] in (" ", "\t", "\n", ""))
+            opens = c in "[{," or (c in ":-?" and s[i + 1:i + 2] in (" ", "\t", "\n", "")) or (c == ":" and s[i - 1] in "\"'")
         i += 1
     return end, end
 
@@ -484,7 +484,8 @@ def yaml(s: str) -> Found:
                 if lead < indent or indent <= parent:
                     break
             i = stop + 1
-        if (key := INNER_KEY.match(s[line:end])) and indent:
+        folded = s[line:code_end].rstrip().rstrip("+-123456789").endswith(">")
+        if (key := INNER_KEY.match(s[line:end])) and indent and not folded:
             found.extend(_dedented(s, start, min(i, n), indent, INNER_LANGUAGE[key[1]]))
     return sorted(found, key=lambda c: c.start)
 
@@ -511,6 +512,9 @@ def _regex_end(s: str, i: int) -> int:
     raise LexError("unterminated regular expression")
 
 
+SCRIPT_LINE_END = re.compile("[\\n\\r\\u2028\\u2029]|$(?![\\s\\S])")
+
+
 def script(s: str) -> Found:
     found: Found = []
     braces: list[str] = []
@@ -523,10 +527,10 @@ def script(s: str) -> Found:
         if c.isspace():
             i += 1
         elif s.startswith("#!", i) and i == 0:
-            i = _line_end(s, i)
+            i = SCRIPT_LINE_END.search(s, i).start()
             found.append(Comment(0, i, "line comment", "script"))
         elif s.startswith("//", i):
-            j = _line_end(s, i)
+            j = SCRIPT_LINE_END.search(s, i).start()
             found.append(Comment(i, j, "line comment", "script"))
             i = j
         elif s.startswith("/*", i):
@@ -619,7 +623,19 @@ def css(s: str) -> Found:
     return found
 
 
-ELEMENT = re.compile(r"<(script|style)\b([^>]*)>", re.I)
+ELEMENT = re.compile(r"<(script|style|textarea|title)\b((?:\"[^\"]*\"|'[^']*'|[^>\"'])*)>", re.I)
+TYPE = re.compile(r"(?:^|\s)type\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+))", re.I)
+SCRIPT_TYPES = {"", "module", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript", "text/babel"}
+
+
+def _element_language(name: str, attributes: str) -> str:
+    m = TYPE.search(attributes)
+    kind = (m[1] or m[2] or m[3] or "").strip().lower() if m else ""
+    if name == "style":
+        return "css" if kind in ("", "text/css") else ""
+    if name != "script":
+        return ""
+    return "script" if kind in SCRIPT_TYPES else "json" if kind.endswith("json") or kind in ("importmap", "speculationrules") else ""
 
 
 def markup(s: str) -> Found:
@@ -638,8 +654,8 @@ def markup(s: str) -> Found:
             close = re.compile(rf"</{m[1]}\s*>", re.I).search(s, m.end())
             if not close:
                 raise LexError(f"unterminated {m[1]} element")
-            lang = "css" if m[1].lower() == "style" else "json" if "json" in m[2] else "script"
-            found.extend(_shift(READERS[lang](s[m.end():close.start()]), m.end()))
+            if lang := _element_language(m[1].lower(), m[2]):
+                found.extend(_shift(READERS[lang](s[m.end():close.start()]), m.end()))
             i = close.end()
         elif m := re.compile(r"<[^<>\"']*(?:(?:\"[^\"]*\"|'[^']*')[^<>\"']*)*>").match(s, i):
             i = m.end()

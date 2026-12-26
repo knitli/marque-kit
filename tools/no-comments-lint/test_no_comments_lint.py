@@ -155,6 +155,7 @@ class OtherLanguagesFail(unittest.TestCase):
         ("script", "const a = 1 // note\n", [1]),
         ("script", "/** doc */\nexport const a = `${1 /* in */}`\n", [1, 2]),
         ("css", ".a { color: red; /* note */ }\n", [1]),
+        ("markup", "<script type=\"module\">\n// a\n</script>\n<script type='application/ld+json'>\n// b\n</script>\n", [2, 5]),
         ("markup", "<p>a</p>\n<!-- note -->\n<style>\n/* b */\n</style>\n", [2, 4]),
         ("json", '{\n  // note\n  "a": 1\n}\n', [2]),
         ("dockerfile", "FROM a\nRUN b \\\n  # note\n  && c\n", [3]),
@@ -190,6 +191,9 @@ class OtherLanguagesPass(unittest.TestCase):
         ("python", 'def usage():\n    "usage: a"\nprint(usage.__doc__)\n'),
         ("shell", "cat <<'PY'\n# Heading\nPY\ncat <<EOF\n#!/bin/sh\n# b\nEOF\n"),
         ("yaml", "a: &b \"c # d\"\ne: !!str 'f # g'\n"),
+        ("yaml", '{"b":"c # d", \'e\':\'f # g\'}\n'),
+        ("yaml", "- run: >-\n    echo a\n    # b\n    echo c\n"),
+        ("markup", '<script type="text/plain">\n// a\n</script>\n<textarea><!-- b --></textarea>\n'),
         ("toml", 'run = """\necho \\"a # b\\" \\\\\n  c\n"""\n'),
         ("python", "open(u)  # noqa: S310\n"),
         ("toml", LICENSE_HASH + '#:schema https://a/b.json\na = "#"\nb = \'#\'\n'),
@@ -250,6 +254,10 @@ class Removal(unittest.TestCase):
     def test_a_docstring_beside_other_code_leaves_a_statement(self):
         self.assertEqual(stripped("python", 'def f(): """doc"""; return 1\n'), "def f(): pass; return 1\n")
         self.assertEqual(stripped("python", 'if a:\n    b()\nelse:\n    """c"""\n'), "if a:\n    b()\nelse:\n    pass\n")
+
+    def test_a_script_comment_ends_at_every_line_end(self):
+        for end in "\r\u2028\u2029":
+            self.assertEqual(stripped("script", f"a(); // b{end}c();\n"), f"a(); {end}c();\n")
 
     def test_operators_on_both_sides_stay_apart(self):
         self.assertEqual(stripped("script", "f(a+/* b */++c)\n"), "f(a+ ++c)\n")
