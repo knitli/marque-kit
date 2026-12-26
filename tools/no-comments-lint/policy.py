@@ -47,12 +47,15 @@ NAMES = {
 SPDX_LINE = re.compile(r"SPDX-[A-Za-z-]+: \S.*")
 MARKS = re.compile(r"^[ \t]*(?:#+|//+|/\*+|<!--|--(?!>)|/-(?!/)|;+|\*(?!/))?[ \t]*(.*?)[ \t]*(?:\*/|-->|-/)?[ \t]*$")
 SPELLING = r"spellchecker:(?:on|off|disable-line|ignore-next-line)(?=[ \t\r]*$)"
+TYPE = r"""[\w.'"]+(?:\[[^#\n]*\])?"""
+TYPES = rf"(?:\([^#\n]*\)(?:[ \t]*->[ \t]*{TYPE})?|{TYPE})(?:[ \t]*[|,][ \t]*{TYPE})*"
 DIRECTIVES = {
     "dockerfile": re.compile(r"#[ \t]*(?i:syntax|escape|check)[ \t]*=[ \t]*\S+[ \t\r]*$"),
     "python": re.compile(
         rf"# (?:noqa: [A-Z]+\d+(?:, ?[A-Z]+\d+)*|{SPELLING})"
         r"|#[ \t]*(?:(?:type|pyright):[ \t]*ignore(?:\[[^\]\n]*\])?|pyright:[ \t]*(?:basic|strict|\w+=\w+)"
         r"|mypy:[ \t]*[\w-]+(?:=\S+)?|ruff:[ \t]*noqa(?::[ \t]*[A-Z]+\d+(?:, ?[A-Z]+\d+)*)?|pylint:[ \t]*(?:disable|enable)=[\w-]+"
+        rf"|type:[ \t]*{TYPES}(?=[ \t\r]*(?:#|$))"
         r"|fmt:[ \t]*(?:on|off|skip)|isort:[ \t]*(?:skip|on|off)|pragma:[ \t]*no cover)(?![\w-])"
     ),
     "rust": re.compile(r"// spellchecker:(?:on|off|disable-line)(?=[ \t\r]*$)"),

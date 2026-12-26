@@ -591,7 +591,7 @@ class Removal(unittest.TestCase):
     def test_python_tool_directives_stay(self):
         for held in ("type: ignore", "type: ignore[a, b]", "pyright: ignore[a]", "fmt: off", "pragma: no cover", "mypy: strict"):
             self.assertEqual(lines("python", f"a = 1  # {held}\n"), [], held)
-        for bad in ("type: ignored", "type: ignore this", "mypy says no"):
+        for bad in ("type: ignored for now", "type: ignore this", "mypy says no"):
             self.assertEqual(lines("python", f"a = 1  # {bad}\n"), [1], bad)
 
     def test_a_comment_after_yaml_text_that_keeps_its_line_breaks_is_refused(self):
@@ -642,6 +642,26 @@ class Removal(unittest.TestCase):
         for quote in ('"""', "'''"):
             source = f"[tasks.a]\nshell = 'sh -c'\nrun = {quote}\n#!/bin/bash\n# b\nc\n{quote}\n"
             self.assertEqual(stripped("toml", source), source.replace("# b\n", ""))
+
+    def test_python_type_comments_stay(self):
+        for kept in ("list[int]", "dict[str, int] | None", "(int, str) -> bool", "(...) -> 'A'", "int, str"):
+            source = f"a = b  # type: {kept}\n"
+            self.assertEqual(stripped("python", source), source)
+        self.assertEqual(stripped("python", "a = b  # type: the kind of thing\n"), "a = b\n")
+
+    def test_quoted_names_inside_shell_arithmetic(self):
+        for name in ("') ) #b'", '") ) #b"', "\\) \\) #b"):
+            self.assertEqual(lines("shell", f"echo $((a[{name}])) # c\n"), [1])
+            self.assertEqual(stripped("shell", f"echo $((a[{name}])) # c\n"), f"echo $((a[{name}]))\n")
+
+    def test_a_toml_line_joined_to_the_next_with_windows_line_ends(self):
+        self.assertEqual(lines("toml", 'run = """\r\necho a\\\r\n  #b\r\n"""\r\n'), [])
+
+    def test_the_text_of_a_cdata_mark_in_an_html_script_is_read(self):
+        page = '<!doctype html><html><script>a("<![CDATA["); // b\n</script></html>'
+        self.assertEqual(lines("markup", page), [1])
+        with self.assertRaises(lint.LexError):
+            lines("markup", page.replace("<html>", "<html><svg/>"))
 
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])

@@ -479,6 +479,9 @@ class _Shell:
             if s[i] == "$":
                 i = self.dollar(i)
                 continue
+            if s[i] in "\"'\\":
+                i = i + 2 if s[i] == "\\" else self.double(i + 1) if s[i] == '"' else _until(s, "'", i + 1, "string")
+                continue
             depth += (s[i] == "(") - (s[i] == ")")
             i += 1
         if depth:
@@ -686,7 +689,7 @@ def shell(s: str) -> Found:
 TOML_RUN = re.compile(r"^[ \t]*run[ \t]*=[ \t]*$")
 
 
-TOML_ESCAPE = re.compile(r'\\(?:u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[ \t]*\n\s*|[^\n])')
+TOML_ESCAPE = re.compile(r'\\(?:u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[ \t]*\r?\n\s*|[^\n])')
 TOML_ESCAPED = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "e": "\x1b"}
 
 
@@ -1174,6 +1177,9 @@ KEEPS_SPACE = re.compile(r"<pre\b|xml:space\s*=\s*[\"']preserve|white-space\s*:"
 BESIDE = re.compile(r"(?:\s|<!--(?:(?!-->)[\s\S])*-->)*")
 
 
+FOREIGN = re.compile(r"<(?:svg|math)\b", re.I)
+
+
 def markup(s: str) -> Found:
     found: Found = []
     xml = s.startswith("<?xml") or not HTML.search(s)
@@ -1202,9 +1208,10 @@ def markup(s: str) -> Found:
                 at = m.end()
                 if "<![CDATA[" in body:
                     section = SECTION.fullmatch(body)
-                    if not section:
+                    if section:
+                        body, at = section[1], at + section.start(1)
+                    elif xml or FOREIGN.search(s):
                         raise LexError(f"CDATA section mixed into a {m[1]} element")
-                    body, at = section[1], at + section.start(1)
                 elif xml and "<!--" in body:
                     raise LexError(f"XML comment in a {m[1]} element")
                 elif xml and REFERENCE.search(body):
