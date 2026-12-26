@@ -300,6 +300,15 @@ class Removal(unittest.TestCase):
             lines("python", "# coding: latin-1\nprint('a')\n")
         self.assertEqual(lines("python", "# coding: utf-8\nprint('a')\n"), [1])
 
+    def test_awk_reads_posix_classes_and_keeps_a_continued_line_apart(self):
+        for regex in ("[[:alpha:]/#]", "[]/#]", "[^]/#]", "[[.a.]/#]", "[[/#]", "[\\]/#]"):
+            self.assertEqual(lines("shell", f"awk '{{ if ($0 ~ /{regex}/) c = 1 # d\n}}'\n"), [1])
+            self.assertEqual(stripped("shell", f"awk '$0 ~ /{regex}/ # d'\n"), f"awk '$0 ~ /{regex}/ '\n")
+        self.assertEqual(
+            stripped("shell", "awk 'BEGIN { x = 1 \\\n  # a\n +2; print x }'\n"),
+            "awk 'BEGIN { x = 1 \\\n\n +2; print x }'\n",
+        )
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

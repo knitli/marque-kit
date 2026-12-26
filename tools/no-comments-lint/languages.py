@@ -273,6 +273,8 @@ SHELL_BREAK = " \t\n;&|()<>"
 
 
 AWK_WORD = re.compile(r"[A-Za-z_]\w*")
+AWK_BRACKET = r"\[\^?\]?(?:\[([:.=])(?:(?!\1\]).)*\1\]|\\.|[^\]\\\n])*\]"
+AWK_REGEX = re.compile(rf"/(?:{AWK_BRACKET}|\\.|[^/\\\n\[])*/")
 
 
 def awk(s: str) -> Found:
@@ -283,12 +285,15 @@ def awk(s: str) -> Found:
         c = s[i]
         if c == "#":
             j = _line_end(s, i)
-            found.append(Comment(i, j, "line comment", "awk"))
+            continues = s[:i].rstrip(" \t").endswith("\\\n")
+            found.append(Comment(i, j, "line comment", "awk", leaves="\n" if continues else ""))
             i = j
         elif c == '"':
             i, operand = _quoted(s, i, '"'), True
         elif c == "/" and not operand:
-            i, operand = _regex_end(s, i), True
+            if not (m := AWK_REGEX.match(s, i)):
+                raise LexError("unterminated regular expression")
+            i, operand = m.end(), True
         elif m := AWK_WORD.match(s, i):
             i, word = m.end(), m[0]
             operand = word not in ("return", "print", "printf", "in", "getline", "case", "else", "do")
