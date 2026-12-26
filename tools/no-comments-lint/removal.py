@@ -32,6 +32,14 @@ def _blank(line: str) -> bool:
     return not line.strip()
 
 
+def _ends_a_statement(src: str, c: Comment) -> bool:
+    if c.lang != "script" or "\n" not in src[c.start:c.end]:
+        return False
+    before = src[src.rfind("\n", 0, c.start) + 1:c.start]
+    after = src[c.end:].split("\n", 1)[0]
+    return not _blank(before) and not _blank(after)
+
+
 def without(src: str, lang: str, bad: list[Comment]) -> str:
     sole = _sole_docstrings(src) if lang == "python" else set()
     gone = "\0"
@@ -40,6 +48,8 @@ def without(src: str, lang: str, bad: list[Comment]) -> str:
         out.append(src[at:c.start])
         if c.start in sole:
             out.append("pass")
+        elif _ends_a_statement(src, c):
+            out.append(gone + "\n")
         elif src[c.start - 1:c.start] == " " == src[c.end:c.end + 1]:
             out.append(gone)
             at = c.end + 1

@@ -378,8 +378,9 @@ def yaml(s: str) -> Found:
     return sorted(found, key=lambda c: c.start)
 
 
+OBJECT_AFTER = {*"([,=?:&|+-*%!~^<", "/", "keyword"}
 REGEX_AFTER_WORD = {
-    "return", "typeof", "case", "in", "of", "do", "else", "void", "delete", "throw", "new", "instanceof", "await", "yield",
+    "return", "typeof", "case", "in", "of", "void", "delete", "throw", "new", "instanceof", "await", "yield",
 }
 
 
@@ -438,18 +439,21 @@ def script(s: str) -> Found:
             word = s[i:j]
             if last != "." and word in REGEX_AFTER_WORD:
                 last = "keyword"
+            elif last != "." and word in ("do", "else"):
+                last = "block"
             elif last != "." and word in ("if", "while", "for", "with"):
                 last = "condition"
             else:
                 last = "value"
             i = j
         else:
+            closed = c
             if c == "{":
-                braces.append("{")
+                braces.append("object" if last in OBJECT_AFTER else "block")
             elif c == "}":
                 if not braces:
                     raise LexError("unbalanced brace")
-                braces.pop()
+                closed = "}" if braces.pop() == "object" else ";"
             elif c == "(":
                 parens.append(last == "condition")
             elif c == ")":
@@ -457,7 +461,7 @@ def script(s: str) -> Found:
             if s.startswith(("++", "--"), i) and last in ("value", ")", "]"):
                 i += 2
                 continue
-            i, last = i + 1, c
+            i, last = i + 1, closed
     if braces:
         raise LexError("unbalanced brace")
     return found

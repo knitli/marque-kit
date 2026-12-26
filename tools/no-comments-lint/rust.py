@@ -147,7 +147,7 @@ def _close_of(s: str, sig: list[tuple[str, int, int]], pos: int) -> int:
     raise LexError("unbalanced delimiter")
 
 
-def _doc_attribute_starts(s: str, toks: list[tuple[str, int, int]]) -> list[int]:
+def _doc_attributes(s: str, toks: list[tuple[str, int, int]]) -> list[tuple[int, int]]:
     sig = [t for t in toks if t[0] not in ("lc", "bc")]
     found, pos = [], 0
     while pos < len(sig):
@@ -159,7 +159,7 @@ def _doc_attribute_starts(s: str, toks: list[tuple[str, int, int]]) -> list[int]
             if q < len(sig) and sig[q][0] == "p" and s[sig[q][1]] == "[":
                 close = _close_of(s, sig, q)
                 if _is_doc_attr(s, sig, q + 1, close):
-                    found.append(t[1])
+                    found.append((t[1], sig[close][2]))
                 pos = close + 1
                 continue
         pos += 1
@@ -179,7 +179,7 @@ def check_source(src: str) -> list[tuple[int, str]]:
             if DIRECTIVE.match(src, a):
                 continue
             bad.append((a, "line comment"))
-    bad.extend((a, "doc attribute") for a in _doc_attribute_starts(src, toks))
+    bad.extend((a, "doc attribute") for a, _ in _doc_attributes(src, toks))
     return [(src.count("\n", 0, a) + 1, kind) for a, kind in sorted(bad)]
 
 
@@ -187,8 +187,8 @@ def rust(src: str) -> list[Comment]:
     kinds = {"lc": "line comment", "bc": "block comment"}
     toks = lex(src)
     found = [Comment(a, b, kinds[k], "rust") for k, a, b in toks if k in kinds]
-    for a in _doc_attribute_starts(src, toks):
-        found.append(Comment(a, src.index("]", a) + 1, "doc attribute", "rust"))
+    for a, b in _doc_attributes(src, toks):
+        found.append(Comment(a, b, "doc attribute", "rust"))
     return sorted(found, key=lambda c: c.start)
 
 

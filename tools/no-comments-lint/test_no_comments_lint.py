@@ -186,6 +186,8 @@ class OtherLanguagesPass(unittest.TestCase):
         ("yaml", "body: |\n  # Heading\nb: 1\n"),
         ("script", 'const a = "//"; const b = /[/]\\/*/; const c = 1 / 2; const d = `// ${a}//`;\n'),
         ("script", "if (a) /\\/\\//.test(b)\nconst c = (a) / b / d\n"),
+        ("script", 'if (a) {} /[//]/.test("/");\nelse {} /[//]/.test(b);\nconst f = () => {}\n/[//]/.test(c)\n'),
+        ("script", "const a = { b: 1 } / 2 / 3; const c = `${{ d }}` / 4;\n"),
         ("script", '/// <reference types="office-js" />\nimport(/* @vite-ignore */ a)\n'),
         ("css", '.a::before { content: "/* a */"; background: url(//b/c) }\n'),
         ("markup", "<!doctype html>\n<!-- SPDX-" "License-Identifier: X -->\n<p title='<!--'>a</p>\n"),
@@ -225,6 +227,12 @@ class Removal(unittest.TestCase):
 
     def test_words_on_both_sides_stay_apart(self):
         self.assertEqual(stripped("script", "return/* a */b\n"), "return b\n")
+
+    def test_a_comment_that_ends_a_statement_leaves_its_line_break(self):
+        self.assertEqual(stripped("script", "f() { return /* a\n*/ 42; }\n"), "f() { return\n 42; }\n")
+
+    def test_a_doc_attribute_ends_at_its_own_bracket(self):
+        self.assertEqual(stripped("rust", '#[doc = "See [A] b"] fn f() {}\n#[doc = "[B]"]\nfn g() {}\n'), " fn f() {}\nfn g() {}\n")
 
     def test_code_beside_a_comment_keeps_its_indent(self):
         self.assertEqual(stripped("css", ".a {\n  /* b */ c: d;\n}\n"), ".a {\n  c: d;\n}\n")
