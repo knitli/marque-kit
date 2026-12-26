@@ -18,16 +18,8 @@ import type {
   NativeSourceMarkingViewV3,
 } from './native-wire.ts';
 
-/** A basis field this read did not consume. It still has to match: a host cannot leave it out. */
 export const NOT_CONSUMED = 'not_consumed';
 
-/**
- * Map a v3 source view's basis onto the kit's thirteen-field `EvaluationBasis`. Fields the projection did not
- * read are `not_consumed`, never empty. A partial or unavailable projection has no basis: it cannot be current,
- * unless a Sentry `mode_decisions` row settles what the engine could not read.
- * The answers the view took are question revisions (`hold_answers`, in order, and `us_information`), so a
- * proposal that rests on an answer the person changed or withdrew is not current.
- */
 export function sourceMarkingEvaluationBasis(view: NativeSourceMarkingViewV3): EvaluationBasis | null {
   if (!isParsedNativeSourceMarkingViewV3(view)) return null;
   const basis = evaluationBasis(view, 'canonical_portion');
@@ -41,7 +33,6 @@ export function sourceMarkingEvaluationBasis(view: NativeSourceMarkingViewV3): E
   };
 }
 
-/** In Sentry mode a decision settles what the engine couldn't read, so the proposal stands on a partial basis. */
 function evaluationBasis(
   { basis, mode_decisions }: { basis: NativeSourceMarkingBasis; mode_decisions?: NativeModeDecision[] },
   targetProfile: string,
@@ -71,14 +62,6 @@ function evaluationBasis(
   };
 }
 
-/**
- * The engine's proposed marking for one scope, as a finding the person may apply, when the view's basis is the
- * host's current basis. A stale, partial or missing basis, no proposal, or a proposal equal to the marking as
- * written gives `null`. The finding's id names the engine's issued subject, so it survives a re-check, an edit
- * above the marking and a host anchor; with no issued subject it falls back to the scope's position. The
- * proposal never blocks: an unaccepted optional proposal is not a pending write. This is not a document
- * readiness verdict.
- */
 export function readSourceMarkingProposal(
   view: NativeSourceMarkingViewV3,
   currentBasis: EvaluationBasis | null | undefined,
@@ -102,12 +85,6 @@ export function readSourceMarkingProposal(
   };
 }
 
-/**
- * Map a page banner view's basis onto `EvaluationBasis`, as for a source view, with the target profile
- * `canonical_banner`, and the same rule for a partial roll-up. A v2 view's answers, in order, are the
- * `hold_answers` question revision, so a banner that rests on an answer the person changed or withdrew is not
- * current, even when every source revision is the same.
- */
 export function pageBannerEvaluationBasis(view: NativePageBannerView): EvaluationBasis | null {
   if (!isParsedNativePageBannerView(view)) return null;
   const basis = evaluationBasis(view, 'canonical_banner');
@@ -115,7 +92,6 @@ export function pageBannerEvaluationBasis(view: NativePageBannerView): Evaluatio
   return { ...basis, questionRevisions: { hold_answers: canon(view.answers) } };
 }
 
-/** A first-page statement still to check, in words for the person, with where the manual requires it. */
 export interface OpenStatement {
   statement: NativeOpenStatement;
   text: string;
@@ -154,38 +130,19 @@ const OPEN_STATEMENT_TEXT: Record<NativeOpenStatement, Omit<OpenStatement, 'stat
   },
 };
 
-/** The banner line a page or document's portions roll up to, for the host to compare with the line it shows. */
 export interface PageBannerProposal {
   id: string;
   target: NativePageBannerTarget;
   text: string;
-  /** The line as the engine wrote it, in layers and tokens, for `render()` and `html()`. */
   marking: Marking;
-  /** Why the line differs from what a portion wrote, for the host to explain; empty when nothing was set aside. */
   reasons: NativeBannerReason[];
-  /** What the line rests on because the host asked for Sentry mode, for the host to explain; empty otherwise. */
   mode_decisions: NativeModeDecision[];
-  /**
-   * First-page statements the material under this line needs and the line does not supply, for the host to show
-   * beside it. Empty when it needs none.
-   */
   open_statements: OpenStatement[];
   needs_person: 'optional';
   blocks: 'never';
   evaluationBasis: EvaluationBasis;
 }
 
-/**
- * The engine's banner line for one page or the whole document, when the view's basis is the host's current
- * basis. A stale, partial or missing basis, or no roll-up, gives `null`. The view carries no banner as written,
- * so the host compares this line with its own and decides whether to offer it. It never blocks and is not a
- * document readiness verdict.
- *
- * `portions` are the v3 views of every portion under the banner: those on its page, or all of them for the
- * document. Each conflict a portion resolved must come back as one of the banner's reasons, unchanged, and the
- * banner may give no other reason; a mismatch throws (`bannerReasonsMatchPortions`). For example, a banner over
- * `(S//NF/REL TO USA, GBR)` and `(S//NF/REL TO USA, CAN)` must give both portions' decisions.
- */
 export function readPageBannerProposal(
   view: NativePageBannerView,
   currentBasis: EvaluationBasis | null | undefined,

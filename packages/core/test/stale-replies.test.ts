@@ -16,7 +16,6 @@ const NEWER = FIXED.replace('One.', 'One, and a good deal more.');
 const ORCON = `SECRET//ORCON/NOFORN\n\n(S//NF) One.\n\n(C//NF) Two.\n\n${CAB}\n\nSECRET//ORCON/NOFORN\n`;
 
 type Call = keyof EngineCalls;
-/** Changes one reply before the kit reads it. `asked` counts that call from 1. */
 type Meddle = (call: Call, reply: string, asked: number, earlier: string[]) => string;
 
 async function open(name: string, text: string, { settings, meddle }: { settings?: EngineSettings; meddle?: Meddle }) {
@@ -24,12 +23,10 @@ async function open(name: string, text: string, { settings, meddle }: { settings
   const h = {
     text,
     writes: [] as TextEdit[][],
-    /** Runs as the engine is asked, and says which settings it was asked under. */
     during: null as (() => void) | null,
     under: [] as unknown[],
     shown: [] as string[],
     error: '',
-    /** What the host puts in, of what it was given. */
     take: (edits: TextEdit[]) => edits,
   };
   const seen: Record<Call, string[]> = { check: [], proposals: [] };
@@ -88,7 +85,6 @@ void test('corrections made for older text are never offered, and nothing is wri
   await session.check();
   assert.equal(h.error, VERSION);
   assert.equal(session.review, shown);
-  // The old card is still in hand: applying it writes nothing until the engine has read this text.
   act(shown.sure[0]!, { apply: true });
   await session.check();
   assert.equal(h.text, NEWER);
@@ -120,7 +116,6 @@ void test('corrections that ran out are mentioned only when there is something t
   assert.equal(right.h.error, '');
   assert.equal(right.h.text, FIXED);
   assert.equal(told(right.view().findings), 0);
-  // Nothing is wrong, but a marking leaves something out, so a correction is owed.
   const implied = await open('take-back', PAGE, {
     meddle(call, reply, asked, all) {
       if (call !== 'check' || asked < 2) return ranOut(2)(call, reply, asked, all);
@@ -207,7 +202,6 @@ for (const [what, message, change] of verdicts)
     assert.equal(h.error, message);
   });
 
-/** The person says that the second paragraph holds ORCON. The third time the engine is asked, the answer is sent. */
 async function orcon(meddle?: Meddle) {
   const s = await open('stale-answers', ORCON, meddle ? { meddle } : {});
   const f = s.view().findings.find((x) => x.rule.predicate === 'controls_not_on_page') as FindingView;
@@ -281,19 +275,16 @@ void test('a correction is confirmed only while its text stands', async () => {
   assert.equal(h.text, FIXED);
   assert.equal(ready([token]), true);
 
-  // An edit elsewhere leaves it be.
   h.text = NEWER;
   await session.check();
   assert.equal(ready([token]), true);
 
-  // The marking it wrote is changed. The document is sound as it now reads, but it no longer has that correction.
   h.text = NEWER.replace('(S//NF) Two.', '(C//NF) Two.');
   await session.check();
   assert.equal(ready(), true);
   assert.equal(ready([token]), false);
   assert.deepEqual(view().document.undone, [token]);
 
-  // The same letters typed by hand are not that write either, now or later.
   h.text = NEWER;
   await session.check();
   assert.equal(ready([token]), false);
@@ -338,7 +329,6 @@ void test('a review made under settings that changed meanwhile is made again bef
   await session.check();
   assert.deepEqual(h.under, [undefined, LIMITS]);
   assert.deepEqual(h.shown, ['ok']);
-  // Even a setting the verdict doesn't repeat gives it a new revision, so the old one can't stand for it.
   assert.notDeepEqual(session.review!.currentBasis!.sourceRevisions, was.sourceRevisions);
 });
 
@@ -362,7 +352,6 @@ for (const [how, change] of [
 void test('a correction agreed to under other settings is shown again when they change what it means', async () => {
   const { h, session, act } = await open('settings', PAGE, { settings: { icd710: true } });
   act(session.review!.sure[0]!, { apply: true });
-  // Nothing marked NOFORN belongs on a system that a British reader uses.
   session.settings = { system: { release_to: ['GBR'] } };
   await session.check();
   assert.deepEqual(h.writes, []);
@@ -381,7 +370,6 @@ void test('one review is made under one set of settings, however many times it a
   assert.ok(h.under.length > 2);
 });
 
-// The host calls `review()` itself and keeps one revision while it changes a setting that no reply repeats.
 const once = {
   text: PAGE,
   document: { chain_id: 'review', source_id: 'memo', revision_id: '1', contribution_id: 'body', viewer_id: 'author' },

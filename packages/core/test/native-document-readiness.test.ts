@@ -32,7 +32,6 @@ const edited = (name: Fixture, edit: (wire: Record<string, any>) => void): strin
   edit(wire);
   return JSON.stringify(wire);
 };
-/** The signed-off engine bytes are ready: the engine read the authority block and the banners from the text. */
 const readyText = raw('signed-off');
 const doc = (verdict: ReturnType<typeof read> | undefined, extra: Partial<Doc['document']> = {}): Doc => ({
   findings: [],

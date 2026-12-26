@@ -85,7 +85,6 @@ void test('an extra banner control asks the banner and each portion, and one ans
     { item: { kind: 'control', value: 'ORCON' }, answer: 'holds', scope_id: first.anchor.scope_id, start: '22' },
   ]);
 
-  // The engine sends an answer back without the place that was sent with it.
   const answered = read(raw('orcon-answered'));
   assert.deepEqual(
     answered.answers,
@@ -249,7 +248,6 @@ void test('findings about a page and its banner line are read in the banner lane
 });
 
 void test('a banner line whose release could not be checked is a warning that holds the document', () => {
-  // `(S//REL TO USA, GBR, QXZ)` under `SECRET//REL TO USA, AUS, GBR`: nobody can say whether QXZ covers Australia.
   const rows = read(raw('release-not-compared')).items.filter((f) => f.template === 'release_not_compared');
   assert.equal(rows.length, 2, 'one for the line at the top of the page and one for the line at the bottom');
   for (const row of rows) {

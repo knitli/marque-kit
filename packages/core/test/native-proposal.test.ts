@@ -206,7 +206,6 @@ void test('the decoder refuses a v3 view without its basis, with a foreign scope
 });
 
 void test('a support that names the rule behind it is read by name; an unknown support kind is refused', () => {
-  // A bare REL's list from the banner, `(//DEU R//EYES)` with no list anywhere, and `(C//ND)`, which needs NOFORN.
   for (const kind of ['release_list_from_banner', 'release_list_without_countries', 'control_requires_noforn']) {
     const taken = read(
       edited(2011, (w) => {
@@ -226,7 +225,6 @@ void test('a support that names the rule behind it is read by name; an unknown s
 
 void test('an unaccepted proposal does not block readiness; an applied one waits for a confirmed write', () => {
   const finding = readSourceMarkingProposal(dated2005, current)!;
-  // The engine does not yet send whole-document completion or a snapshot verdict for this population: supplied here.
   const doc: Doc = {
     findings: [finding],
     document: {
@@ -250,7 +248,6 @@ void test('an unaccepted proposal does not block readiness; an applied one waits
     'a confirmed write still waits for a fresh evaluation of the written text',
   );
 
-  // The host wrote (S//NF) and re-linted: a new source revision, and the engine proposes nothing more.
   const written = { ...current, sourceRevisions: { 'doc-source-17': 'rev-5' } };
   const fresh: Doc = {
     findings: [],

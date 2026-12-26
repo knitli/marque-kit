@@ -2,28 +2,17 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/**
- * Warnings and notices: what the engine's `notices` rows say to the person writing the document. The engine
- * supplies the official text, where it goes and whether it is required; these are the kit's words around it.
- */
-
 import { isParsedNativeDocumentReadiness } from './native-wire.ts';
 import type { NativeNotice, NativeNoticeKind, NativeNoticeText } from './native-wire.ts';
 import type { Citation } from './types.ts';
 
-/** One notice in the person's words. `must` is a required notice that is missing or can't be checked. */
 export type NoticeView = {
   notice: NativeNotice;
   must: boolean;
-  /** The person has something to decide: a question only they can answer, or which of several texts fits. */
   asks: boolean;
-  /** The heading: a question when only the person can say, else what the document needs. */
   heading: string;
-  /** Why it matters here, and where it goes. */
   explain: string[];
-  /** The official texts that satisfy it, the recommended one first, ready to insert. */
   texts: { id: string; text: string; blank: string | null }[];
-  /** The manual's passage, or null when the rule comes from ISM and the manual doesn't state it. */
   citation: Citation | null;
 };
 
@@ -32,7 +21,6 @@ const BLANK = {
   contact_details: '(insert contact details here)',
 } as const;
 
-/** The text as the person would insert it. A blank stays in parentheses; the engine reads one left in as missing. */
 export function noticeString(text: NativeNoticeText): string {
   const words = text.parts.map((p) => ('words' in p ? p.words : BLANK[p.blank]));
   return [...(text.portion_mark ? [text.portion_mark] : []), ...words].join(' ');
@@ -290,13 +278,11 @@ function view(row: NativeNotice): NoticeView {
   };
 }
 
-/** The notices still open on a document: every row the engine did not find in full. Only a parsed verdict is read. */
 export function openNotices(verdict: unknown): NoticeView[] {
   if (!isParsedNativeDocumentReadiness(verdict)) return [];
   return verdict.notices.filter((row) => row.state !== 'present').map(view);
 }
 
-/** One plain line per required notice that is missing, for the finalize gate. */
 export function missingNoticeLines(verdict: unknown): string[] {
   return openNotices(verdict)
     .filter((v) => v.must)

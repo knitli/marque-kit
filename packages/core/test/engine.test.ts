@@ -39,9 +39,7 @@ void test('the memo goes from its first findings to ready, and every sentence is
   );
   const third = s.review.doc.findings.find((f) => f.anchor?.portion === 3)!;
   assert.ok(third.marking?.as_written?.layers?.length, 'the engine’s own layers, not ones made from the text');
-  // One card a marking: both of paragraph 3's sentences are on its card.
   assert.match(s.review.doc.findings.find((f) => f.anchor?.portion === 3)!.says.text, /AUS to its REL TO.*Add `USA`/);
-  // Generated, never shown as applied (MD-0004): each waits for the person.
   const waiting = sections(s.doc, 'finalize');
   assert.equal(waiting.done.length, 0);
   assert.equal(s.ready, false);
@@ -58,7 +56,6 @@ void test('the memo goes from its first findings to ready, and every sentence is
   assert.match(s.text, /next month\.\n\nSECRET\/\/FGI AUS GBR\/\/NOFORN\s*$/);
   assert.equal(s.ready, false);
 
-  // A line at a time: what was typed before stays while the rest is open.
   s.act('authority-block', { fields: { classified_by: 'J. Doe, Analyst' } });
   await s.write();
   assert.equal(s.doc.document.artifacts.find((a) => a.id === 'authority-block')?.fields?.classified_by?.state, 'known');
@@ -100,10 +97,8 @@ void test('one question a page, its answers, and an answer that lives through an
   ]);
   const { id } = ask();
   s.pick(ask(), 2);
-  // A reading without a marking of its own leaves none to show.
   assert.equal(ask().outcome.result, null);
   await s.write();
-  // Answered: no longer asked, still there to change, and the engine's correction follows from it.
   assert.equal(ask().id, id);
   assert.equal(ask().asks, null);
   assert.deepEqual(
@@ -111,7 +106,6 @@ void test('one question a page, its answers, and an answer that lives through an
     ['(C//OC/NF)'],
   );
 
-  // A new paragraph above it: the answer is still about the same marking, and nobody is asked again.
   await s.type(s.text.replace('(S//NF) One.', '(S//NF) One.\n\n(U) New.'));
   assert.equal(ask().id, id);
   assert.equal(ask().asks, null);
@@ -120,7 +114,6 @@ void test('one question a page, its answers, and an answer that lives through an
     ['(C//OC/NF)'],
   );
 
-  // Taken back: the question returns, with the new paragraph among its answers.
   s.act(id, null);
   await s.write();
   assert.equal(said(ask()).length, 4);
@@ -160,7 +153,6 @@ void test('a marking Marque could not read holds the document until a person loo
   const q = s.find('unread');
   assert.deepEqual([q.needs_person, q.blocks], ['required', 'finalize']);
   assert.equal(q.anchor?.portion, 1);
-  // One guess is still a guess: it is offered, not put in, and the marking can be left as it is.
   assert.deepEqual(said(q), ['Write it this way.', LEAVE_IT]);
   assert.equal((q.asks!.options as { result?: { text: string } }[])[0]!.result?.text, '(S//NF)');
   assert.equal(s.review.sure.length, 0);
@@ -171,7 +163,6 @@ void test('a marking Marque could not read holds the document until a person loo
   s.act(q.id, null);
   await s.write();
   assert.equal(s.ready, false);
-  // Or the person types what it should say.
   s.act(q.id, { free: '(S//NF)' });
   await s.write();
   assert.match(s.text, /\(S\/\/NF\) One/);
@@ -193,7 +184,6 @@ void test('text above the system’s level can be said not to be a marking', asy
   assert.equal(q.marking?.as_written?.text, '(TS//NF)');
   assert.deepEqual(said(q), ['No. This text only describes a marking.']);
   assert.equal(s.ready, false);
-  // The banner is not raised to it before a person has answered.
   assert.equal(s.review.sure.length, 0);
   s.pick(q, 0);
   await s.write();
@@ -201,12 +191,10 @@ void test('text above the system’s level can be said not to be a marking', asy
   const verdict = s.review.doc.document.native_document_readiness!;
   assert.equal(verdict.not_markings?.length, 1);
   assert.ok(sameBasis(documentReadinessEvaluationBasis(verdict), s.review.currentBasis));
-  // It is text now, so it needs a mark of its own like any other.
   s.act(s.find('missing_portion_mark').id, { free: '(U)' });
   await s.write();
   assert.match(s.text, /^\(U\) \| \(TS\/\/NF\) \|/m);
   assert.equal(s.ready, true);
-  // Nobody is there to say so in Sentry mode.
   const sentry = await Session.open(await tape('not-a-marking-sentry', 'secret'), text, { mode: 'sentry' });
   assert.deepEqual(said(sentry.find('above_system_maximum')), []);
 });
@@ -258,7 +246,6 @@ void test('an edit made while the pane waits is read before anything is written 
   );
   const [id] = s.review.sure;
   s.act(id!, { apply: true });
-  // The person typed a paragraph above it, and the pane has not looked since.
   s.text = s.text.replace('(S//NF) One.', '(S//NF) One, and more.\n\n(U) New.');
   await s.write();
   assert.match(s.text, /\(S\/\/NF\) One, and more\.\n\n\(U\) New\.\n\n\(S\/\/NF\) Two\./);
@@ -359,7 +346,6 @@ void test('a correction that changes nothing is not offered', async () => {
     },
   };
   const s = await Session.open(same, text);
-  // Only the paragraph that is really wrong: offering the banner again would never end.
   assert.deepEqual(
     s.review.sure.map((id) => s.review.edits[id]![0]!.text),
     ['(S//NF)'],
@@ -482,7 +468,6 @@ void test('an unattended check reads a question nobody has to answer, and it hol
   const q = held.find('controls_not_on_page');
   assert.deepEqual([q.needs_person, q.blocks], ['optional', 'never']);
   assert.equal(q.asks?.text, 'Does a portion on this page hold ORCON, PROPIN information?');
-  // The line keeps what only the banner names.
   const line = await open('CONFIDENTIAL//ORCON/NOFORN', '(S//NF) One.');
   const banner = line.doc.document.artifacts.find((a) => a.id === 'banner');
   assert.equal((banner!.derived_value as { text: string }).text, 'SECRET//ORCON/NOFORN');
@@ -538,7 +523,6 @@ void test('an owner the document names is shown and offered beside a portion tha
     assert.match(f.says.text, /"TOP SECRET\/\/FGI GBR\/\/NOFORN"/);
     assert.equal(f.outcome.result?.text, 'TOP SECRET//FGI GBR//NOFORN');
   }
-  // Written as the author meant it, the line is then brought to what the page supports, which names no owner.
   for (let turn = 0; turn < 2; turn++) {
     for (const id of s.review.sure) s.act(id, { apply: true });
     for (const f of s.review.doc.findings.filter((x) => x.outcome.result)) s.act(f.id, { apply: true });

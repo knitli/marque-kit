@@ -95,7 +95,7 @@ class Decision:
 
 
 class DecisionError(ValueError):
-    """A fail-closed registry or impact-contract error."""
+    pass
 
 
 def _closed_table(
@@ -466,15 +466,6 @@ def git_changed(base: str, head: str) -> tuple[list[str], list[str]]:
 
 
 def resolve_pr_refs(pr_number: int) -> tuple[str, str, str]:
-    """Resolve a PR's exact base SHA, head SHA, and current body via `gh`.
-
-    A hand-picked ``--base origin/main`` drifts the moment another PR merges
-    after the local fetch — the resulting diff (and so the applicable-decision
-    set) silently disagrees with what CI's ``pull_request`` webhook payload
-    used, which pins ``base.sha``/``head.sha`` to the exact commits GitHub
-    diffed. ``--pr`` reproduces that payload directly instead of reconstructing
-    it from a local ref that may be stale, so a local run and CI agree.
-    """
     result = subprocess.run(
         ["gh", "pr", "view", str(pr_number), "--json", "baseRefOid,headRefOid,body"],
         cwd=REPO,
@@ -490,9 +481,6 @@ def resolve_pr_refs(pr_number: int) -> tuple[str, str, str]:
     data = json.loads(result.stdout)
     base_sha = data["baseRefOid"]
     head_sha = data["headRefOid"]
-    # Ensure both commits exist locally — the caller's worktree may never have
-    # fetched this PR's head, or may have fetched main at an older tip than
-    # the base GitHub actually diffed against.
     fetch = subprocess.run(
         ["git", "fetch", "origin", "main", f"refs/pull/{pr_number}/head", "--quiet"],
         cwd=REPO,
@@ -506,7 +494,6 @@ def resolve_pr_refs(pr_number: int) -> tuple[str, str, str]:
 
 
 def extract_rule_ids(patch: str) -> list[str]:
-    """Return wire IDs from wire literals and changed RuleId constructor calls."""
     rule_ids = set(RULE_ID_RE.findall(patch))
     changed_source = "\n".join(
         line[1:]
@@ -724,7 +711,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _resolve_refs(args: argparse.Namespace) -> tuple[str, str, str | None]:
-    """Resolve (base, head, pr_body) for `changed`/`check-pr` from --pr or --base/--head."""
     if args.pr is not None:
         if args.base or args.head:
             raise DecisionError("--pr is mutually exclusive with --base/--head")

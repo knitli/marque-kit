@@ -2,15 +2,12 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The kit on Marque's browser build: a plain-text document, one box a page, checked as it is typed.
-// All documents and markings in this repo are fictional examples.
 import { applyEdits } from '../packages/core/src/engine.ts';
 import type { Subject } from '../packages/core/src/types.ts';
 import { mountReview } from '../packages/kit/src/review.ts';
 import memo from '../fixtures/memo.txt?raw';
 import { openEngine } from '../tools/engine/open.ts';
 
-// Every sample is the memo. One that needs another case adds to it.
 const MEMO = memo.trimEnd();
 const CAB = 'Classified By: J. Doe, Analyst\nDerived From: Example Guide, dated 20200101\nDeclassify On: 20450101';
 const marked = (banner: string, ...more: string[]): string =>
@@ -41,7 +38,6 @@ const fit = (b: HTMLTextAreaElement): void => {
   b.style.height = 'auto';
   b.style.height = `${b.scrollHeight + 2}px`;
 };
-/** Show a text, one box a page. A box that is already there keeps its cursor. */
 function show(next: string): void {
   const pages = next.split('\f');
   while (boxes().length > pages.length) sheets.lastElementChild?.remove();
@@ -68,7 +64,6 @@ function show(next: string): void {
 }
 let soon = 0;
 
-/** Select a finding's marking in the document. Its place is in bytes, and a page break is one of them. */
 function jump(f: Subject): void {
   const span = f.anchor?.span;
   if (!span) return;
@@ -113,7 +108,6 @@ $('theme').addEventListener('change', ({ target }) => {
 const sample = $<HTMLSelectElement>('sample');
 sample.append(...Object.keys(SAMPLES).map((name) => new Option(name)));
 sample.addEventListener('change', () => {
-  // Another document: its history starts empty, so the page starts over.
   location.hash = String(sample.selectedIndex);
   location.reload();
 });

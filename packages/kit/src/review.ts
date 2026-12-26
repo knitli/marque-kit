@@ -2,11 +2,6 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/**
- * The kit on a live document: core's review loop, the pane, the gate, and one button for the corrections Marque is
- * sure of. The host brings the engine and says how its document is read and written, so every host shows the same.
- */
-
 import type { Review } from '@knitli/marque-kit-core/engine';
 import { ReviewSession, type ReviewHost } from '@knitli/marque-kit-core/session';
 import { newActRequestId, snapshot } from '@knitli/marque-kit-core/state';
@@ -16,20 +11,15 @@ import { button, el } from './marking.ts';
 import { mount, showGate, type Mounted, type MountOptions } from './render.ts';
 
 export interface ReviewOptions extends Omit<MountOptions, 'doc' | 'state' | 'onAppend' | 'onGate'> {
-  /** After each review is on screen, or after one failed. */
   onReview?: (reviewed: Review | null, error?: unknown) => void;
 }
 
 export interface MountedReview {
   pane: Mounted;
   session: ReviewSession;
-  /** Read the document again and review it: call this when its text changed. */
   check(): Promise<void>;
-  /** Check the document as it stands now, then show the gate. "Check before sending" does this too. */
   finalize(): Promise<void>;
-  /** The corrections Marque is sure of and nobody has settled, by id. */
   sure(): string[];
-  /** Apply all of those, as pressing Apply on each would. The button above the pane does this. */
   applySure(): Promise<void>;
   destroy(): void;
 }
@@ -77,7 +67,6 @@ export function mountReview(
     },
   });
 
-  // In the pane's own kit root, so one theme is checked and holds for all of it.
   root.prepend(bar, last);
   const untips = options.vocab ? tips(last, options.vocab, pane.host) : () => {};
 
@@ -97,7 +86,6 @@ export function mountReview(
   }
   async function finalize(): Promise<void> {
     await check();
-    // With no engine there is no last look to give: the pane says it stopped, and offers to try again.
     if (pane.host.engine !== 'ok') return;
     atGate = true;
     pane.update({ moment: 'finalize' });
@@ -127,7 +115,6 @@ export function mountReview(
           ]
         : []),
     );
-    // Its work done, the button goes. Focus moves to what is left rather than to nowhere.
     if (held)
       (bar.querySelector('button') ?? root.querySelector<HTMLElement>('.mq-pane :is(.mq-row-item, button)'))?.focus();
     if (atGate && view) {

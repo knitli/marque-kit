@@ -1,12 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Knitli Inc.
    SPDX-License-Identifier: AGPL-3.0-only */
-/* Marque UI kit — components. v0.1, 2026-10-14.
-   Composed components, built only on marque-theme.css (--mq-* tokens and the
-   fixed primitives: .mq-mark, the four shapes, .mq-card, .mq-opt, .mq-btn,
-   .mq-pop/.mq-tip/.mq-window). Nothing here introduces a color or a size
-   that is not a token. Load after marque-theme.css.                        */
 
-/* ── Type roles ─────────────────────────────────────────────────────────── */
 .mq-label {
   font-family: var(--mq-font-mark), ui-monospace, monospace;
   font-size: var(--mq-size-xs);
@@ -59,7 +53,6 @@
   font-weight: 500;
   line-height: 1.45;
 }
-/* Words quoted from the document. The box shows where a space starts and ends. */
 .mq-quoted {
   padding: 0 0.2em;
   border: var(--mq-border-hair) solid var(--mq-rule);
@@ -72,7 +65,6 @@
   font-size: 12px;
 }
 
-/* ── Stamp — a short machine-stated fact in words. Never an icon. ───────── */
 .mq-stamp {
   font-family: var(--mq-font-mark), ui-monospace, monospace;
   font-size: var(--mq-size-xs);
@@ -105,7 +97,6 @@
   font-size: 11px;
 }
 
-/* ── Card anatomy ───────────────────────────────────────────────────────── */
 .mq-card-head {
   display: flex;
   justify-content: space-between;
@@ -169,7 +160,6 @@
   color: var(--mq-text);
 }
 
-/* Options and the free field */
 .mq-opts {
   margin: 0;
   padding: 0;
@@ -235,7 +225,6 @@
   border: var(--mq-border) solid var(--mq-rule-strong);
   border-radius: var(--mq-radius);
 }
-/* The browser's own grey is too faint on a dark surface. */
 .mq-field input::placeholder {
   color: var(--mq-text-muted);
   opacity: 1;
@@ -260,7 +249,6 @@
   border-color: var(--mq-error-ink);
 }
 
-/* ── The pane ───────────────────────────────────────────────────────────── */
 .mq-pane {
   background: var(--mq-ground);
   display: flex;
@@ -344,7 +332,6 @@
   color: var(--mq-text-muted);
 }
 
-/* Findings and History (MD-0028): the chosen tab is underlined, the other muted. */
 .mq-tabs {
   display: flex;
   gap: calc(var(--mq-unit) * 4);
@@ -373,7 +360,6 @@
   gap: calc(var(--mq-unit) * 3.5);
 }
 
-/* A collapsed finding row — the pane's list item */
 .mq-rows {
   display: flex;
   flex-direction: column;
@@ -408,7 +394,6 @@
   color: var(--mq-text);
   min-width: 0;
 }
-/* A row is a glance: two lines of the sentence, and all of it on the card. The marking is never cut. */
 .mq-row-item .say {
   display: -webkit-box;
   overflow: hidden;
@@ -427,14 +412,12 @@
 .mq-row-item.open {
   background: var(--mq-surface-sunken);
 }
-/* The undo window: an act's card leaves what was done and an Undo in its place for a few seconds. */
 .mq-row-item.mq-undo {
   cursor: default;
 }
 .mq-row-item.mq-undo:hover {
   background: none;
 }
-/* One line of a generated source list: read-only, so full width and no pointer. */
 .mq-source-line {
   display: flex;
   flex-direction: column;
@@ -510,7 +493,6 @@
   padding-top: calc(var(--mq-unit) * 2.5);
   border-top: var(--mq-border-hair) solid var(--mq-rule);
 }
-/* Read by assistive tech, not drawn: the live region that announces a new question. */
 .mq-sr {
   position: absolute;
   width: 1px;
@@ -520,7 +502,6 @@
   white-space: nowrap;
 }
 
-/* ── Document status — one line the host places anywhere ────────────────── */
 .mq-status {
   display: flex;
   align-items: center;
@@ -549,7 +530,6 @@
   padding: 8px 10px;
 }
 
-/* ── Artifact card (banner · CAB · notice · caveat) ─────────────────────── */
 .mq-cab {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -602,7 +582,6 @@
   border-radius: var(--mq-radius);
 }
 
-/* ── Finalize gate ──────────────────────────────────────────────────────── */
 .mq-gate {
   display: flex;
   flex-direction: column;
@@ -635,7 +614,6 @@
   color: var(--mq-attn-ink);
 }
 
-/* A live document (review.ts): the corrections to apply at once, and the gate, above the pane. */
 .mq-do:not(:empty),
 .mq-last:not(:empty) {
   display: flex;
@@ -648,7 +626,6 @@
   align-self: stretch;
 }
 
-/* ── Derivation ─────────────────────────────────────────────────────────── */
 .mq-deriv {
   display: flex;
   flex-direction: column;
@@ -695,7 +672,6 @@
   align-items: center;
 }
 
-/* ── Receipt — the audit, readable ──────────────────────────────────────── */
 .mq-receipt {
   font-family: var(--mq-font-mark), ui-monospace, monospace;
   font-size: var(--mq-size-sm);
@@ -737,7 +713,7 @@
 }
 .mq-receipt .ln .b > span {
   overflow-wrap: anywhere;
-} /* long rule ids wrap; markings never do */
+}
 .mq-receipt .who {
   font-family: var(--mq-font-body);
   letter-spacing: 0;
@@ -762,7 +738,6 @@
   word-break: break-all;
 }
 
-/* ── Vocabulary lookup ──────────────────────────────────────────────────── */
 .mq-vocab {
   display: flex;
   flex-direction: column;
@@ -814,7 +789,6 @@
   color: var(--mq-text-muted);
 }
 
-/* ── Help: tooltip, popover, window ─────────────────────────────────────── */
 .mq-tip {
   padding: 6px 10px;
   font-family: var(--mq-font-body);
@@ -895,7 +869,7 @@
   font-weight: 500;
   flex: 1;
   min-width: 0;
-} /* a long title wraps; Close stays inside */
+}
 .mq-window-body {
   padding: calc(var(--mq-unit) * 4);
   overflow: auto;
@@ -984,7 +958,6 @@
   text-underline-offset: 3px;
 }
 
-/* ── Document (host text) simulation for inline marks ───────────────────── */
 .mq-doc {
   font-family: 'Times New Roman', Times, serif;
   font-size: 15px;
@@ -1011,11 +984,6 @@
   margin: 0 0 18px;
 }
 
-/* ── Marking states and masks (component 2) ─────────────────────────────── */
-/* Four states. Plain is the default. derived = Marque wrote it (blue).
-   review = a person must look (gold). unverified = no basis in the source.
-   The border is a box around the whole marking; a stacked marking keeps
-   the box and the hanging indent inside it.                                 */
 .mq-mark.derived,
 .mq-mark.review,
 .mq-mark.unverified,
@@ -1040,9 +1008,6 @@
   border-color: var(--mq-text-muted);
   color: var(--mq-text-muted);
 }
-/* Unidentified bytes: Marque could not read them, so it shows them as
-   written, dotted and muted (or, with no letters, their place and length as
-   underscores). The mask carries a tooltip and copies as what is shown.     */
 .mq-mask {
   color: var(--mq-text-muted);
   letter-spacing: 0.04em;
@@ -1052,8 +1017,6 @@
   text-decoration-color: var(--mq-text-muted);
   cursor: help;
 }
-/* A token with help: dotted on hover and focus only, never at rest, so a
-   marking at rest still looks like a marking.                                */
 .mq-tok {
   cursor: help;
   text-decoration: underline dotted transparent;

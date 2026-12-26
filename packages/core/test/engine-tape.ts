@@ -9,14 +9,6 @@ import { ReviewSession } from '../src/session.ts';
 import { docView, effectiveReady, snapshot } from '../src/state.ts';
 import type { Act, ActValue, Doc, FindingView } from '../src/types.ts';
 
-/**
- * Marque's browser build isn't in this repo, so the tests replay what it answered. To record again, build it, delete the
- * `engine-*.fixture` files whose answers changed, and run
- * `MARQUE_ENGINE=/path/to/wasm-pkg pnpm --filter @knitli/marque-kit-core test`; `MARQUE_ENGINE_SECRET` names a build
- * for a system whose highest level is SECRET. A call that was never recorded fails the test.
- *
- * Every request carries a new `ask`, so the tape leaves it out and puts it back on the reply, last.
- */
 const repeated = (ask: string): string => `,"ask":${JSON.stringify(ask)}`;
 
 const packages: Record<'any' | 'secret', string | undefined> = {
@@ -25,7 +17,6 @@ const packages: Record<'any' | 'secret', string | undefined> = {
 };
 
 function load(folder: string): EngineCalls {
-  // Not import(): under the kit's test runner that finds nothing outside this repo.
   const engine = createRequire(import.meta.filename)(join(folder, 'marque_wasm.js'));
   engine.initSync({ module: readFileSync(`${folder}/marque_wasm_bg.wasm`) });
   return { check: engine.check, proposals: engine.proposals };
@@ -56,7 +47,6 @@ export async function tape(name: string, build: keyof typeof packages = 'any'): 
         if (said.split(repeated(ask)).length !== 2)
           throw new Error(`the engine's ${call} did not repeat the request's ask`);
         calls.set(key, said.replace(repeated(ask), ''));
-        // Tests share tapes, so one adds to what another recorded.
         const all = [...new Map([...lines(), ...calls])].map(([k, v]) => `[${k.slice(1, -1)},${v}]`);
         writeFileSync(file, `${all.join('\n')}\n`);
       }
@@ -67,7 +57,6 @@ export async function tape(name: string, build: keyof typeof packages = 'any'): 
   return { check: answer('check'), proposals: answer('proposals') };
 }
 
-/** A host as small as one can be: its document is a string. */
 export class Session {
   text: string;
   engine: unknown;
@@ -124,12 +113,10 @@ export class Session {
     if (!reading) throw new Error(`no answer ${index}`);
     this.act(f.id, { reading, index });
   }
-  /** Write what was agreed to, and check the result. */
   async write(): Promise<void> {
     await this.turns.check();
     this.settled();
   }
-  /** The person edits the document by hand. */
   async type(text: string): Promise<void> {
     this.text = text;
     await this.turns.check();

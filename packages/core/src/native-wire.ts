@@ -16,7 +16,6 @@ export type NativeLaneReadiness =
   | { kind: 'not_requested' | 'not_applicable' | 'unsupported' | 'unavailable' }
   | { kind: 'supported'; profile: NativeProfile; status: 'ready' | 'not_ready' | 'incomplete' };
 
-/** A read-only, permission-filtered source view. Mask runs carry no offsets or lengths. */
 export type NativeSourceMarkingBinding = {
   chain_id: string;
   source_id: string;
@@ -51,40 +50,20 @@ const PROPOSAL_SUPPORT_KINDS = [
   'joint_membership',
   'hold_answer',
 ] as const;
-/** One support of a proposed marking: an authored claim or the rule that derived a fact, by name. */
 export type NativeProposalSupport = { kind: (typeof PROPOSAL_SUPPORT_KINDS)[number]; index: string };
-/**
- * The engine's projected marking for the same scope. `generated` is a proposal the host may apply, never
- * a write. `chosen_over` names the other ICD 710 era's outcome, or is `unavailable`.
- */
 export type NativeSourceMarkingProposal =
   | {
       outcome: 'generated';
       text: string;
-      /** The proposal as the engine wrote it: its `//` layers and the tokens a line may break between. */
       layers: Layer[];
       supports: NativeProposalSupport[];
       chosen_over: NativeChosenOver;
-      /**
-       * The issued result for this proposal, or `null` when the engine issued none. Its subject stays the same
-       * when the host re-checks with the continuity it kept: the same revision, a host edit record above the
-       * marking, or a host anchor.
-       */
       proposal: NativeProposalRef | null;
-      /**
-       * The same proposal in every form the engine could write, each with its own layers: the portion mark,
-       * the banner line (abbreviations), and the banner title (the spelled-out register titles). `null` when
-       * that form can't be written for this marking. The place's own form equals `text`. The others are
-       * alternatives a host may show or write; the form never changes readiness.
-       */
       forms: NativeMarkingForms;
     }
   | { outcome: 'unavailable' };
-/** The forms a proposed marking can be written in, in the engine's order. */
 export const MARKING_FORMS = ['portion', 'banner_line', 'banner_title'] as const;
-/** One written form of a proposal: its text and its layers. */
 export type NativeMarkingFormText = { text: string; layers: Layer[] };
-/** The ISM security attributes the engine may write, in ISM's SecurityAttributesGroup order. */
 export const ISM_ATTRIBUTES = [
   'classification',
   'ownerProducer',
@@ -99,18 +78,14 @@ export const ISM_ATTRIBUTES = [
   'releasableTo',
   'nonUSControls',
 ] as const;
-/** One proposal as ISM attributes: each value is ISM's space-separated token list. `classification` and `ownerProducer` are always present. */
 export type NativeIsmAttributes = Partial<Record<(typeof ISM_ATTRIBUTES)[number], string>> & {
   classification: string;
   ownerProducer: string;
 };
-/** Every form of a proposal, by name; `null` when that form can't be written. */
 export type NativeMarkingForms = Record<(typeof MARKING_FORMS)[number], NativeMarkingFormText | null> & {
   ism: NativeIsmAttributes | null;
 };
-/** An issued result: the subject it belongs to and the result's own serial. */
 export type NativeProposalRef = { subject_chain: string; subject_serial: string; serial: string };
-/** The outcome a proposal was chosen over, labeled with the condition that would select it (D333). */
 export type NativeChosenOver =
   | {
       status: 'available';
@@ -121,17 +96,14 @@ export type NativeChosenOver =
       }[];
     }
   | { status: 'unavailable' };
-/** What the projection read. Production dates appear only as the host's own references. */
 export type NativeSourceMarkingBasis = {
   source_revisions: { source_id: string; revision_id: string; contribution_id: string }[];
   scope: NativeScope;
   operation: 'base';
-  /** `mode` and `banner_basis` are absent when the host asked for neither; the proposed text can depend on both. */
   policy: { icd710_default: boolean } & NativeAskedPolicy;
   declarations: {
     source_id: string;
     revision_id: string;
-    /** `not_found_so_far` replaces `not_found`: the engine did not search the whole text, so a date may still be there. */
     production_date: 'determined' | 'conflicting' | 'no_supported_exact_date' | 'not_found' | 'not_found_so_far';
     selected: string[];
   }[];
@@ -141,61 +113,27 @@ export type NativeSourceMarkingViewV3 = SourceMarkingBody & {
   schema: 'knitli.native-source-marking.v3';
   binding: NativeSourceMarkingBinding;
   proposed: NativeSourceMarkingProposal;
-  /**
-   * The conflicts the engine resolved inside this portion, each with this view's own `scope_id`. Empty when the
-   * portion wrote nothing in conflict. A banner over this portion repeats each one as a reason.
-   */
   decisions: NativeBannerReason[];
-  /** What the proposed text rests on because the host asked for Sentry mode. Absent when nothing does. */
   mode_decisions?: NativeModeDecision[];
   basis: NativeSourceMarkingBasis;
-  /**
-   * The person's answers the engine took for this view, in order, when the host sent any. A `hold_answer` support's
-   * index names one of them. Absent when none were sent, and never empty.
-   */
   answers?: NativeHoldAnswer[];
-  /**
-   * The person's answer to whether this portion holds unilaterally produced U.S. information, when the host sent
-   * one. Absent when none was sent: the engine then takes the portion to hold it.
-   */
   us_information?: NativeUsInformation;
 };
 
-/** Whether a foreign portion holds unilaterally produced U.S. information, as the person answered. */
 export type NativeUsInformation = 'present' | 'absent';
 
-/** The page or document whose banner line the engine rolled up. Pages count from 1, in source order. */
 export type NativePageBannerTarget = { level: 'document' } | { level: 'page'; page: string };
 export type NativePageBannerBinding = NativeSourceMarkingBinding & { target: NativePageBannerTarget };
 const OPEN_STATEMENTS = ['rd-first-page-warning', 'frd-first-page-warning', 'cnwdi-first-page-statement'] as const;
-/**
- * A statement the manual requires on the first page of a document holding this material (CAPCO §H.6): the Restricted
- * Data warning (p105), the Formerly Restricted Data warning (p112), or the CNWDI identifying statement (p107). The
- * engine has not checked whether the document already carries it.
- */
 export type NativeOpenStatement = (typeof OPEN_STATEMENTS)[number];
-/**
- * The banner line the portions of one page or document roll up to. It carries no banner as written: the engine
- * read the portions, not the line.
- */
 export type NativePageBannerView = {
   schema: 'knitli.native-page-banner.v1' | 'knitli.native-page-banner.v2';
   binding: NativePageBannerBinding;
   proposed: NativeSourceMarkingProposal;
-  /** Why the banner differs from what a portion wrote. Empty when nothing was set aside, or with no proposal. */
   reasons: NativeBannerReason[];
-  /** What the line rests on because the host asked for Sentry mode. Absent when nothing does. */
   mode_decisions?: NativeModeDecision[];
   basis: NativeSourceMarkingBasis;
-  /**
-   * The first-page statements the material under this banner needs, each once. Empty when it needs none: the engine
-   * leaves the field out then. Applying the banner line does not add them.
-   */
   open_statements: NativeOpenStatement[];
-  /**
-   * v2 only: the person's answers the engine took, in order. A `hold_answer` support's index names one of them.
-   * Absent on v1, which takes no answers and never rests on one.
-   */
   answers?: NativeHoldAnswer[];
 };
 const BANNER_REASON_RULES = [
@@ -203,17 +141,6 @@ const BANNER_REASON_RULES = [
   'control_supersedes_control',
   'nato_owner_sets_aside_sci_requirement',
 ] as const;
-/**
- * A conflict the engine resolved inside one portion on the way to the banner. `no_foreign_over_foreign_audience`:
- * the portion wrote NOFORN and a foreign audience, NOFORN was kept and the audience set aside, so the banner carries
- * NOFORN. `control_supersedes_control`: the portion wrote two dissemination controls and the manual says one takes
- * the other's place, so the one that wins is kept and the other set aside: `(U//FOUO/DSEN)` keeps DSEN and sets FOUO
- * aside. `nato_owner_sets_aside_sci_requirement`: a portion owned only by NATO holds a U.S. SCI control, which a NATO
- * marking can't carry, so what that control would require was set aside: `(//CTS//SI)` keeps CTS as written.
- * `kept` and `set_aside` name the supports of each side; `citation` is the manual's text for the rule.
- * `kept` is never empty. `set_aside` is empty when the portion wrote NOFORN beside a REL with no list, such as
- * `(S//NF/REL TO)`: there was no named audience to set aside. A superseded control always has something set aside.
- */
 export type NativeBannerReason = {
   rule: (typeof BANNER_REASON_RULES)[number];
   scope_id: string;
@@ -230,18 +157,6 @@ const MODE_DECISION_RULES = [
   'unread_portion_noforn',
   'unread_level_system_maximum',
 ] as const;
-/**
- * A choice the engine made because the host asked for Sentry mode, where nobody can be asked. `protective_reading`:
- * the banner line and the portions disagree, so the more protective marking stays: `TOP SECRET` over only `(S//NF)`
- * stays TOP SECRET. `banner_only_name_held`: the banner line names a control or an owner no portion names, so it stays:
- * `SECRET//ORCON/NOFORN` over only `(S//NF)` keeps ORCON. `unread_portion_noforn`: part of a portion can't be read, so
- * the line says NOFORN.
- * `unread_level_system_maximum`: a portion's level can't be read, so the line takes the system's highest level.
- * `unfinished_list_closed`: a country list stops early, so it ends where the author stopped.
- * `unknown_country_left_out`: a country list names a country Marque doesn't know, so only the ones it knows stay.
- * `owner_beside_fgi_concealed`: FGI stands beside a country code, so the owner is treated as concealed. `kept` and
- * `set_aside` may each be empty. These are Marque's own choices, not a manual's rule, and `citation` says so.
- */
 export type NativeModeDecision = {
   rule: (typeof MODE_DECISION_RULES)[number];
   scope_id: string;
@@ -316,8 +231,6 @@ function profile(x: unknown, where: string): NativeProfile {
     declaration_version: 1,
   };
 }
-// Only bounded JSON can enter the parser. A verified frozen object can then be
-// safely shared with docView without re-parsing or copying every evaluation.
 function parseJson(text: string, maxBytes: number): unknown {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) return fail('invalid byte limit');
   if (typeof text !== 'string' || text.length > maxBytes) return fail('wire too large or not text');
@@ -400,8 +313,6 @@ function sourceMarking(x: unknown): Marking {
   return { text: visibleText, layers: [{ tokens } as Layer], masks: [] };
 }
 
-/** Parse a bounded read-only source view; offsets and mask lengths are rejected. */
-
 function proposalSupports(x: unknown, where: string, empty = false): NativeProposalSupport[] {
   const supports = arr(x, where).map((raw) => {
     const support = keys(raw, ['kind', 'index'], `${where}.support`);
@@ -449,17 +360,6 @@ function modeDecisions(x: unknown, outcome: string, mode: unknown, view: string)
 const supportKey = (s: NativeProposalSupport): string => `${s.kind}#${s.index}`;
 const reasonKey = (r: NativeBannerReason): string =>
   JSON.stringify([r.rule, r.scope_id, r.kept.map(supportKey), r.set_aside.map(supportKey), r.citation]);
-/**
- * The decisions must agree with each other and with the proposal's own supports. One rule decides a portion once, so
- * a second decision for the same rule and scope is refused. An authored claim belongs to one portion, so it is kept
- * or set aside by at most one decision. No support is both kept and set aside. When there is a proposal, what a
- * decision kept supports it, and what it set aside does not. For example, a decision moved onto its sibling
- * portion's scope repeats that scope, and a winner copied from the sibling decision names one authored claim twice:
- * both are refused.
- *
- * A Sentry choice can settle the text without what a portion's decision kept, so with `mode_decisions` a kept support
- * need not appear: over `(SX//NF)` and `(S//NF/REL TO USA, GBR)` the line says NOFORN because of the unread level.
- */
 function decisionsAgree(
   reasons: NativeBannerReason[],
   supports: NativeProposalSupport[] | null,
@@ -525,7 +425,6 @@ function sourceMarkingProposal(x: unknown, picked: boolean): NativeSourceMarking
     forms: markingForms(o.forms, text, `${where}.forms`),
   };
 }
-/** Every form of a proposal: each one null or text with layers that spell it; at least one form equals the text. */
 function markingForms(x: unknown, text: string, where: string): NativeMarkingForms {
   const o = keys(x, [...MARKING_FORMS, 'ism'], where);
   const read = (name: (typeof MARKING_FORMS)[number]): NativeMarkingFormText | null => {
@@ -540,7 +439,6 @@ function markingForms(x: unknown, text: string, where: string): NativeMarkingFor
   if (!MARKING_FORMS.some((name) => forms[name]?.text === text)) fail(`${where} place form`);
   return { ...forms, ism: o.ism === null ? null : ismAttributes(o.ism, `${where}.ism`) };
 }
-/** ISM attributes: known names only, in ISM order, each a nonempty list of single-space-separated tokens. */
 function ismAttributes(x: unknown, where: string): NativeIsmAttributes {
   const o = object(x, where);
   const names = Object.keys(o);
@@ -556,7 +454,6 @@ function ismAttributes(x: unknown, where: string): NativeIsmAttributes {
   if (typeof o.classification !== 'string' || typeof o.ownerProducer !== 'string') fail(`${where} required`);
   return { ...o } as NativeIsmAttributes;
 }
-/** Engine-written layers: nonempty plain tokens that spell the text, each layer after the first opening with `//`. */
 function proposalLayers(x: unknown, text: string, where: string): Layer[] {
   const layers = arr(x, where).map((raw, index) => {
     const layer = keys(raw, ['tokens'], `${where}[${index}]`);
@@ -594,7 +491,6 @@ function chosenOver(x: unknown, where: string): NativeChosenOver {
   });
   return { status, dimension: oneOf(o.dimension, ['icd710_source_era'] as const, `${where}.dimension`), items };
 }
-/** Read the policy object's fixed keys, and the mode and banner style the host asked for when it asked. */
 function policyWithAsked(
   x: unknown,
   fixed: string[],
@@ -655,7 +551,6 @@ function sourceMarkingBasis(x: unknown): NativeSourceMarkingBasis {
   };
 }
 
-/** An answer that could not be worked out may name no source; every other answer names the one it was read from. */
 const basisHoldsSource = (
   { source_revisions, completeness }: NativeSourceMarkingBasis,
   from: { source_id: string; revision_id: string; contribution_id: string },
@@ -674,7 +569,6 @@ const acceptedSourceViewsV3 = new WeakSet<object>();
 export function isParsedNativeSourceMarkingViewV3(value: unknown): value is NativeSourceMarkingViewV3 {
   return value !== null && typeof value === 'object' && acceptedSourceViewsV3.has(value);
 }
-/** Parse a v3 source view: the marking as written, the engine's proposal for its scope, and the basis read. */
 export function parseNativeSourceMarkingV3Json(text: string, maxBytes: number): NativeSourceMarkingViewV3 {
   const parsed = object(parseJson(text, maxBytes), 'source marking envelope');
   const optional = ['mode_decisions', 'answers', 'us_information'].filter((key) => Object.hasOwn(parsed, key));
@@ -739,7 +633,6 @@ const acceptedPageBannerViews = new WeakSet<object>();
 export function isParsedNativePageBannerView(value: unknown): value is NativePageBannerView {
   return value !== null && typeof value === 'object' && acceptedPageBannerViews.has(value);
 }
-/** Parse a page or document banner view: the banner line the engine rolled up, and the basis it read. */
 export function parseNativePageBannerJson(text: string, maxBytes: number): NativePageBannerView {
   const parsed = object(parseJson(text, maxBytes), 'page banner envelope');
   const v2 = parsed.schema === 'knitli.native-page-banner.v2';
@@ -796,14 +689,6 @@ export function parseNativePageBannerJson(text: string, maxBytes: number): Nativ
   acceptedPageBannerViews.add(result);
   return result;
 }
-/**
- * A banner's reasons must be exactly the decisions its portions carry: the host passes the v3 views of every portion
- * on the banner's page, or in the document for a document banner. Each portion must be parsed, from the banner's own
- * chain, source, revision, contribution and viewer, and named once. A reason no portion carries, a portion decision
- * the banner leaves out, or a reason whose kept or set-aside list differs from its portion's decision is refused.
- * For example, a banner that drops one of two portions' decisions, or drops one set-aside support from a decision,
- * no longer matches what the portions sent.
- */
 export function bannerReasonsMatchPortions(
   banner: NativePageBannerView,
   portions: readonly NativeSourceMarkingViewV3[],
@@ -839,34 +724,12 @@ export function bannerReasonsMatchPortions(
   }
   for (const left of carried.values()) if (left > 0) fail(`${where}: a portion decision the banner leaves out`);
 }
-/** What a question asks about: a foreign owner's code, or a control as the banner line writes it. */
 export type NativeHeldItem = { kind: 'owner' | 'control'; value: string };
-/**
- * One answer the person gave to a question in `knitli.native-marking-findings.v1`. `holds` says the portion at
- * `scope_id` holds the item; `drops` says no portion under the banner at `scope_id` holds it. The host sends
- * answers back to the engine with the next findings and page banner request; answering either side of a paired
- * question settles both.
- */
 export type NativeHoldAnswer = { item: NativeHeldItem; answer: 'holds' | 'drops'; scope_id: string };
-/**
- * An answer as the host sends it. `start` is where the finding that asked starts, so the answer still goes to that
- * marking when text said not to be a marking renumbers the scopes after it. The engine lists the answer without it.
- */
 export type NativeSentAnswer<T> = T & { start: string };
-/**
- * One answer the person gave to a `us_information_question` row: whether the portion at `scope_id` holds
- * unilaterally produced U.S. information. Build it with `usInformationAnswerFor`.
- */
 export type NativeUsInformationAnswer = { scope_id: string; answer: NativeUsInformation };
 const US_INFORMATION = ['present', 'absent'] as const;
-/** UTF-8 byte offsets into the bound source text, as decimal strings. */
 export type NativeFindingSpan = { start: string; end: string };
-/**
- * A place an authority block finding points at. The engine checks an authority block against its whole document, so
- * the place may be in another part of it: a separately submitted contribution of the same source and revision. Then
- * `contribution_id` names that part, and `start` and `end` are offsets into that part's text, never into the bound
- * source text. Without `contribution_id` the place is in the bound source text.
- */
 export type NativeDocumentPlace = NativeFindingSpan & { contribution_id?: string };
 const MARKING_FINDING_TEMPLATES = [
   'below_page',
@@ -1000,35 +863,19 @@ const ASKING_TEMPLATES: Readonly<Partial<Record<NativeMarkingFindingTemplate, Na
   portion_may_hold_controls: 'holds',
   us_information_question: 'present_or_absent',
 };
-/** The facts a finding rests on, by name: spans, levels, codes, flags. The template says which names appear. */
 export type NativeFindingFact =
   | string
   | boolean
   | null
   | readonly NativeFindingFact[]
   | { readonly [name: string]: NativeFindingFact };
-/**
- * A question a finding asks the person: does the portion hold these items (`holds`), or does no portion under this
- * banner hold them (`drops`)? `scope_id` is the scope the answer names; it is the finding's own scope. The U.S.
- * information question names no items and takes `present` or `absent` (`present_or_absent`); answer it with
- * `usInformationAnswerFor`.
- */
 export type NativeFindingAsk =
   | { items: NativeHeldItem[]; answer: NativeHoldAnswer['answer']; scope_id: string }
   | { items: []; answer: 'present_or_absent'; scope_id: string };
-/** Where the manual states a finding's rule: `H.8`, page 145, and the manual's words, verbatim. */
 export type NativeFindingCitation = { source: 'capco_2016'; section: string; page: number; short: string };
-/**
- * One banner, portion or authority block finding. `says.text` is the sentence `marque check` prints, without line
- * numbers and without quoting the source: the host quotes the marking at `anchor.span`. The rung is the kit's to
- * derive from `attention`, which is null for a finding that needs no attention row. An authority block row
- * (`declassify_on_shorter`, `source_list_needed`) sits on the document's first authority block; its `facts` are
- * `NativeAuthorityFacts`.
- */
 export type NativeMarkingFinding = {
   lane: 'banner' | 'portion' | 'authority';
   template: NativeMarkingFindingTemplate;
-  /** `critical`: the marking is above the highest level the system is set up for. It says nothing about the rung. */
   severity: 'critical' | 'error' | 'warning' | 'info';
   attention: {
     outcome: 'available' | 'choices' | 'needs_fact' | 'withheld' | 'generated' | 'covered_by';
@@ -1037,36 +884,17 @@ export type NativeMarkingFinding = {
   } | null;
   anchor: { scope_id: string | null; span: NativeFindingSpan };
   says: { text: string };
-  /**
-   * The passage of the CAPCO manual the finding rests on, in the manual's own words. Null when no passage states the
-   * rule; an engine from before citations leaves it out.
-   */
   citation?: NativeFindingCitation | null;
-  /** For a banner classification finding, the level the banner line should say. */
   proposed_level: string | null;
   facts: { readonly [name: string]: NativeFindingFact };
   asks: NativeFindingAsk | null;
 };
-/**
- * How a source list line's Declassify On is written: `written` at `declassify_on`, an `event` (the span is not
- * sent and the host never quotes it: its words are content), or `unwritten` when the source's block has none.
- */
 export type NativeListedInstruction = 'written' | 'event' | 'unwritten';
-/** One source of a generated source list: where its Derived From is written, and its own Declassify On. */
 export type NativeSourceListLine = {
   derived_from: NativeDocumentPlace;
   declassify_on: NativeDocumentPlace | null;
   declassify_on_kind: NativeListedInstruction;
 };
-/**
- * The facts of an authority block row. `declassify_on_shorter`: the first block's Declassify On at `written` gives
- * less protection than the value at `longest`, which it should carry; `written_is_event` says the written value
- * carries an event, which the host must not quote. `human_source` is where a `50X1-HUM` value is written when a longer
- * value replaces it, or null: it stays in the source list, because it protects a human source. An engine from before
- * that check leaves it out. `source_list_needed`: the first block names one source but the
- * document draws on every source in `sources`, in order; the host shows the list, quoting each span, and does not
- * ask the author to write `Multiple Sources`.
- */
 export type NativeAuthorityFacts =
   | ({
       written: NativeFindingSpan;
@@ -1085,95 +913,42 @@ export type NativeAuthorityFacts =
   | NativeAuthorityLineApartFacts
   | NativeInformalLabelFacts
   | NativeReasonBesideDerivedFromFacts;
-/**
- * The facts of a `declassify_on_unread` row: the engine could not read the Declassify On value at `written`, so it
- * did not check it. `reason` says why: `blank`, the line holds nothing; `not_a_date`, it holds eight digits that are
- * not a calendar date; `undated_code`, it holds a code such as OADR and the engine found no date to count from; or
- * `unrecognized`, it holds something else, which can be an event. The host never quotes the value: its words are
- * content.
- */
 export type NativeUnreadDeclassifyOnFacts = {
   written: NativeFindingSpan;
   reason: 'blank' | 'not_a_date' | 'undated_code' | 'unrecognized';
 };
-/**
- * The facts of a `declassify_on_blank` row: the first block's Declassify On holds nothing at `written`, and the engine
- * read the whole source list, so it can say what belongs there: the value at `longest`. When the engine can't say, the
- * row is `declassify_on_unread` with the reason `blank`.
- */
 export type NativeBlankDeclassifyOnFacts = {
   written: NativeFindingSpan;
   longest: NativeDocumentPlace;
 } & Partial<NativeCurrentDeclassifyOn>;
-/**
- * The value that takes the place of an old one on a Declassify On line. `write` is that value, exactly: `20490101`,
- * `25X1, 20740101` or `50X1-HUM`. `counted` is there when the engine worked out the date in it, and says how.
- *
- * Where a row has `write`, `longest` is the place of the old value, and the value for the line is `write`, not the words
- * at `longest`. A row with no `write` takes the words at `longest`. The host must not offer or apply `write` when
- * `counted.standing` is `passed`, or when the check was asked to keep old markings.
- */
 export type NativeCurrentDeclassifyOn = {
   write: string;
   counted?: NativeCountedDate;
 };
-/**
- * A date the engine worked out: 25 years after `since` for an old code such as OADR, MR or X1 and for a plain date
- * that runs too long, and 50 years after it for `25X1` to `25X9` with no date. `date` and `since` are `YYYYMMDD`.
- * `from` says what `since` is: the date of the source, of the document, or the day of the check (`today`). `standing`
- * says whether `date` lies `ahead` or has `passed`, or that the engine can't tell or has another value to check first
- * (`unknown`). The document's own date can show that `date` has passed. The information is not
- * declassified because the date has passed: the person asks the originating agency which value to use.
- */
 export type NativeCountedDate = {
   date: string;
   from: 'source_date' | 'document_date' | 'today';
   since: string;
   standing: 'ahead' | 'passed' | 'unknown';
 };
-/**
- * The facts of a `declassify_on_missing` row: the document's first authority block, at `block`, has no Declassify On
- * line, and the engine read the whole source list, so it can say what belongs there: the value at `longest`.
- */
 export type NativeMissingDeclassifyOnFacts = {
   block: NativeFindingSpan;
   longest: NativeDocumentPlace;
 } & Partial<NativeCurrentDeclassifyOn>;
-/**
- * The facts of a `declassify_on_retired` row: the first block's Declassify On holds an old value at `written`, and
- * `write` is the value that takes its place. `archival` says the check was asked to keep old markings, so the engine
- * suggests no change and the host must not offer `write`.
- */
 export type NativeRetiredDeclassifyOnFacts = {
   written: NativeFindingSpan;
   archival: boolean;
 } & NativeCurrentDeclassifyOn;
-/**
- * The facts of a `declassify_on_too_long` row: the plain date at `written` is more than 25 years after the date in
- * `counted.since`, and `write` is the last date allowed. `archival` means what it does on a `declassify_on_retired` row.
- */
 export type NativeTooLongDeclassifyOnFacts = {
   written: NativeFindingSpan;
   archival: boolean;
 } & Required<NativeCurrentDeclassifyOn>;
-/**
- * The facts of an `authority_line_unread` row: the engine could not read the `lines` of an authority block as any of
- * its fields, and the block lacks the lines in `missing`. The row sits on the first of `lines`. The host never quotes
- * them: their words are content.
- */
 export type NativeUnreadAuthorityLineFacts = {
   lines: NativeFindingSpan[];
   missing: ('classified_by' | 'derived_from_or_reason' | 'declassify_on')[];
 };
 const AUTHORITY_LINE_NAMES = ['classified_by', 'derived_from', 'reason', 'declassify_on', 'agency'] as const;
-/** A line of the classification authority block, by name. */
 export type NativeAuthorityLineName = (typeof AUTHORITY_LINE_NAMES)[number];
-/**
- * The facts of an `authority_line_apart` row: the authority block line at `written` stands apart from the block, so
- * the engine did not use it. `line` names it. `shares_a_line` says it stands beside another field on one line of
- * text, rather than away from the block. `block_has_one` says the block has a line of that name, so this one may
- * belong to a source.
- */
 export type NativeAuthorityLineApartFacts = {
   written: NativeFindingSpan;
   line: NativeAuthorityLineName;
@@ -1188,41 +963,14 @@ const AUTHORITY_LABELS = [
   'Declassify On',
   'Agency and Office of Origin',
 ] as const;
-/**
- * The facts of an `authority_label_informal` row: the label at `written` is a short name, such as `DECL ON`. `write`
- * lists the full names it can stand for. With one name the marking is certain; with two, a person says which.
- */
 export type NativeInformalLabelFacts = { written: NativeFindingSpan; write: (typeof AUTHORITY_LABELS)[number][] };
-/** The facts of a `reason_beside_derived_from` row: one block has a Reason and a Derived From, and it keeps one. */
 export type NativeReasonBesideDerivedFromFacts = { reason: NativeFindingSpan; derived_from: NativeFindingSpan };
-/**
- * The facts of a `declassify_on_not_applicable` row: the first block's Declassify On at `written` must be the `N/A to
- * … portions` sentence, because the document draws on RD, FRD, TFNI or NATO information, which has no
- * declassification date. The sentence names every kind in `holds`, and ends with `See source list for NSI portions.`
- * only when the document also draws on other classified information.
- * `written_kind` says what the line holds now: `value`, a date or exemption; `event`, which the host must not quote;
- * `not_applicable`, an N/A sentence that names the wrong portions; or `unread`, a value the engine could not read,
- * which the host must not quote either. `holds` names each kind of information once,
- * with the first place that shows it: a portion mark, or an N/A value in another authority block. `must_say` is the
- * sentence to write. It is null when the engine could not read every portion mark and every Declassify On value, so a
- * person checks the rest.
- */
 export type NativeNotApplicableFacts = {
   written: NativeFindingSpan;
   written_kind: 'value' | 'event' | 'not_applicable' | 'unread';
   holds: { portions: 'RD' | 'FRD' | 'TFNI' | 'NATO'; at: NativeDocumentPlace }[];
   must_say: string | null;
 };
-/**
- * The facts of a `declassify_on_repeated` row: one authority block carries a second Declassify On line at `repeat`
- * after the one at `first`. `same_value` says both hold the same value, so the repeat only has to go. When they
- * differ, `longest` is where the value with the longest protection among the document's sources is written, when
- * the engine could settle it; the block keeps that one. `first_kind` and `repeat_kind` say what each line holds:
- * `written`, a value the host may quote; `event`, an event, which the host must not quote; or `unread`, a value the
- * engine could not read, which the host must not quote either. A block with an unread line never has the same value
- * or a value to keep: the person checks the source.
- */
-/** What one Declassify On line of a `declassify_on_repeated` row holds. */
 export type NativeInstructionLine = 'written' | 'event' | 'unread';
 export type NativeRepeatedDeclassifyOnFacts = {
   first: NativeFindingSpan;
@@ -1233,20 +981,12 @@ export type NativeRepeatedDeclassifyOnFacts = {
   longest: NativeDocumentPlace | null;
 } & Partial<NativeCurrentDeclassifyOn>;
 const DEPLOYMENT_MODES = ['sentry'] as const;
-/** `sentry`: nobody is there to answer, so the engine takes the most protective reading and records it. */
 export type NativeDeploymentMode = (typeof DEPLOYMENT_MODES)[number];
 
 const BANNER_BASES = ['page', 'document'] as const;
-/** The banner style a host asked for: each page's banner covers its own page, or every page carries the document's. */
 export type NativeBannerBasis = (typeof BANNER_BASES)[number];
-/** The settings the host asked for that change an answer. Each is absent when the host asked for none. */
 export type NativeAskedPolicy = { mode?: NativeDeploymentMode; banner_basis?: NativeBannerBasis };
 export type NativeMarkingFindingsBinding = Omit<NativeSourceMarkingBinding, 'scope_id'>;
-/**
- * The banner, portion and authority block findings of one bound source, in source order. A lane is `partial` when
- * the engine stopped or did not read the source in full, so a missing finding there is not a passed check.
- * `lanes.authority` is absent from an engine that does not check the authority block.
- */
 export type NativeMarkingFindingsView = {
   schema: 'knitli.native-marking-findings.v1';
   binding: NativeMarkingFindingsBinding;
@@ -1256,20 +996,10 @@ export type NativeMarkingFindingsView = {
     authority?: 'complete' | 'partial';
   };
   answers: NativeHoldAnswer[];
-  /**
-   * The U.S. information answers the engine took, in order. Absent when the host sent none, and never empty. An
-   * answered scope's `us_information_question` row leaves `items`.
-   */
   us_information?: NativeUsInformationAnswer[];
-  /** The deployment mode the findings were made for. Absent when the host asked for none. */
   mode?: NativeDeploymentMode;
-  /** How many findings the host's settings turned off, which `items` leaves out. Absent when none, and never 0. */
   turned_off?: number;
   items: NativeMarkingFinding[];
-  /**
-   * The processing limits the engine reached, when it reached any. Absent otherwise, and never empty. A lane a
-   * limit cut short also says `partial`.
-   */
   limits?: NativeLimitFinding[];
 };
 const LIMIT_REACHES = [
@@ -1282,13 +1012,6 @@ const LIMIT_REACHES = [
   'listing',
   'banner_listing',
 ] as const;
-/**
- * A processing limit the engine reached. `reach` says where: `here` at `span`, `before_end` of the file,
- * `authority_block` while checking for one (`banner_lines_not_compared` says whether banner lines were compared),
- * `banner_comparison`, `text_blocks` or `text_blocks_also` (text with no portion marking not looked for), and
- * `listing` or `banner_listing` while listing problems, at `span` when it names a place. `says.text` is the
- * sentence `marque check` prints, without line numbers.
- */
 export type NativeLimitFinding = {
   reach: (typeof LIMIT_REACHES)[number];
   severity: 'error';
@@ -1369,7 +1092,6 @@ function findingFact(x: unknown, where: string, depth = 0): NativeFindingFact {
   return out;
 }
 const NOT_APPLICABLE_KINDS = ['RD', 'FRD', 'TFNI', 'NATO'] as const;
-/** The sentences that name exactly the kinds in `holds`: alone, and with the pointer to the source list. */
 function notApplicableSentences(holds: readonly (typeof NOT_APPLICABLE_KINDS)[number][]): string[] {
   const names = NOT_APPLICABLE_KINDS.filter((kind) => holds.includes(kind));
   const last = names.at(-1);
@@ -1384,7 +1106,6 @@ function compactDate(x: unknown, where: string): string {
   if (Number.isNaN(read.getTime()) || read.getUTCDate() !== Number(day)) fail(where);
   return date;
 }
-/** The day `years` after `date`. 29 February becomes 1 March when that year has no such day. */
 function yearsLater(date: string, years: number): string {
   const day = new Date(`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}T00:00:00Z`);
   day.setUTCFullYear(day.getUTCFullYear() + years);
@@ -1399,7 +1120,6 @@ function countedDate(x: unknown, years: 25 | 50, where: string): string {
   if (from === 'today' && standing === 'passed') fail(`${where}.standing`);
   return date;
 }
-/** `names`, with `write` and `counted` when the row has them. The engine sends them only in place of an old value. */
 function withCurrentValue(names: string[], x: unknown, where: string): string[] {
   const row = object(x, where);
   const counts = Object.hasOwn(row, 'counted');
@@ -1603,7 +1323,6 @@ function markingFinding(x: unknown, where: string, bound: string, mode?: NativeD
     }
     if (asks.answer !== expected || asks.scope_id !== scopeId) fail(`${where}.asks`);
     const person = attention?.needs_person;
-    // In Sentry mode the row keeps the question a person would have been asked, and nobody has to answer it.
     if (mode === 'sentry') {
       if (person !== 'none') fail(`${where}.asks a person in Sentry mode`);
     } else if (answer === 'present_or_absent' ? person !== 'optional' && person !== 'required' : person !== 'required')
@@ -1628,11 +1347,6 @@ const acceptedFindingViews = new WeakSet<object>();
 export function isParsedNativeMarkingFindingsView(value: unknown): value is NativeMarkingFindingsView {
   return value !== null && typeof value === 'object' && acceptedFindingViews.has(value);
 }
-/**
- * Parse the banner and portion findings of one source. The view refuses a question on a finding that asks none, a
- * question whose answer side or scope disagrees with its finding, rows out of source order, and a binding value
- * left empty.
- */
 export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): NativeMarkingFindingsView {
   const parsed = object(parseJson(text, maxBytes), 'marking findings envelope');
   const optional = ['us_information', 'mode', 'turned_off', 'limits'].filter((key) => Object.hasOwn(parsed, key));
@@ -1702,11 +1416,8 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
   acceptedFindingViews.add(result);
   return result;
 }
-/** One line of a generated source list, quoted from the source text the host holds. */
 export type SourceListEntry = {
-  /** The source's Derived From value as written, with runs of white space folded to one space. */
   source: string;
-  /** Its own Declassify On as written, or null for an event (never quoted) or a block with none. */
   declassify_on: string | null;
   declassify_on_kind: NativeListedInstruction;
 };
@@ -1726,13 +1437,6 @@ function quotedSpan(bytes: Uint8Array, span: NativeFindingSpan, where: string): 
   if (!folded) fail(`${where} empty`);
   return folded;
 }
-/**
- * The source list a `source_list_needed` row generated, quoted from `text`, the source the host bound the findings
- * to. Spans are UTF-8 byte offsets into that text. A source named in another part of the document is quoted from
- * `otherParts`, that part's text by its `contribution_id`. An event is never quoted: its words are content, so its
- * line carries `declassify_on: null` with `declassify_on_kind: 'event'`. Throws on another template, on a place in a
- * part `otherParts` does not hold, or on a span that falls outside its text or inside a character.
- */
 export function sourceListFor(
   finding: NativeMarkingFinding,
   text: string,
@@ -1760,10 +1464,6 @@ export function sourceListFor(
     declassify_on_kind: line.declassify_on_kind,
   }));
 }
-/**
- * The source list as plain text to keep on or with the document, one numbered line per source with its own
- * Declassify On. An event or a missing value is described, never quoted.
- */
 export function sourceListText(entries: readonly SourceListEntry[]): string {
   const lines = entries.map((entry, i) => {
     const declassify =
@@ -1776,14 +1476,6 @@ export function sourceListText(entries: readonly SourceListEntry[]): string {
   });
   return ['Sources:', ...lines].join('\n');
 }
-/**
- * The answers that record the disposition a finding's question names in `asks.answer`, one per item, at the
- * row's own scope. Call it only when the person confirms that disposition, never as a plain yes to `says.text`.
- * On a portion row (`holds`), yes to "Does this portion hold ORCON information?" is `answersFor(row)`. On a
- * banner row (`drops`), the sentence asks "Does a portion on this page hold ORCON information?": `answersFor(row)`
- * records the person's no, that no portion holds it. A yes there names no portion, so ask it on the portion that
- * holds the item and send that row's answers instead.
- */
 export function answersFor(finding: NativeMarkingFinding): NativeSentAnswer<NativeHoldAnswer>[] {
   const asks = finding.asks;
   if (!asks) return fail('marking finding asks nothing');
@@ -1795,11 +1487,6 @@ export function answersFor(finding: NativeMarkingFinding): NativeSentAnswer<Nati
     start: finding.anchor.span.start,
   }));
 }
-/**
- * The answer to a `us_information_question` row, at the row's own scope: `present` when the person says the
- * portion holds unilaterally produced U.S. information, `absent` when it does not. The host sends it back with the
- * next findings and source marking requests. Until it does, the engine takes the portion to hold U.S. information.
- */
 export function usInformationAnswerFor(
   finding: NativeMarkingFinding,
   answer: NativeUsInformation,
@@ -1814,17 +1501,9 @@ export function usInformationAnswerFor(
   };
 }
 
-/** One snapshot verdict: `ready`, `not_ready` or `incomplete` (the worst wins, in that order). */
 export type NativeReadinessStatus = (typeof READINESS_STATUS)[number];
-/** A lane of the document verdict the engine reduces on its own. */
 export type NativeReadinessLane = 'authority_block' | 'marking_findings' | 'required_pieces';
-/** An authority block line a classified document must carry: Classified By, Derived From or Reason, Declassify On. */
 export type NativeAuthorityLine = 'classified_by' | 'derived_from_or_reason' | 'declassify_on';
-/**
- * A required piece a classified document lacks (MD-0056): a page with no banner, at its first portion or, on a page
- * with none, over the whole page (UTF-8 byte offsets as decimal strings); or the authority block lines a document
- * leaves out or leaves blank.
- */
 export type NativeMissingPiece =
   | { piece: 'page_banner'; contribution_id: string; start: string | null; end: string | null }
   | { piece: 'authority_block'; source_id: string; lines: NativeAuthorityLine[] }
@@ -1868,20 +1547,12 @@ const NOTICE_PLACEMENTS = [
 const NOTICE_STATES = ['missing', 'reworded', 'present', 'unchecked', 'not_called_for'] as const;
 const NOTICE_BLANKS = ['agency_name', 'contact_details'] as const;
 const NOTICE_WORDINGS = ['exact', 'unfilled', 'reworded'] as const;
-/** Where a notice, or the marking that needs it, sits: a contribution and its UTF-8 byte span, never text. */
 export type NativeNoticePlace = { contribution_id: string; start: string | null; end: string | null };
-/** One official text. Its parts join with one space; a blank is a gap a person fills in. */
 export type NativeNoticeText = {
   text: string;
   portion_mark: string | null;
   parts: ({ words: string } | { blank: (typeof NOTICE_BLANKS)[number] })[];
 };
-/**
- * A warning or notice the document's markings bring with them. `required` holds finalization while it is
- * missing; `offered` never does, and `reason` says what Marque can't see; `not_called_for` never does either: the
- * document carries the notice, and no marking in it calls for one. `texts` are the texts that satisfy it, the
- * recommended one first, and empty where the manual asks for a statement and does not print it. A `reworded` place ends where Marque recognized the statement, not where it ends.
- */
 export type NativeNotice = {
   source_id: string;
   notice: NativeNoticeKind;
@@ -1895,28 +1566,16 @@ export type NativeNotice = {
   missing_from: NativeNoticePlace[];
   found: (NativeNoticePlace & { wording: (typeof NOTICE_WORDINGS)[number]; text: string | null })[];
 };
-/**
- * The basis a document verdict was computed on: the sources read, the selection, the ICD 710 setting, the
- * production-date declarations and the answers the engine took. It holds identifiers and answers, never source text.
- */
 export type NativeDocumentReadinessBasis = {
   source_revisions: { source_id: string; revision_id: string; contribution_id: string }[];
   contributions: string[];
   scopes: NativeScope[];
   operation: 'base';
-  /**
-   * The ICD 710 setting, the archival mode, which changes which retired markings block, and the deployment mode.
-   * `mode` is absent when the host asked for none, and so is `banner_basis`, the banner style it asked for.
-   */
   policy: { icd710_default: boolean; archival: boolean } & NativeAskedPolicy;
   declarations: NativeSourceMarkingBasis['declarations'];
   answers: NativeHoldAnswer[];
   us_information: NativeUsInformation | null;
 };
-/**
- * An unread marking a person signed off, which the verdict counted as examined for readiness only. The span is
- * UTF-8 byte offsets into the bound source text as decimal strings, or `null` when the marking has no text place.
- */
 export type NativeSignedOffUnread = {
   source_id: string;
   revision_id: string;
@@ -1924,17 +1583,8 @@ export type NativeSignedOffUnread = {
   start: string | null;
   end: string | null;
 };
-/**
- * Text a person said is not a marking, though it reads as one the system is not set up for. The verdict's row covers
- * the whole text read as a marking, such as `(TS//NF)`; the request named the place of the `critical` finding in it.
- */
 export type NativeNotMarking = NativeSignedOffUnread & { start: string; end: string };
-/**
- * A marking that leaves out something it must say before the document is final, such as RELIDO on `(S)`: a place by
- * UTF-8 byte span, and `names`, what it leaves out as a marking writes it, or `null` when the engine has no name.
- */
 export type NativeImpliedNotWritten = NativeNoticePlace & { names: string[] | null };
-/** `knitli.native-document-readiness.v1`: the engine's one verdict for the whole document (MD-0056). */
 export type NativeDocumentReadiness = {
   schema: 'knitli.native-document-readiness.v1';
   version: 1;
@@ -1943,21 +1593,11 @@ export type NativeDocumentReadiness = {
   basis: NativeDocumentReadinessBasis | null;
   lanes: { lane: 'authority_block'; readiness: NativeLaneReadiness }[];
   marking_findings: NativeReadinessStatus | null;
-  /**
-   * Whether a classified document carries its required pieces (every page banner, a complete authority block):
-   * `not_applicable` on an unclassified document, `null` when the marking lane was not given. When it is given, an
-   * authority block lane that was not requested counts for nothing: the engine read the block from the text.
-   */
   required_pieces: NativeReadinessStatus | 'not_applicable' | null;
   missing_pieces: NativeMissingPiece[];
   notices: NativeNotice[];
-  /**
-   * The markings that hold the marking findings lane because they leave something out. Absent when there are none,
-   * and from an engine that does not list them.
-   */
   implied_not_written?: NativeImpliedNotWritten[];
   signed_off_unread: NativeSignedOffUnread[];
-  /** The text left out because a person said it is not a marking. Absent when there is none, and never empty. */
   not_markings?: NativeNotMarking[];
   omitted_lanes: NativeReadinessLane[];
 };
@@ -2025,7 +1665,6 @@ function noticeText(x: unknown, where: string): NativeNoticeText {
     parts,
   };
 }
-/** Why each notice that is only offered is offered. Every other kind is required. */
 const OFFERED_FOR: Partial<Record<NativeNoticeKind, NonNullable<NativeNotice['reason']>>> = {
   rsen: 'source_may_carry_it',
   dod_ucni: 'source_may_carry_it',
@@ -2036,7 +1675,6 @@ const OFFERED_FOR: Partial<Record<NativeNoticeKind, NonNullable<NativeNotice['re
   rawfisa: 'agency_chooses_warning',
   geocap: 'ism_rules_ask_for_it',
 };
-/** Notices the manual asks for and does not print. */
 const UNPRINTED: readonly NativeNoticeKind[] = ['sigma', 'dod_ucni'];
 function notice(x: unknown, where: string, basis: NativeDocumentReadinessBasis | null): NativeNotice {
   const o = keys(
@@ -2134,10 +1772,6 @@ function documentReadinessBasis(x: unknown): NativeDocumentReadinessBasis {
       o.us_information === null ? null : oneOf(o.us_information, US_INFORMATION, `${where}.us_information`),
   };
 }
-/**
- * Whether a verdict's basis agrees with itself: it selects at least one part, each once, reads exactly one source
- * row for each selected part and none for any other, and scopes only selected parts.
- */
 function namesEachPartOnce(basis: NativeDocumentReadinessBasis): boolean {
   const selected = new Set(basis.contributions);
   if (selected.size === 0 || selected.size !== basis.contributions.length) return false;
@@ -2183,15 +1817,6 @@ const acceptedDocumentReadiness = new WeakSet<object>();
 export function isParsedNativeDocumentReadiness(value: unknown): value is NativeDocumentReadiness {
   return value !== null && typeof value === 'object' && acceptedDocumentReadiness.has(value);
 }
-/**
- * Parse the engine's whole-document verdict. The reader refuses a verdict whose status is not the worst of its
- * lanes, a lane both given and omitted, a basis on a verdict that is not one snapshot (or none on one that is),
- * a sign-off or text said not to be a marking without a marking lane or on a source the verdict did not read, a required pieces lane given without
- * the marking lane (or the reverse), missing pieces that disagree with that lane, and a missing notice piece
- * without its required, missing row in `notices` (or the reverse), and a marking that leaves something out beside a
- * `ready` marking lane or none. It also refuses a `ready` verdict whose basis
- * selects no part, repeats one, or does not match its source rows and scopes to the selected parts.
- */
 export function parseNativeDocumentReadinessJson(text: string, maxBytes: number): NativeDocumentReadiness {
   const where = 'document readiness';
   const parsed = object(parseJson(text, maxBytes), where);
@@ -2241,7 +1866,6 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
   const missing_pieces = arr(o.missing_pieces, `${where}.missing_pieces`).map((r, i) =>
     missingPiece(r, `${where}.missing_pieces ${i}`, basis),
   );
-  // A lane the engine could not finish still names what it did find missing.
   if (required_pieces !== 'incomplete' && missing_pieces.length > 0 !== (required_pieces === 'not_ready'))
     fail(`${where}: missing pieces disagree with the required pieces lane`);
   const notices = arr(o.notices, `${where}.notices`).map((r, i) => notice(r, `${where}.notices ${i}`, basis));
@@ -2292,7 +1916,6 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
     .filter((v): v is NativeReadinessStatus => v !== null)
     .reduce<NativeReadinessStatus>((a, b) => (READINESS_ORDER[b] > READINESS_ORDER[a] ? b : a), 'ready');
   if (worst !== status) fail(`${where}.status disagrees with its lanes`);
-  // A verdict that is not ready keeps its diagnostics; only a ready one can let a document go.
   if (status === 'ready' && (basis === null || !namesEachPartOnce(basis)))
     fail(`${where}: a ready verdict must name each part it read once`);
   const view: NativeDocumentReadiness = {
@@ -2316,17 +1939,14 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
   return view;
 }
 
-/** A note about the date of origin a document writes, or lacks. It never changes the verdict. */
 export type NativeDocumentDateNote = {
   template: (typeof DATE_NOTES)[number];
   severity: 'info';
   says: { text: string };
 };
 const DATE_NOTES = ['missing_document_date', 'document_dates_differ', 'document_date_not_checked'] as const;
-/** Which Marque answered, and for whom. The last two repeat the request's `person`: Marque can't check them. */
 export type NativeSession = {
   marque: string;
-  /** The source the build was made from, or null when the build doesn't know. */
   commit: string | null;
   classifier_id: string | null;
   classification_authority: string | null;
@@ -2341,24 +1961,19 @@ const session = (x: unknown): NativeSession => {
     classification_authority: named(s.classification_authority, 'session.classification_authority'),
   };
 };
-/** What the browser build's `check` returns. */
 export type NativeCheck = {
   findings: NativeMarkingFindingsView;
   readiness: NativeDocumentReadiness;
   document_date: NativeDocumentDateNote | null;
-  /** Absent from a browser build older than 25 December 2026. */
   session?: NativeSession;
-  /** The request's own `ask`, repeated. Absent when the request had none. */
   ask?: string;
 };
-/** The key a reply has only when its request named one, and the name it repeats. */
 const askKey = (reply: Record<string, unknown>): string[] => ('ask' in reply ? ['ask'] : []);
 const asked = (reply: Record<string, unknown>, where: string): { ask?: string } => {
   if (!('ask' in reply)) return {};
   const ask = str(reply.ask, `${where}.ask`);
   return /^[A-Za-z0-9-]{1,64}$/.test(ask) ? { ask } : fail(`${where}.ask`);
 };
-/** Parse the browser build's `check` answer, each part by its own reader. */
 export function parseNativeCheckJson(text: string, maxBytes: number): NativeCheck {
   const reply = object(parseJson(text, maxBytes), 'check');
   const more = [...askKey(reply), ...('session' in reply ? ['session'] : [])];
@@ -2383,27 +1998,15 @@ export function parseNativeCheckJson(text: string, maxBytes: number): NativeChec
 }
 
 const CHANGES = ['sure', 'needs_person', 'none', 'after_portions'] as const;
-/**
- * What to do with a proposed text: `sure`, put it in; `needs_person`, only once a person agrees; `none`, leave the
- * line; `after_portions`, put the portions in first, then ask again.
- */
 export type NativeChange = (typeof CHANGES)[number];
-/** One text to write over a span of the document. An empty span is a place to insert at. */
 export type NativeEdit = {
   span: NativeFindingSpan;
   change: 'sure' | 'needs_person';
   becomes: string;
 };
-/**
- * A marking written so Marque could not read it as it stands. With `needs_person`, `choices` lists what it may have
- * been meant to say, likeliest first. In an unattended check nobody can pick, so the engine takes the most protective
- * text itself: the row is then `sure`, `sentry_pick` is true, and `choices` still lists what a person would have seen.
- */
 export type NativeRepair = NativeEdit & { choices?: string[]; sentry_pick?: true };
 const MAX_CHOICES = 4;
-/** What the browser build's `proposals` returns: every marking as Marque would write it. */
 export type NativeProposals = {
-  /** Why Marque offers nothing. The lists are then empty. */
   withheld: 'processing_limit' | 'hides_a_marking' | null;
   repairs: NativeRepair[];
   portions: { span: NativeFindingSpan; change: NativeChange; marking: NativeSourceMarkingViewV3 }[];
@@ -2413,10 +2016,8 @@ export type NativeProposals = {
   }[];
   authority: NativeEdit[];
   banner_edges: NativeEdit[];
-  /** The request's own `ask`, repeated. Absent when the request had none. */
   ask?: string;
 };
-/** Parse the browser build's `proposals` answer, each envelope by its own reader. */
 export function parseNativeProposalsJson(text: string, maxBytes: number): NativeProposals {
   const where = 'proposals';
   const reply = object(parseJson(text, maxBytes), where);
@@ -2448,7 +2049,6 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
       if (row.sentry_pick !== true) fail(`${at}.sentry_pick`);
       e.sentry_pick = true;
     }
-    // Only an unattended pick settles several choices, and a pick always says what it chose among.
     if (e.sentry_pick ? !e.choices || e.change !== 'sure' : e.choices && e.change === 'sure') fail(`${at}.sentry_pick`);
     return e;
   };

@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The pane on answers recorded from Marque's browser build (packages/core/test/engine-tape.ts), driven as a person would.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeAll, expect, test, vi } from 'vite-plus/test';
@@ -20,7 +19,6 @@ const vocab = JSON.parse(
 const page = (banner: string, ...paragraphs: string[]): string =>
   [banner, ...paragraphs, CAB, banner].join('\n\n') + '\n';
 
-// happy-dom lays nothing out, and a pane with no width shows rows only.
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 400 });
 });
@@ -60,7 +58,6 @@ async function open(calls: EngineCalls, start: string, options: ReviewOptions = 
     text: () => text,
     set: (next: string) => (text = next),
     row: (id: string) => root.querySelector<HTMLElement>(`.mq-row-item[data-finding="${id}"]`)!,
-    /** Open a card and press a button on it, then wait for the review that follows. */
     async press(id: string, label: string, fill?: (card: HTMLElement) => void) {
       if (!root.querySelector(`.mq-card[data-finding="${id}"], [data-artifact="${id}"]`)) this.row(id).click();
       const detail = this.row(id).nextElementSibling as HTMLElement;
@@ -86,7 +83,6 @@ test('the memo is corrected card by card, and finalize says what is left', async
   expect(s.seen('.mq-row-item .mq-stamp')).not.toContain('Alternative');
   expect(s.seen('.mq-status .mq-mark')).toEqual(['SECRET//FGI AUS GBR//NOFORN']);
 
-  // Nothing goes in until a person says so (MD-0004).
   expect(s.text()).toBe(memo);
   expect(s.live.sure()).toHaveLength(4);
   const all = s.root.querySelector<HTMLButtonElement>('.mq-do button')!;
@@ -145,14 +141,12 @@ test('the gate checks again first, counts what is left, and keeps focus and what
     await s.live.session.check();
     expect(s.said).toEqual([]);
   };
-  // A missing portion mark is still asked about at the gate, and never holds the document.
   const mark = s.live.pane.view()!.findings.find((f) => f.asks)!;
   expect([mark.needs_person, mark.blocks]).toEqual(['required', 'never']);
   expect(s.seen('.mq-last .mq-section.must .mq-label')).toContain('Still open');
   expect(heading()).toBe('2 things before this can go out.');
   expect(document.activeElement?.textContent).toBe(heading());
 
-  // Half typed when another field is filled in: it is still there after the redraw.
   field('authority-block:derived_from').value = 'Example Gui';
   await enter(field(`${mark.id}:free`), '(S//NF)');
   expect(heading()).toBe('2 things before this can go out.');
@@ -173,7 +167,6 @@ test('a paragraph with no portion mark stays a note, and the document can go out
   await s.live.finalize();
   expect(s.seen('.mq-last .mq-q')[0]).toBe('Ready to finalize.');
   expect(s.seen('.mq-last .mq-section.must .mq-card')).toHaveLength(1);
-  // Finalize is now, so the card doesn't offer to ask then.
   expect(s.seen('.mq-last .mq-acts button')).toEqual(['Answer', 'Not my call']);
 });
 

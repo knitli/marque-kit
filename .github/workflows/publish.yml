@@ -4,27 +4,9 @@
 
 name: Publish
 
-# Versions, changelogs and publishes every package under packages/, each on
-# its own semver line. release-please reads Conventional Commits on main and
-# assigns each commit to the packages whose paths it touches
-# (release-please-config.json); it keeps one release PR open that bumps each
-# affected package.json and writes its CHANGELOG.md. Merging that PR tags each
-# released package (<component>-v<version>, e.g. core-v0.3.0), creates its
-# GitHub release with the changelog as notes, and runs the build and publish
-# jobs below for exactly those packages.
-#
-# npm trusted publishing is bound to this file's name (publish.yml), this
-# repo, and the `npm-publish` environment. Changing any of the three breaks
-# publishing until the trusted publisher is updated on npmjs.com. Keep
-# release-please in this file: a tag or release made with GITHUB_TOKEN does
-# not trigger another workflow, so a separate release workflow could not
-# start this one. See RELEASING.md.
-
 on:
   push:
     branches: [main]
-  # Dry run of every package: check, test, build, pack, attest. Publishes
-  # nothing and creates no release.
   workflow_dispatch:
 
 permissions: {}
@@ -40,8 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write # release commits, tags, GitHub releases
-      pull-requests: write # the release PR
+      contents: write
+      pull-requests: write
     outputs:
       releases_created: ${{ steps.release.outputs.releases_created }}
       paths_released: ${{ steps.release.outputs.paths_released }}
@@ -57,7 +39,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      id-token: write # Sigstore keyless signing for the build attestation
+      id-token: write
       attestations: write
     outputs:
       releases: ${{ steps.pack.outputs.releases }}
@@ -80,10 +62,6 @@ jobs:
       - name: Build
         run: vp run build
 
-      # pnpm pack, not npm pack: pnpm normalizes the workspace: dependency
-      # to the real version in the packed manifest. These exact tarballs are
-      # attested, published to npm, and attached to each package's release.
-      # Each line of `releases` pairs a package's tag with its tarball.
       - name: Pack tarballs
         id: pack
         env:
@@ -108,7 +86,6 @@ jobs:
           cat releases.jsonl
           ls -l release-assets
 
-      # Sigstore-backed GitHub attestation over the exact tarballs npm receives.
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -128,13 +105,10 @@ jobs:
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Trusted publishing exchanges this job's OIDC token with npm; no
-    # NPM_TOKEN secret exists or may be added. The environment's protection
-    # rules (required reviewers) are the human gate on a real publish.
     environment: npm-publish
     permissions:
-      contents: write # upload assets to the GitHub releases
-      id-token: write # npm trusted publishing, npm provenance, Sigstore keyless signing
+      contents: write
+      id-token: write
       attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -152,11 +126,6 @@ jobs:
           name: release-assets
           path: release-assets
 
-      # Publish the exact tarballs packed, attested, and signed above —
-      # never a repack of the directories, which would be a different
-      # artifact. With id-token: write and no auth token configured, pnpm
-      # performs npm trusted publishing; --provenance emits the Sigstore
-      # provenance attestation on npm. A manual run is always a dry run.
       - name: Publish to npm
         run: |
           dry_run=""
@@ -169,13 +138,6 @@ jobs:
         if: github.event_name == 'push'
         uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
 
-      # Keyless Sigstore signature over the checksums of every tarball in
-      # this run; verify with:
-      #   cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-      #     --certificate-identity "https://github.com/knitli/marque-kit/.github/workflows/publish.yml@refs/heads/main" \
-      #     --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-      #     SHA256SUMS
-      # Keyless flows require both flags; without them cosign refuses to verify.
       - name: Sign release checksums (Sigstore)
         if: github.event_name == 'push'
         working-directory: release-assets
@@ -184,8 +146,6 @@ jobs:
           cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
           ls -l
 
-      # release-please created each release with its changelog; attach the
-      # tarball, the signed checksums, and how to verify them.
       - name: Attach assets to GitHub releases
         if: github.event_name == 'push'
         env:

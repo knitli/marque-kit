@@ -6,10 +6,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
 
-/** The two files of Marque's browser build a page loads. They come from the engine's repo and are never committed here. */
 const FILES = { 'marque_wasm.js': 'text/javascript', 'marque_wasm_bg.wasm': 'application/wasm' };
 
-/** Serve the browser build at `/engine/`, and put it in the build's output. With none, the page says so and goes on. */
 export function engine(
   folder: string = process.env.MARQUE_ENGINE ?? join(import.meta.dirname, '../../engine'),
 ): Plugin {

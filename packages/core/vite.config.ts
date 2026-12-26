@@ -19,7 +19,6 @@ const config: UserConfig = defineConfig({
       'src/session.ts',
     ],
     format: ['esm'],
-    // No DOM: core runs in a page, in node, and in Outlook's send handler.
     platform: 'neutral',
     target: 'es2023',
     dts: true,

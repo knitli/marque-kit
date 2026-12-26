@@ -2,9 +2,6 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// A marking a server wrote with html() is the marking render() builds, and the kit's
-// behavior (tier-1 help, stacking, folds) works on it as on its own.
-// `pnpm test` (vp test, happy-dom)
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
@@ -16,7 +13,6 @@ import type { MarkingInput, MarkingLike, Vocab } from '@knitli/marque-kit-core/t
 const read = (f: string): unknown =>
   JSON.parse(readFileSync(join(import.meta.dirname, '../../../../fixtures', f), 'utf8'));
 const vocab = read('memo.vocab.json') as Vocab;
-// Every marking the memo's findings carry, in the engine's layered form, and the memo's own text.
 const fromFindings: MarkingInput[] = [];
 const walk = (x: unknown): void => {
   if (Array.isArray(x)) return x.forEach(walk);
@@ -39,7 +35,6 @@ const masks: MarkingLike[] = [
 ];
 const all: MarkingLike[] = [...fromFindings, ...fromText, `(S//REL TO USA, ${codes})`, ...masks];
 
-/** html(), parsed by the page the way a server's markup is. */
 const parsed = (s: string): HTMLElement => {
   const t = document.createElement('template');
   t.innerHTML = s;
@@ -97,7 +92,7 @@ describe('server markup, brought to life', () => {
     const tip = document.querySelector('.mq-tip[role=tooltip]');
     expect(tip?.textContent).toContain('NF');
     expect(nf.getAttribute('aria-describedby')).toBe(tip?.id);
-    expect(nf.getAttribute('aria-haspopup')).toBe('dialog'); // a marking's code opens the manual
+    expect(nf.getAttribute('aria-haspopup')).toBe('dialog');
     nf.blur();
     expect(document.querySelector('.mq-tip')).toBeNull();
     vi.useFakeTimers();
@@ -105,12 +100,11 @@ describe('server markup, brought to life', () => {
     gbr.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
     vi.advanceTimersByTime(300);
     expect(document.querySelector('.mq-tip')?.textContent).toContain('United Kingdom');
-    expect(gbr.hasAttribute('aria-haspopup')).toBe(false); // a country keeps to its tooltip
+    expect(gbr.hasAttribute('aria-haspopup')).toBe(false);
     stop();
     expect(document.querySelector('.mq-tip')).toBeNull();
   });
 
-  // happy-dom lays nothing out: a marking reports the height it would have.
   const tall = (n: Element, h: number): void => {
     n.getBoundingClientRect = () => ({ height: h }) as DOMRect;
   };
@@ -146,7 +140,6 @@ describe('server markup, brought to life', () => {
       full.classList.contains('stacked') && full.classList.contains('review') && full.classList.contains('xs'),
     ).toBe(true);
     expect(full.getAttribute('aria-label')).toBe(label);
-    // The same as the full form drawn from the start; the mask is still a mask.
     expect(full.isEqualNode(render(m, { form: 'full', stacked: true, state: 'review', size: 'xs', vocab }))).toBe(true);
     expect(full.querySelector('.mq-mask')?.textContent).toBe('___');
     stop();
@@ -190,6 +183,6 @@ describe('server markup, brought to life', () => {
     relabel(box, { USA: 'United States' });
     const [folded, full] = [...box.querySelectorAll('.mq-mark')];
     expect(folded!.getAttribute('aria-label')).toContain('United States');
-    expect(full!.getAttribute('aria-label')).toBe('S, REL TO, U-S-A, G-B-R'); // the server's label stands
+    expect(full!.getAttribute('aria-label')).toBe('S, REL TO, U-S-A, G-B-R');
   });
 });

@@ -2,28 +2,6 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/**
- * Marking — the text primitive (component 2).
- *
- * Renders a classification marking verbatim, in the mark font, so that it
- * never breaks inside a token and never overflows its container. When the
- * engine supplies layers and tokens they are used
- * as-is; until then `parse()` derives them from the string with CAPCO's
- * separators — a fallback, and the reason the engine should emit layers.
- *
- * Rules (docs/THEME.md, "Fit" and "Long markings"):
- *   - break between layers first (before `//`), then after a list comma,
- *     then between tokens; never inside a token (REL TO, TOP SECRET, SI-G);
- *   - when any break is needed, stack: one layer per line;
- *   - never truncate, scroll or shrink below 13px;
- *   - four forms: full · folded · summary · diff.
- *
- * The structure and everything pure (parse, spoken, masked, the HTML string) are in
- * @knitli/marque-kit-core/marking, which has no DOM; they are re-exported here. This module
- * adds what needs a document: render() builds the elements, settle() measures, and
- * enhance() does both for markings that came from a server as html().
- */
-
 import {
   normalize,
   spoken,
@@ -34,7 +12,6 @@ import {
 } from '@knitli/marque-kit-core/marking';
 import type { Layer, Marking, MarkingLike, Mask } from '@knitli/marque-kit-core/types';
 
-// The pure half, from core, as this module has always exported it.
 export {
   bare,
   escape,
@@ -49,10 +26,8 @@ export {
   tree,
 } from '@knitli/marque-kit-core/marking';
 export type { MarkNode, MarkOptions, SpokenVocab } from '@knitli/marque-kit-core/marking';
-/** Options for render(): the same as html()'s. */
 export type RenderOptions = MarkOptions;
 
-/** An element with its class and text: the kit's one way to make one (render and help use it too). */
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   cls?: string | null,
@@ -63,7 +38,6 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   if (text != null) n.textContent = text;
   return n;
 }
-/** A sentence, with what it quotes from the document between backticks set in the mark font. */
 export function say<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   cls: string | null,
@@ -71,12 +45,10 @@ export function say<K extends keyof HTMLElementTagNameMap>(
 ): HTMLElementTagNameMap[K] {
   const n = el(tag, cls);
   const parts = text.split('`');
-  // An odd backtick out is a character like any other.
   if (parts.length % 2 === 0) n.textContent = text;
   else n.append(...parts.map((part, i) => (i % 2 ? el('q', 'mq-quoted', part) : part)));
   return n;
 }
-/** A kit button: never a form submit. */
 export function button(cls: string, text: string, onClick: (e: MouseEvent) => void): HTMLButtonElement {
   const b = el('button', `mq-btn ${cls}`, text);
   b.type = 'button';
@@ -84,7 +56,6 @@ export function button(cls: string, text: string, onClick: (e: MouseEvent) => vo
   return b;
 }
 
-/** The elements for a MarkNode: what html() writes as a string, as DOM. */
 function build(n: MarkNode | string): Node {
   if (typeof n === 'string') return document.createTextNode(n);
   const e = document.createElement(n.tag);
@@ -93,18 +64,6 @@ function build(n: MarkNode | string): Node {
   return e;
 }
 
-/**
- * Render a marking. The structure is core's tree(), the same one html() writes as a string.
- * @param marking  string or engine layered form
- * @param o.form       'full' (default) | 'folded' | 'summary' | 'diff'
- * @param o.state      derived | review | unverified
- * @param o.size       xs | sm | lg
- * @param o.stacked    force one layer per line (the kit measures otherwise)
- * @param o.fold       codes shown before a fold (3)
- * @param o.differs    layer indexes that differ between readings (diff form)
- * @param o.foldLabel  e.g. "9 more · same in every reading"
- * @param o.help       tokens with a help entry (says.help[]); each becomes a tier-1 target
- */
 export function render(marking: MarkingLike, o: RenderOptions = {}): HTMLSpanElement {
   const m = normalize(marking);
   const root = build(tree(m, o)) as HTMLSpanElement;
@@ -116,12 +75,6 @@ export function render(marking: MarkingLike, o: RenderOptions = {}): HTMLSpanEle
   return root;
 }
 
-/**
- * After insertion: if the marking had to wrap, set it one layer per line so
- * it always wraps the same way (CSS alone wraps greedily and orphans `GBR)`).
- * Call once per render, and again on container resize if the host allows.
- */
-/** Measure again after the room changed: a marking stacked at one width may fit at another. */
 export function resettle(root: HTMLElement): HTMLElement {
   if (root.dataset.stack !== 'fixed') root.classList.remove('stacked');
   return settle(root);
@@ -135,9 +88,7 @@ export function settle(root: HTMLElement): HTMLElement {
   return root;
 }
 
-// Each rendered marking keeps its model, so a pane can say its markings in its own vocabulary.
 const models = new WeakMap<Element, Marking>();
-/** The model of a marking the kit didn't draw: from its `data-model` (a folded one carries it), or none. */
 function carried(n: HTMLElement): Marking | null {
   const json = n.dataset.model;
   if (!json) return null;
@@ -153,8 +104,6 @@ function carried(n: HTMLElement): Marking | null {
     return null;
   }
 }
-/** Say every marking under `node` again with `vocab` (a mount's own). A marking from html() keeps the
- *  label its server gave it, unless it carries its model. */
 export function relabel(node: ParentNode, vocab: SpokenVocab): void {
   for (const n of node.querySelectorAll<HTMLElement>('.mq-mark')) {
     const m = models.get(n) ?? carried(n);
@@ -163,31 +112,22 @@ export function relabel(node: ParentNode, vocab: SpokenVocab): void {
 }
 
 const FORM = new Set(['mq-mark', 'stacked', 'summary']);
-/** Open a folded marking the kit didn't draw: its full form, stacked, with its state, size and label. */
 export function unfold(mark: HTMLElement): HTMLSpanElement | null {
   const m = carried(mark);
   if (!m) return null;
   const cls = [...mark.classList].filter((c) => !FORM.has(c));
   const size = cls.find((c): c is 'xs' | 'lg' => c === 'xs' || c === 'lg');
   const state = cls.filter((c) => c !== size).join(' ') || undefined;
-  // A layer that differs between readings stays marked when the fold opens (the diff form's whole point).
   const differs = [...mark.querySelectorAll(':scope > .mq-l')].flatMap((l, i) =>
     l.classList.contains('differs') ? [i] : [],
   );
   const full = render(m, { form: 'full', stacked: true, state, differs, ...(size ? { size } : {}) });
   const label = mark.getAttribute('aria-label');
-  if (label) full.setAttribute('aria-label', label); // said in the server's vocabulary, as before
+  if (label) full.setAttribute('aria-label', label);
   mark.replaceWith(full);
   return full;
 }
 
-/**
- * Bring markings a server sent as html() to life, under `root` (or `root` itself):
- * settle each one (stack it if it had to wrap), measure again when the room changes,
- * and open a fold on click, Enter or Space. Markings render() made already do their own folds.
- * For tier-1 help on their tokens, also call `tips(root, vocab)` from @knitli/marque-kit/help.
- * Returns a function that stops it.
- */
 export function enhance(root: HTMLElement): () => void {
   const marks = (): HTMLElement[] =>
     root.matches('.mq-mark') ? [root] : [...root.querySelectorAll<HTMLElement>('.mq-mark')];
@@ -202,7 +142,6 @@ export function enhance(root: HTMLElement): () => void {
   };
   root.addEventListener('click', open);
   root.addEventListener('keydown', open);
-  // Only a change in width can change where a marking breaks; stacking changes height, not width.
   let width = root.clientWidth;
   const ro =
     typeof ResizeObserver === 'undefined'

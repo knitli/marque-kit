@@ -7,16 +7,6 @@ name: Maintainer decision enforcement
 on:
   push:
     branches: [main]
-  # The PR check is paused. Every pull_request_target run has ended in
-  # startup_failure since 2026-12-07, with this file unchanged since
-  # 2026-11-23, so it was checking nothing. The maintainer chose to turn it
-  # off until the reverse path work is done, then fix it. To restore it, add
-  # back the trigger below; the PR-only steps are still guarded by event name.
-  # It ran the workflow definition from the trusted base branch, and the job
-  # executes only the base branch's checker, tests and registry.
-  #
-  # pull_request_target:
-  #   types: [opened, reopened, synchronize, edited]
 
 permissions:
   contents: read
@@ -47,7 +37,6 @@ jobs:
           python3 tools/decision-lint/decision-lint.py lint
           python3 -m unittest discover -s tools/decision-lint/tests -p 'test_*.py'
 
-      # Dependency bumps and release PRs carry no decision impact block.
       - name: Validate PR decision impact
         if: github.event_name == 'pull_request_target' && !contains(fromJSON('["dependabot[bot]", "github-actions[bot]", "release-please[bot]"]'), github.event.pull_request.user.login)
         env:

@@ -20,7 +20,6 @@ const CAB = [
 type Edit = Parameters<typeof plan>[1][number];
 const size = (s: string): number => new TextEncoder().encode(s).length;
 
-/** A review of a fake Word document, on the engine's recorded answers. */
 async function open(name: string, sections: FakeSection[]) {
   const word = new FakeWord(sections);
   word.install(globalThis as unknown as Record<string, unknown>);
@@ -54,7 +53,6 @@ void test('the memo in Word goes from its first findings to ready', async () => 
   act(session.review!.doc.findings.find((f) => f.rule?.predicate === 'missing_portion_mark')!.id, { free: '(S//NF)' });
   act('banner', { apply: true });
   await session.check();
-  // The banner line repeats on every page from the header and footer. The body holds the paragraphs.
   assert.deepEqual(word.text('header'), ['SECRET//FGI AUS GBR//NOFORN']);
   assert.deepEqual(word.text('footer'), ['SECRET//FGI AUS GBR//NOFORN']);
   assert.ok(word.text('body').some((p) => p.startsWith('4. (S//NF) Analysts')));
@@ -71,7 +69,6 @@ void test('the memo in Word goes from its first findings to ready', async () => 
   assert.deepEqual(word.text('body').slice(0, 3), CAB);
   assert.equal(session.review!.doc.document.native_document_readiness?.status, 'ready');
 
-  // Taken back: the header and footer are empty again, and the banner is asked for again.
   act('banner', null);
   await session.check();
   assert.deepEqual([word.text('header'), word.text('footer')], [[''], ['']]);
@@ -130,7 +127,6 @@ void test('each kind of edit lands where it belongs, and says where it went', ()
   const bytes = new TextEncoder().encode(textOf(after));
   assert.equal(written.length, 4);
   for (const w of written) assert.equal(new TextDecoder().decode(bytes.subarray(w.start, w.end)), w.text);
-  // Exact, so the next review can tell where every other card moved.
   const grown = written.reduce((n, w) => n + (w.end - w.start) - size(w.was), 0);
   assert.equal(bytes.length, size(text) + grown);
 });
@@ -149,7 +145,6 @@ void test('a block of lines comes out as it went in', () => {
 });
 
 void test('an edit Word can’t make is left out', () => {
-  // Across two paragraphs, and across a line break inside one.
   assert.deepEqual(plan(parts, [{ id: 'a', start: 5, end: 20, text: 'x' }]), []);
   const at = size('SECRET//NOFORN\nCafé (S//NF) ');
   assert.deepEqual(plan(parts, [{ id: 'a', start: at, end: at + 6, text: 'x' }]), []);

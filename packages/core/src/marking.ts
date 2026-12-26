@@ -2,47 +2,19 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/**
- * Marking, with no DOM: parse, the spoken form, the structure, and the HTML string.
- *
- * The kit's `render()` (@knitli/marque-kit/marking) builds its DOM from `tree()`, and `html()`
- * writes the same tree as a string, so a server can send a marking a page shows with no
- * script and a strict CSP (classes and attributes only, no inline style). The two cannot
- * drift: there is one structure.
- *
- *   tree(marking, o)   the structure: `.mq-mark > .mq-l > .mq-i`, `<wbr>` between, masks, folds
- *   html(marking, o)   the same, as an escaped HTML string
- *   spoken(marking)    the words a screen reader says
- *   masked(marking)    plain text with the masks drawn, never the bytes they cover
- *
- * Rules (docs/THEME.md, "Fit" and "Long markings"): break between layers first, then after a
- * list comma, then between tokens; never inside a token (REL TO, TOP SECRET, SI-G).
- */
-
 import type { Layer, Marking, MarkingInput, MarkingLike, Mask, Token, Vocab } from './types.ts';
 
-/** Options for render() and html(). */
 export interface MarkOptions {
-  /** 'full' (default) | 'folded' | 'summary' | 'diff' */
   form?: 'full' | 'folded' | 'summary' | 'diff';
-  /** derived | review | unverified */
   state?: string | undefined;
-  /** xs | sm (default) | lg */
   size?: 'xs' | 'sm' | 'lg';
-  /** One layer per line, always. The kit measures otherwise; a server can't, so it may set this. */
   stacked?: boolean;
-  /** Codes shown before a fold (3). */
   fold?: number;
-  /** Layer indexes that differ between readings (diff form). */
   differs?: number[];
-  /** e.g. "9 more · same in every reading" */
   foldLabel?: string;
-  /** Tokens with a help entry (says.help[]); each becomes a tier-1 target. */
   help?: string[];
-  /** Words for the spoken form. */
   vocab?: SpokenVocab;
 }
-/** The kit's vocabulary, or a plain { code: words } map. */
 export type SpokenVocab = Vocab | Record<string, string>;
 
 const MULTI = [
@@ -71,8 +43,6 @@ const GLUE = '\u0001';
 const protect = (s: string): string => MULTI.reduce((t, m) => t.split(m).join(m.replace(/ /g, GLUE)), s);
 const unprotect = (s: string): string => s.split(GLUE).join(' ');
 
-/** Split a marking string into its `//` layers. Each layer after the first
- *  starts with the `//` that introduces it. A leading `(` joins layer one. */
 export function layers(text: string): string[] {
   const idx: number[] = [];
   for (let m = /\/\//g, r; (r = m.exec(text));) idx.push(r.index);
@@ -84,8 +54,6 @@ export function layers(text: string): string[] {
   return segs;
 }
 
-/** Split a layer into break-safe tokens: after ', ', before a single '/',
- *  after a space between tokens; never inside a multi-word token. */
 export function tokens(layer: string): string[] {
   const L = protect(layer);
   const out: string[] = [];
@@ -125,10 +93,8 @@ export function tokens(layer: string): string[] {
 }
 
 const isCode = (t: string): boolean => /^\/?[A-Z]{3,4},? ?\)?$/.test(t);
-/** A token without its separators: "//REL TO " → "REL TO", "FVEY)" → "FVEY". */
 export const bare = (t: string): string => t.replace(/^[(/]+|[),\s]+$/g, '');
 
-/** Parse a string into the layered form the engine should emit. */
 export function parse(text: string): Marking {
   return { text, layers: layers(text).map((l) => ({ tokens: tokens(l).map((t) => ({ t })) })), masks: [] };
 }
@@ -154,7 +120,6 @@ function matchesText(layers: Layer[], text: string): boolean {
   return at === text.length;
 }
 
-/** An unidentified token that carries its letters as written. */
 export const lettered = (token: Token): boolean => token.mask !== undefined && token.t !== '';
 
 function placeholder(mask: Mask, length = mask.len): Token {
@@ -162,10 +127,8 @@ function placeholder(mask: Mask, length = mask.len): Token {
   return { t: '', mask: { kind: mask.kind, ...(len !== undefined && { len }) } };
 }
 
-/** Project source byte spans and layer masks once. Resulting masks contain no source text or offsets. */
 export function disclosedMarking(m: MarkingInput): MarkingInput {
   const masks = m.masks ?? [];
-  // A host may split one Unicode scalar between two adjacent ordinary tokens.
   const supplied = m.layers?.map((layer): Layer => {
     if (!layer.tokens.some((token) => hasUnpairedSurrogate(token.t))) return layer;
     const tokens: Token[] = [];
@@ -228,7 +191,6 @@ export function disclosedMarking(m: MarkingInput): MarkingInput {
         tokens.push(placeholder(token.mask));
         continue;
       }
-      // Letters of an unidentified part keep its mask kind; a host span inside it still masks what it covers.
       const kind = token.mask && placeholder(token.mask).mask!;
       const piece = (t: string): Token => (kind ? { t, mask: kind } : { t });
       const end = offset + utf8.encode(token.t).length;
@@ -236,7 +198,6 @@ export function disclosedMarking(m: MarkingInput): MarkingInput {
         const span = spans[next]!;
         if (offset <= span.start) {
           if (offset < span.start) tokens.push(piece(decode.decode(bytes.subarray(offset, span.start))));
-          // An existing spanned mask without an explicit length represents the covered characters.
           const length = span.mask.len ?? Array.from(decode.decode(bytes.subarray(span.start, span.end))).length;
           tokens.push(placeholder(span.mask, length));
         }
@@ -253,8 +214,6 @@ export function disclosedMarking(m: MarkingInput): MarkingInput {
   return { text: visible.map((l) => l.tokens.map((t) => t.t).join('')).join(''), layers: visible, masks: [] };
 }
 
-/** Normalize whatever the caller passed — a string, or an engine marking — into
- *  { text, layers:[{tokens:[{t, help?}]}], masks:[] }. The renderer and action history use the same disclosure projection. */
 export function normalize(marking: MarkingLike): Marking {
   if (typeof marking === 'string') return parse(marking);
   const safe = disclosedMarking(marking);
@@ -262,7 +221,6 @@ export function normalize(marking: MarkingLike): Marking {
 }
 
 const chars = (n: number): string => `${n} character${n === 1 ? '' : 's'}`;
-/** The marking as plain text with its masks drawn, never the bytes they cover: for a label that can't hold a marking. */
 export function masked(marking: MarkingLike): string {
   const m = normalize(marking);
   return m.layers
@@ -276,16 +234,11 @@ export function masked(marking: MarkingLike): string {
     )
     .join('');
 }
-/** The layer a mask without a span is drawn at the end of: its own, else the last. */
 const layerOf = (m: Marking, mask: Mask): number => mask.layer ?? m.layers.length - 1;
 const shown = (t: Token): string => (t.mask && !lettered(t) ? glyphs(t.mask) : t.t);
-// A long withheld region is represented by a single mark, with its count in the accessible label.
 const glyphs = (mask: Mask): string =>
   mask.len === undefined || mask.len > 4096 ? '_' : '_'.repeat(Math.max(1, mask.len));
 
-/* ── the structure ─────────────────────────────────────────────────────── */
-
-/** One element of a rendered marking: a tag, its attributes in order, and its children (text is a string). */
 export interface MarkNode {
   tag: 'span' | 'wbr';
   attrs: [name: string, value: string][];
@@ -319,13 +272,6 @@ const maskNode = (mask: Mask, letters = ''): MarkNode => {
   return s;
 };
 
-/**
- * The structure of a rendered marking, with no DOM. `render()` builds its elements from this and
- * `html()` writes it as a string. Every token with help is a `.mq-tok` with `data-help`, `tabindex`
- * and `role="button"`, which is all tier-1 help (`tips()`) needs. A marking with a fold carries
- * `data-model` (its layers and masks as JSON, masks already applied) so the fold can open on a page
- * the kit didn't draw.
- */
 export function tree(marking: MarkingLike, o: MarkOptions = {}): MarkNode {
   const m = normalize(marking);
   const root = node('span', 'mq-mark');
@@ -336,7 +282,6 @@ export function tree(marking: MarkingLike, o: MarkOptions = {}): MarkNode {
     root.attrs.push(['data-stack', 'fixed']);
   }
   root.attrs.push(['dir', 'ltr'], ['data-text', m.text]);
-  // Read out as words, not slashes: a labeled group, so its help tokens are still reachable inside.
   root.attrs.push(['role', 'group'], ['aria-label', spoken(m, o.vocab)]);
   if (o.form === 'summary') return summary(m, root);
   const helpOf = (t: Token): string | null => t.help || (o.help?.includes(bare(t.t)) ? bare(t.t) : null);
@@ -366,8 +311,6 @@ export function tree(marking: MarkingLike, o: MarkOptions = {}): MarkNode {
       const text = hidden.length && i === shown.length - 1 ? t.t.replace(/[, ]+$/, '') : t.t;
       const span = node('span', 'mq-i', text);
       const help = helpOf(t);
-      // Enter opens its help: a button, to a screen reader too. Whether it opens a dialog
-      // depends on the vocabulary, so tips() says that.
       if (help) {
         addClass(span, 'mq-tok');
         span.attrs.push(['tabindex', '0'], ['data-help', help], ['role', 'button']);
@@ -387,11 +330,8 @@ export function tree(marking: MarkingLike, o: MarkOptions = {}): MarkNode {
     drawn.push(L);
     root.kids.push(L);
   });
-  // masks: typed regions from the engine; as the engine emits them, layers and masks apply whole
-  // One given by neither span nor layer is drawn at the end, where spoken() says it.
   for (const mask of m.masks) drawn[layerOf(m, mask)]?.kids.push(maskNode(mask));
   if (folded) {
-    // What the fold opens to: the full form, help resolved. Only what the full form would show; masks stay masks.
     const layers = m.layers.map((l) => ({
       tokens: l.tokens.map((t): Token => {
         const help = t.mask ? null : helpOf(t);
@@ -421,7 +361,6 @@ function summary(m: Marking, root: MarkNode): MarkNode {
       L.kids.push(node('span', 'mq-count', `${strip(codes[0]!)}…${strip(codes[codes.length - 1]!)} · ${codes.length}`));
       if (closing) L.kids.push(closing);
     } else {
-      // An unidentified part keeps its mask node, so it never reads as a recognized marking.
       let run = '';
       for (const t of layer.tokens) {
         if (!t.mask) {
@@ -439,13 +378,9 @@ function summary(m: Marking, root: MarkNode): MarkNode {
   return root;
 }
 
-/* ── as a string ───────────────────────────────────────────────────────── */
-
 const ENTITY: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-/** Text or an attribute value, safe inside an element or a double-quoted attribute. */
 export const escape = (s: string): string => s.replace(/[&<>"']/g, (c) => ENTITY[c]!);
 
-/** A MarkNode as HTML. Every text and attribute value is escaped; nothing is styled inline. */
 export function serialize(n: MarkNode | string): string {
   if (typeof n === 'string') return escape(n);
   const a = n.attrs.map(([k, v]) => ` ${k}="${escape(v)}"`).join('');
@@ -453,22 +388,10 @@ export function serialize(n: MarkNode | string): string {
   return `<${n.tag}${a}>${n.kids.map(serialize).join('')}</${n.tag}>`;
 }
 
-/**
- * A marking as an HTML string, for a page rendered on a server: the same structure `render()`
- * builds, with classes and attributes only, so it works under `style-src 'self'` and with no
- * script. Load theme.css and kit.css; then, if the page runs script, `enhance()` stacks it
- * when it wraps and opens folds, and `tips()` gives its tokens their help.
- *
- *   html('(S//REL TO USA, GBR)', { help: ['REL TO'] })
- */
 export function html(marking: MarkingLike, o: MarkOptions = {}): string {
   return serialize(tree(marking, o));
 }
 
-/* ── spoken ────────────────────────────────────────────────────────────── */
-
-/** A code's words from the kit's vocabulary (help, trigraphs, tetragraphs), or a plain { code: words } map:
- *  a country or group by its name, a marking by its banner form. */
 const word = (vocab: SpokenVocab | undefined, tok: string): string | null => {
   if (!vocab) return null;
   const plain: unknown = (vocab as Record<string, unknown>)[tok];
@@ -479,11 +402,9 @@ const word = (vocab: SpokenVocab | undefined, tok: string): string | null => {
   return named || (banner && banner !== tok ? banner : null);
 };
 
-/** Spoken form for assistive tech: "Secret, releasable to U-S-A and F-V-E-Y". */
 export function spoken(marking: MarkingLike, vocab: SpokenVocab = {}): string {
   const m = normalize(marking);
   const words: string[] = [];
-  // Masks are said as what they are, never as what they cover: in place, or at the end for one given by layer.
   const said = (mask: Mask): string =>
     mask.len === undefined ? 'not identified' : `${chars(mask.len)} not identified`;
   for (const layer of m.layers)

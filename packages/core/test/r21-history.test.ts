@@ -98,7 +98,6 @@ const plain = { reading: { reading: 'plain', result: { text: '(S)' } } };
 assert.equal(canWriteAct(plain), true);
 assert.deepEqual(disclosedActValue(plain), plain);
 
-// Unsafe legacy state never gets copied into a newly committed row or acknowledged.
 const unsafeLegacy = structuredClone(committed.state);
 unsafeLegacy.log[0]!.value = selected;
 assert.equal(isDisclosedState(unsafeLegacy), false);
@@ -120,7 +119,6 @@ const conflicting = appendAct(committed.state, { ...request, value: { free: 'dif
 assert.equal(conflicting.status, 'refused');
 if (conflicting.status === 'refused') assert.equal(conflicting.reason, 'request-id-conflict');
 
-// Identical masked displays never establish a relationship between hidden source identities.
 const otherMaskedText = 'DIFFERENT_SECRET_CANARY_1234';
 assert.equal(otherMaskedText.length, maskedText.length);
 const otherMark: MarkingInput = { ...mark, text: text.replace(maskedText, otherMaskedText) };
@@ -173,7 +171,6 @@ assert.equal(answerState.status, 'committed');
 if (answerState.status === 'committed')
   assert.equal(view(withoutBasis, answerState.state).stale, true, 'masked reading without binding reopens');
 
-// A masked selected reading requires a basis even when the displayed subject is plain.
 const plainSubject = {
   ...withoutBasis,
   marking: { as_written: { text: '(S)' } },
