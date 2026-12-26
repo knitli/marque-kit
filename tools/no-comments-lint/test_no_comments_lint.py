@@ -755,6 +755,18 @@ class Removal(unittest.TestCase):
                 with self.assertRaises(lint.LexError):
                     lines("script", f'a(1 {sign} {made} / /[//]/.test("/"));\n')
 
+    def test_text_that_html_shows_as_written_stays(self):
+        for name in ("xmp", "iframe", "noembed", "noframes", "noscript"):
+            kept = f"<!doctype html><{name}><!--a--></{name}>\n"
+            self.assertEqual(stripped("markup", kept + "<!-- b -->\n"), kept)
+        with self.assertRaises(lint.LexError):
+            lines("markup", "<!doctype html><plaintext><!--a-->\n")
+
+    def test_a_shell_comment_that_hides_a_windows_line_ending_is_refused(self):
+        with self.assertRaises(lint.LexError):
+            lines("shell", "printf a # b\r\n")
+        self.assertEqual(stripped("shell", "# b\r\na\r\n"), "a\r\n")
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

@@ -710,6 +710,8 @@ class _Shell:
 def shell(s: str) -> Found:
     reader = _Shell(s)
     reader.commands(0)
+    if any(s[c.end - 1:c.end + 1] == "\r\n" and s[s.rfind("\n", 0, c.start) + 1:c.start].strip() for c in reader.found):
+        raise LexError("a comment that hides a Windows line ending from the shell")
     return sorted(reader.found, key=lambda c: c.start)
 
 
@@ -1154,7 +1156,7 @@ def css(s: str) -> Found:
     return found
 
 
-ELEMENT = re.compile(r"<(script|style|textarea|title)\b((?:\"[^\"]*\"|'[^']*'|[^>\"'])*)>", re.I)
+ELEMENT = re.compile(r"<(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext)\b((?:\"[^\"]*\"|'[^']*'|[^>\"'])*)>", re.I)
 TYPE = re.compile(r"(?:^|\s)type\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+))", re.I)
 SCRIPT_TYPES = {"", "module", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript", "text/babel"}
 
