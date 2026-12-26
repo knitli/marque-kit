@@ -3,11 +3,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 from __future__ import annotations
 
+import re
+
 from languages import Comment
 
 OPENERS = ("{", "[", "(", ":")
 CLOSERS = ("}", "]", ")")
 NEVER_JOINS = "()[]{},;"
+CSS_NAME_END = re.compile(r"(?:[\w-]|[^\x00-\x7f]|\\[^\n])$")
+CSS_NUMBER_END = re.compile(r"(?:^|[^\w\\#.-])[+-]?(?:\d*\.)?\d+$")
+CSS_NAME_START = re.compile(r"[\w\\-]|[^\x00-\x7f]")
+CSS_PAIR = re.compile(r"[#@][\w\\-]|[.+]\d|\+\.|/\*|[|~^$*]=|\|\|")
 
 
 def _blank(line: str) -> bool:
@@ -22,11 +28,20 @@ def _ends_a_statement(src: str, c: Comment) -> bool:
     return not _blank(before) and not _blank(after)
 
 
-def _joins(before: str, after: str, lang: str) -> bool:
+def _joins_css(before: str, after: str) -> bool:
+    if CSS_NAME_END.search(before) and (CSS_NAME_START.match(after) or after in "%(+"):
+        return True
+    if after == "." and CSS_NUMBER_END.search(before):
+        return True
+    return bool(CSS_PAIR.match(before[-1] + after))
+
+
+def _joins(src: str, start: int, end: int, lang: str) -> bool:
+    before, after = src[start - 1:start], src[end:end + 1]
     if not before.strip() or not after.strip() or lang == "markup":
         return False
     if lang == "css":
-        return all(c.isalnum() or c in "_-" for c in (before, after))
+        return _joins_css(src[max(0, start - 40):start], after)
     return before not in NEVER_JOINS and after not in NEVER_JOINS
 
 
@@ -37,12 +52,17 @@ def _trimmed(text: str) -> str:
 
 
 def without(src: str, bad: list[Comment]) -> str:
-    gone = "\0"
-    out, at = [], 0
+    gone = next(c for c in map(chr, range(0xE000, 0xF900)) if c not in src)
+    out, at, left = [], 0, 0
     for c in sorted(bad, key=lambda c: (c.start, -c.end)):
         if c.start < at:
             continue
+        if c.start > at or not at:
+            left = c.start
         out.append(src[at:c.start])
+        if c.exact:
+            at = c.end
+            continue
         if c.leaves:
             out.append(c.leaves if c.leaves.strip() else gone + c.leaves)
         elif _ends_a_statement(src, c):
@@ -52,7 +72,7 @@ def without(src: str, bad: list[Comment]) -> str:
             at = c.end + 1
             continue
         else:
-            joins = _joins(src[c.start - 1:c.start], src[c.end:c.end + 1], c.lang)
+            joins = _joins(src, left, c.end, c.lang)
             out.append(gone + (" " if joins else ""))
         at = c.end
     out.append(src[at:])

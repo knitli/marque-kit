@@ -164,6 +164,8 @@ class OtherLanguagesFail(unittest.TestCase):
         ("pkl", "a = 1 // note\n/// doc\nb = 2\n", [1, 2]),
         ("hash-lines", "# note\n*.log\n", [1]),
         ("patterns", "# note\n*.log\n", [1]),
+        ("shell", "if A='b c' /usr/bin/awk '\n# d\n1'; then x=$(awk '1 # e'); fi\n", [2, 3]),
+        ("shell", "[[ a == b && # c\n(d) ]]; (# e\nf)\n", [1, 2]),
         ("shell", "a | python3 -u -X dev - b 2>&1 <<'EOF' >c\n# d\nEOF\nbash -euo pipefail <<'EOF'\n# e\nEOF\nbash -s -- f <<'EOF'\n# g\nEOF\n", [2, 5, 8]),
         ("shell", "awk -F'\\t' -v a=\"$1\" -v b='#' '\n# c\n{ print }'\n", [2]),
     )
@@ -222,6 +224,17 @@ class OtherLanguagesPass(unittest.TestCase):
         ("pkl", 'a = "https://b"\nc = #"//"#\n'),
         ("shell", "python3 -c 'a()' <<'EOF'\n# b\nEOF\npython3 -m a <<'EOF'\n# b\nEOF\npython3 a.py <<'EOF'\n# b\nEOF\n"),
         ("shell", "bash -c 'cat' <<'EOF'\n# b\nEOF\nbash a.sh <<'EOF'\n# b\nEOF\n"),
+        ("shell", "[[ a =~ ^(#|b|#c)$ ]] && case a in @(#|b)) ;; esac\n"),
+        ("shell", 'python3 <<EOF\n# a \\\nprint("b")\nEOF\nbash <<EOF\n# $(c)\nEOF\n'),
+        ("shell", "awk '{ if ((a)) /#/; while (b(c)) /#/; if (d) e; else /#/ }'\n"),
+        ("script", 'debugger\n/[/*]/.test("/");\nfor (;;) { if (a) continue\n/[/*]/.test(b) }\nc: { break c\n/[/*]/.test(d) }\n'),
+        ("lean", "def «a--b» := 1\n#eval «a--b»\ndef «/-» := 2\n"),
+        ("script", "console.log(1. / 2, 1..a / 3, 0x1f / 4);\n"),
+        ("yaml", "steps:\n  - run: |\n      print('it\\'s # a')\n    shell: python\n"),
+        ("script", "f(n! / 2, a[0]! / 3, b()! / 4);\nif (c) !/[/*]/.test(d);\ne\n!/[/*]/.test(g);\n"),
+        ("shell", "awk '# a''{ print \"b\" }'\nawk '# a'\"$b\"\n"),
+        ("shell", "echo awk '# a'\ngrep python3 <<'EOF'\n# b\nEOF\ngrep -e bash <<'EOF'\n# c\nEOF\n"),
+        ("python", 'P = re.compile(r"(?x)# a" r"b")\nQ = re.compile(r"(?x)# a" + b)\n'),
         ("shell", "cat <<123\n# b\n123\ncat <<''\n# c\n\ncat <<a'b'\\c\n# d\nabc\n"),
         ("lean", 'def a := s!"-- {b "-- c" s!"{d "-- e"}"}"\ndef f := r#"" -- g"#\n'),
         ("pkl", 'a = "\\(b("// c"))"\n'),
@@ -278,6 +291,32 @@ class Removal(unittest.TestCase):
         with self.assertRaises(lint.LexError):
             lines("markup", "<script>//<![CDATA[\na();\n//]]></script>\n")
 
+    def test_a_python_file_in_another_encoding_is_not_read(self):
+        with self.assertRaises(lint.LexError):
+            lines("python", "# coding: latin-1\nprint('a')\n")
+        self.assertEqual(lines("python", "# coding: utf-8\nprint('a')\n"), [1])
+
+    def test_awk_division_after_a_value_is_not_a_regex(self):
+        self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
+
+    def test_a_step_that_names_bash_is_still_read(self):
+        self.assertEqual(lines("yaml", "steps:\n  - shell: bash -e {0}\n    run: |\n      a # b\n"), [4])
+
+    def test_the_removal_keeps_every_other_character(self):
+        self.assertEqual(stripped("script", "/* a */ f('b\0\ue000c');\n"), " f('b\0\ue000c');\n")
+
+    def test_css_tokens_stay_apart_and_selectors_stay_together(self):
+        for before, after in {
+            "a { b: 1/**/.5; }": "a { b: 1 .5; }",
+            "a { b: 1/* c *//* d */.5; }": "a { b: 1 .5; }",
+            "a { b: 1/**/%; }": "a { b: 1 %; }",
+            "a { b: c/**/(d); }": "a { b: c (d); }",
+            "a { b: +/**/5; }": "a { b: + 5; }",
+            ".a1/**/.b { c: d }": ".a1.b { c: d }",
+            ".a/**/:not(b) { c: d }": ".a:not(b) { c: d }",
+        }.items():
+            self.assertEqual(stripped("css", before + "\n"), after + "\n")
+
     def test_a_dockerfile_with_a_heredoc_is_not_read(self):
         with self.assertRaises(lint.LexError):
             lines("dockerfile", "FROM a\nCOPY <<EOF /b\n# c\nEOF\n")
@@ -293,6 +332,10 @@ class Removal(unittest.TestCase):
     def test_a_heredoc_delimiter_that_cannot_be_read_is_refused(self):
         with self.assertRaises(lint.LexError):
             lines("shell", "cat <<$'a'\n# b\na\n")
+
+    def test_a_comment_where_spaces_count_takes_nothing_else(self):
+        self.assertEqual(stripped("markup", "<pre>a\n<!-- b -->\nc <!-- d --> e</pre>\n"), "<pre>a\n\nc  e</pre>\n")
+        self.assertEqual(stripped("markup", "<p>a\n<!-- b -->\nc</p>\n"), "<p>a\nc</p>\n")
 
     def test_an_escaped_space_before_a_comment_stays(self):
         self.assertEqual(stripped("shell", "echo a\\  # b\necho c\\\\  # d\n"), "echo a\\ \necho c\\\\\n")
