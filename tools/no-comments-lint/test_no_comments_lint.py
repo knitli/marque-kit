@@ -164,6 +164,7 @@ class OtherLanguagesFail(unittest.TestCase):
         ("pkl", "a = 1 // note\n/// doc\nb = 2\n", [1, 2]),
         ("hash-lines", "# note\n*.log\n", [1]),
         ("patterns", "# note\n*.log\n", [1]),
+        ("shell", "a | python3 -u -X dev - b 2>&1 <<'EOF' >c\n# d\nEOF\nbash -euo pipefail <<'EOF'\n# e\nEOF\nbash -s -- f <<'EOF'\n# g\nEOF\n", [2, 5, 8]),
         ("shell", "awk -F'\\t' -v a=\"$1\" -v b='#' '\n# c\n{ print }'\n", [2]),
     )
 
@@ -219,6 +220,10 @@ class OtherLanguagesPass(unittest.TestCase):
         ("dockerfile", "# syntax=docker/dockerfile:1\n" + LICENSE_HASH + "FROM a\nRUN echo '# a'\n"),
         ("lean", "def a := \"-- b\"\ndef c := 'd'\ndef x' := 1\n"),
         ("pkl", 'a = "https://b"\nc = #"//"#\n'),
+        ("shell", "python3 -c 'a()' <<'EOF'\n# b\nEOF\npython3 -m a <<'EOF'\n# b\nEOF\npython3 a.py <<'EOF'\n# b\nEOF\n"),
+        ("shell", "bash -c 'cat' <<'EOF'\n# b\nEOF\nbash a.sh <<'EOF'\n# b\nEOF\n"),
+        ("lean", 'def a := s!"-- {b "-- c" s!"{d "-- e"}"}"\ndef f := r#"" -- g"#\n'),
+        ("pkl", 'a = "\\(b("// c"))"\n'),
         ("patterns", "\\#a\n #b\n*.log\n"),
         ("shell", "awk -v a='# b' 'BEGIN { print a }'\nawk -F '#' -f a.awk '# b'\n"),
         ("css", ".a { background: URL(https://b/c/*d*/e.png) }\n"),
@@ -271,6 +276,10 @@ class Removal(unittest.TestCase):
         self.assertEqual(stripped("markup", "<svg><script><![CDATA[a(); // b]]></script></svg>\n"), "<svg><script><![CDATA[a(); ]]></script></svg>\n")
         with self.assertRaises(lint.LexError):
             lines("markup", "<script>//<![CDATA[\na();\n//]]></script>\n")
+
+    def test_a_dockerfile_with_a_heredoc_is_not_read(self):
+        with self.assertRaises(lint.LexError):
+            lines("dockerfile", "FROM a\nCOPY <<EOF /b\n# c\nEOF\n")
 
     def test_an_escaped_space_before_a_comment_stays(self):
         self.assertEqual(stripped("shell", "echo a\\  # b\necho c\\\\  # d\n"), "echo a\\ \necho c\\\\\n")

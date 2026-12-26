@@ -7,6 +7,7 @@ import ast
 import io
 import re
 import tokenize
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 
@@ -43,6 +44,26 @@ def _quoted(s: str, i: int, quote: str) -> int:
     j, n = i + len(quote), len(s)
     while j < n:
         if s[j] == "\\":
+            j += 2
+        elif s.startswith(quote, j):
+            return j + len(quote)
+        else:
+            j += 1
+    raise LexError("unterminated string")
+
+
+def _interpolated(s: str, i: int, quote: str, opener: str, closer: str, string: Callable[[str, int], int]) -> int:
+    j = i + len(quote)
+    while j < len(s):
+        if s.startswith(opener, j):
+            depth, j = 1, j + len(opener)
+            while depth and j < len(s):
+                if s[j] == '"':
+                    j = string(s, j)
+                    continue
+                depth += (s[j] == opener[-1]) - (s[j] == closer)
+                j += 1
+        elif s[j] == "\\":
             j += 2
         elif s.startswith(quote, j):
             return j + len(quote)
@@ -196,8 +217,12 @@ def python(s: str) -> Found:
 
 
 HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([A-Za-z_][\w.-]*))")
-RUNS_PYTHON = re.compile(r"(?:^|[\s/])python[\d.]*(?=\s|$)")
-RUNS_SHELL = re.compile(r"(?:^|[\s/])(?:sh|bash|dash|zsh|ksh)(?=\s|$)")
+NO_MORE_WORDS = r"\s*(?=$|[<>&|;)]|\d>)"
+RUNS_PYTHON = re.compile(rf"(?:^|[\s/])python[\d.]*(?:\s+-(?:[WX]\s*\S+|[a-bd-ln-zA-Z]+))*(?:\s+-(?=\s|$)|{NO_MORE_WORDS})")
+RUNS_SHELL = re.compile(
+    r"(?:^|[\s/])(?:sh|bash|dash|zsh|ksh)(?:\s+(?:-[abd-z]*o\s+\w+|-[abd-rt-zA-Z]+|--[\w-]+))*"
+    rf"(?:\s+-(?:[abd-rt-z]*s[abd-rt-z]*)?(?=\s|$)|{NO_MORE_WORDS})"
+)
 PRINTS = re.compile(r"\s*(?:cat|echo|printf|tee|read)\b")
 WRITES = re.compile(r"(?<![0-9&])1?>>?(?!&)")
 SHELL_WORD = r"""(?:'[^']*'|"[^"]*"|\\.|[^\s'"\\|;&])+"""
@@ -750,6 +775,8 @@ def dockerfile(s: str) -> Found:
 
     def flush() -> None:
         nonlocal lines
+        if re.match(r"\s*(?:RUN|COPY|ADD)\b", body) and HEREDOC.search(body):
+            raise LexError("heredoc in a Dockerfile")
         m = re.match(r"[ \t]*RUN\b(?:[ \t]+--\S+)*", body)
         if m and not body[m.end():].lstrip().startswith("["):
             text, at = [], []
@@ -782,6 +809,12 @@ def dockerfile(s: str) -> Found:
     return sorted(found, key=lambda c: c.start)
 
 
+def _lean_string(s: str, i: int) -> int:
+    if re.search(r"\w!$", s[max(0, i - 2):i]):
+        return _interpolated(s, i, '"', "{", "}", _lean_string)
+    return _quoted(s, i, '"')
+
+
 def lean(s: str) -> Found:
     found: Found = []
     i = 0
@@ -794,13 +827,19 @@ def lean(s: str) -> Found:
             j = _nested_block(s, i, "/-", "-/")
             found.append(Comment(i, j, "block comment", "lean"))
             i = j
+        elif m := re.compile(r'(?<![\w!])r(#*)"').match(s, i):
+            i = _until(s, '"' + m[1], m.end(), "string")
         elif s[i] == '"':
-            i = _quoted(s, i, '"')
+            i = _lean_string(s, i)
         elif m := re.compile(r"'(?:\\.[^']*|[^\\'\n])'").match(s, i):
             i = m.end() if not (i and (s[i - 1].isalnum() or s[i - 1] in "_'")) else i + 1
         else:
             i += 1
     return found
+
+
+def _pkl_string(s: str, i: int) -> int:
+    return _interpolated(s, i, '"""' if s.startswith('"""', i) else '"', "\\(", ")", _pkl_string)
 
 
 def pkl(s: str) -> Found:
@@ -809,7 +848,7 @@ def pkl(s: str) -> Found:
     while i < len(s):
         m = re.compile(r'(#*)("""|")').match(s, i)
         if m:
-            i = _until(s, m[2] + m[1], m.end(), "string") if m[1] else _quoted(s, i, m[2])
+            i = _until(s, m[2] + m[1], m.end(), "string") if m[1] else _pkl_string(s, i)
         elif s.startswith("//", i):
             j = _line_end(s, i)
             found.append(Comment(i, j, "line comment", "pkl"))
