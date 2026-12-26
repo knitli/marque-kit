@@ -714,6 +714,29 @@ class Removal(unittest.TestCase):
             stripped("yaml", "- run: |\r\n    a\r\n    # b\r\n    c # d\r\n"), "- run: |\r\n    a\r\n    c\r\n"
         )
 
+    def test_a_directive_with_several_settings_stays_whole(self):
+        for kept in (
+            "pylint: disable=invalid-name,unused-variable", "pylint: disable=a, b", "pyright: strict, reportA=false",
+            'mypy: disable-error-code="a, b", strict',
+        ):
+            self.assertEqual(stripped("python", f"a = 1  # {kept}\n"), f"a = 1  # {kept}\n")
+        kept = "# shellcheck disable=SC1,SC2 source=a\nb\n"
+        self.assertEqual(stripped("shell", kept), kept)
+
+    def test_a_shell_setting_inside_a_toml_command_is_text(self):
+        source = "run = '''\ncat > a <<'EOF'\n[b]\nshell = \"python3 -c\"\nEOF\necho c # d\n'''\n"
+        self.assertEqual(lines("toml", source), [6])
+        self.assertEqual(lines("toml", source + "shell = 'python3 -c'\n"), [])
+
+    def test_a_quote_in_a_default_inside_a_removed_pattern(self):
+        self.assertEqual(lines("shell", "echo \"${b%${c:-'}'}}\" # d\n"), [1])
+        self.assertEqual(lines("shell", "echo \"${b:-${c:-it's}}\" # d\n"), [1])
+
+    def test_a_binding_named_of_far_from_its_declaration(self):
+        for gap in (" " * 45, " /* a */ "):
+            source = f'for (const{gap}of of /[//]/.exec("/")) {{}}\n'
+            self.assertEqual(lines("script", source), [1] if "*" in gap else [])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

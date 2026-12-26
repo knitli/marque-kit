@@ -49,13 +49,16 @@ MARKS = re.compile(r"^[ \t]*(?:#+|//+|/\*+|<!--|--(?!>)|/-(?!/)|;+|\*(?!/))?[ \t
 SPELLING = r"spellchecker:(?:on|off|disable-line|ignore-next-line)(?=[ \t\r]*$)"
 TYPE = r"""[\w.'"]+(?:\[[^#\n]*\])?"""
 TYPES = rf"(?:\([^#\n]*\)(?:[ \t]*->[ \t]*{TYPE})?|{TYPE})(?:[ \t]*[|,][ \t]*{TYPE})*"
+PYRIGHT = r"(?:basic|standard|strict|\w+[ \t]*=[ \t]*\w+)"
+MYPY = r"""[\w-]+(?:[ \t]*=[ \t]*(?:"[^"\n]*"|[^\s,"]+))?"""
 DIRECTIVES = {
     "dockerfile": re.compile(r"#[ \t]*(?i:syntax|escape|check)[ \t]*=[ \t]*\S+[ \t\r]*$"),
     "python": re.compile(
         rf"# {SPELLING}"
         r"|#[ \t]*(?:flake8:[ \t]*)?(?i:noqa)(?::[ \t]*[A-Z]+\d+(?:,?[ \t]*[A-Z]+\d+)*)?(?![\w:-])"
-        r"|#[ \t]*(?:(?:type|pyright):[ \t]*ignore(?:\[[^\]\n]*\])?|pyright:[ \t]*(?:basic|strict|\w+=\w+)"
-        r"|mypy:[ \t]*[\w-]+(?:=\S+)?|ruff:[ \t]*noqa(?::[ \t]*[A-Z]+\d+(?:, ?[A-Z]+\d+)*)?|pylint:[ \t]*(?:disable|enable)=[\w-]+"
+        r"|#[ \t]*(?:(?:type|pyright):[ \t]*ignore(?:\[[^\]\n]*\])?|"
+        rf"pyright:[ \t]*{PYRIGHT}(?:,[ \t]*{PYRIGHT})*|mypy:[ \t]*{MYPY}(?:,[ \t]*{MYPY})*"
+        r"|ruff:[ \t]*noqa(?::[ \t]*[A-Z]+\d+(?:, ?[A-Z]+\d+)*)?|pylint:[ \t]*(?:disable|enable)(?:-next)?[ \t]*=[ \t]*[\w-]+(?:,[ \t]*[\w-]+)*"
         rf"|type:[ \t]*{TYPES}(?=[ \t\r]*(?:#|$))"
         r"|fmt:[ \t]*(?:on|off|skip)|isort:[ \t]*(?:skip|on|off)|pragma:[ \t]*no cover)(?![\w-])"
     ),
@@ -72,7 +75,7 @@ DIRECTIVES = {
         r"|/\*[ \t]*(?:(?:v8|c8|istanbul) ignore [^\n]*|[@#]__(?:PURE|NO_SIDE_EFFECTS)__[ \t]*)\*/$"
         rf"|// {SPELLING}"
     ),
-    "shell": re.compile(rf"# (?:shellcheck (?:disable|source|shell|enable)=\S+|{SPELLING})"),
+    "shell": re.compile(rf"# (?:shellcheck (?:disable|source|shell|enable)=\S+(?:[ \t]+(?:disable|source|shell|enable)=\S+)*|{SPELLING})"),
     "toml": re.compile(rf"#:(?:schema \S+|tombi \S.*)$|# {SPELLING}"),
     "yaml": re.compile(rf"# {SPELLING}"),
 }

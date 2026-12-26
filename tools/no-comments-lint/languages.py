@@ -522,7 +522,7 @@ class _Shell:
             elif s.startswith("$'", i) and not plain:
                 i = _quoted(s, i + 1, "'")
             elif c == "$":
-                i = self.dollar(i, quoted)
+                i = self.dollar(i, bool(plain))
             else:
                 i += 1
         raise LexError("unterminated parameter expansion")
@@ -735,9 +735,17 @@ KNOWN_SHELL = re.compile(r"""\[?\s*["'](?:[\w./-]*/)?(?:env\s+)?(?:bash|dash|ksh
 OTHER_SHEBANG = re.compile(r"\s*#!(?![^\n]*\b(?:bash|dash|ksh|sh|zsh)\b)")
 
 
+LONG_TEXT = re.compile(r'''"""(?:\\[\s\S]|[^\\])*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\\n])*"|'[^'\n]*'|#[^\n]*''')
+
+
+def _without_long_text(s: str) -> str:
+    return LONG_TEXT.sub(lambda m: re.sub(r"[^\n]", " ", m[0]) if m[0][:3] in ('"""', "\'\'\'") else m[0], s)
+
+
 def _runs_shell(s: str, start: int, end: int, body: int) -> bool:
     if OTHER_SHEBANG.match(s, body):
         return False
+    s = _without_long_text(s)
     table = max((m.start() for m in TOML_TABLE.finditer(s, 0, start)), default=0)
     after = TOML_TABLE.search(s, end)
     for m in TASK_SHELL.finditer(s):
@@ -956,7 +964,6 @@ REGEX_AFTER_WORD = {
 }
 
 
-DECLARES = re.compile(r"\b(?:const|let|var|using)\s+$")
 
 
 def _regex_end(s: str, i: int) -> int:
@@ -996,7 +1003,7 @@ def script(s: str) -> Found:
     asserted: tuple[int, int] | None = None
     i, n, last = 0, len(s), ""
     after_condition = False
-    token_end, between = 0, False
+    token_end, between, declared = 0, False, -1
     while i < n:
         c = s[i]
         if not between:
@@ -1043,6 +1050,8 @@ def script(s: str) -> Found:
             i, last = m.end(), "value"
         elif m := NAME.match(s, i):
             j, word = m.end(), m[0]
+            if last != "." and word in ("const", "let", "var", "using"):
+                declared = j
             if last != "." and word == "async" and ASYNC_FUNCTION.match(s, i):
                 i = j
                 continue
@@ -1063,7 +1072,7 @@ def script(s: str) -> Found:
                 last = ";"
             elif last != "." and word in ("await", "yield"):
                 last = "await"
-            elif word == "of" and parens and parens[-1] and last in ("value", "]", "}") and not DECLARES.search(s, max(0, i - 40), i):
+            elif word == "of" and parens and parens[-1] and last in ("value", "]", "}") and declared != token_end:
                 last = "keyword"
             elif last != "." and word in REGEX_AFTER_WORD:
                 last = "keyword"
