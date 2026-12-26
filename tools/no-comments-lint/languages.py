@@ -181,7 +181,7 @@ def python(s: str) -> Found:
 
 HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([A-Za-z_][\w.-]*))")
 RUNS_PYTHON = re.compile(r"(?:^|[\s/])python[\d.]*(?=\s|$)")
-RUNS_SHELL = re.compile(r"(?:^|[\s/])(?:ba|da|z|k)?sh(?=\s|$)")
+RUNS_SHELL = re.compile(r"(?:^|[\s/])(?:sh|bash|dash|zsh|ksh)(?=\s|$)")
 PRINTS = re.compile(r"\s*(?:cat|echo|printf|tee|read)\b")
 WRITES = re.compile(r"(?<![0-9&])1?>>?(?!&)")
 AWK = re.compile(r"\bawk\b[^|;']*$")
