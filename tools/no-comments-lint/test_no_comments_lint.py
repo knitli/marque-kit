@@ -749,6 +749,12 @@ class Removal(unittest.TestCase):
         self.assertEqual(lines("script", source), [2])
         self.assertEqual(lines("script", 'f(...a / 2, "/"); // b\n'), [1])
 
+    def test_a_function_after_a_greater_sign_is_refused(self):
+        for made in ("function() {}", "class {}"):
+            for sign in (">", ">>", ">>>"):
+                with self.assertRaises(lint.LexError):
+                    lines("script", f'a(1 {sign} {made} / /[//]/.test("/"));\n')
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

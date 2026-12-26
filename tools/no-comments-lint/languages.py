@@ -1035,6 +1035,8 @@ def script(s: str) -> Found:
                 continue
             if word in ("as", "satisfies") and last in ("value", ")", "]", "}"):
                 asserted = len(braces), len(parens)
+            if last == ">" and word in ("function", "class"):
+                raise LexError(f"{word} after >, which may end a type")
             if (last in OBJECT_AFTER or last == "=>") and word in ("function", "class") and not PROPERTY_NAME.match(s, j):
                 values.append(len(parens))
             in_block = not braces or braces[-1] == "block"
