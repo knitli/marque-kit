@@ -406,6 +406,11 @@ class Removal(unittest.TestCase):
         for rest in ("2>&1 < a", "&> b < a", ">& b < a"):
             self.assertEqual(lines("shell", f"python3 - <<'EOF' {rest}\n# b\nEOF\n"), [], rest)
 
+    def test_an_awk_line_may_continue_anywhere(self):
+        self.assertEqual(lines("shell", "awk 'BEGIN { print (\"ab\" ~ /a\\\nb/) # a\n}'\n"), [2])
+        self.assertEqual(lines("shell", "awk '/[a\\\n#]/ # a\n'\n"), [2])
+        self.assertEqual(lines("shell", "awk '{ a = b \\\n / c; d = \"/\" } # a\n'\n"), [2])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

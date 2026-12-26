@@ -326,8 +326,8 @@ SHELL_BREAK = " \t\n;&|()<>"
 
 
 AWK_WORD = re.compile(r"[A-Za-z_]\w*")
-AWK_BRACKET = r"\[\^?\]?(?:\[([:.=])(?:(?!\1\]).)*\1\]|\\.|[^\]\\\n])*\]"
-AWK_REGEX = re.compile(rf"/(?:{AWK_BRACKET}|\\.|[^/\\\n\[])*/")
+AWK_BRACKET = r"\[\^?\]?(?:\[([:.=])(?:(?!\1\]).)*\1\]|\\[\s\S]|[^\]\\\n])*\]"
+AWK_REGEX = re.compile(rf"/(?:{AWK_BRACKET}|\\[\s\S]|[^/\\\n\[])*/")
 
 
 def awk(s: str) -> Found:
@@ -358,8 +358,8 @@ def awk(s: str) -> Found:
             i, operand = i + 1, False
         elif c == ")":
             i, operand = i + 1, not (controls and controls.pop())
-        elif c in " \t":
-            i += 1
+        elif c in " \t" or s.startswith("\\\n", i):
+            i += 1 if c in " \t" else 2
             continue
         else:
             operand = c.isdigit() or c in "]$."
