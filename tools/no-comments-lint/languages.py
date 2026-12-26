@@ -692,6 +692,24 @@ def _toml_command(s: str, i: int, end: int, escapes: bool) -> Found:
     ]
 
 
+TOML_TABLE = re.compile(r"^[ \t]*\[", re.M)
+TASK_SHELL = re.compile(r"""^[ \t]*["']?(?:\w*default_inline_)?shell(?:_args)?["']?[ \t]*=[ \t]*(.*)""", re.M)
+KNOWN_SHELL = re.compile(r"""\[?\s*["'](?:[\w./-]*/)?(?:env\s+)?(?:bash|dash|ksh|sh|zsh)(?![\w.-])""")
+OTHER_SHEBANG = re.compile(r"\s*#!(?![^\n]*\b(?:bash|dash|ksh|sh|zsh)\b)")
+
+
+def _runs_shell(s: str, start: int, end: int, body: int) -> bool:
+    if OTHER_SHEBANG.match(s, body):
+        return False
+    table = max((m.start() for m in TOML_TABLE.finditer(s, 0, start)), default=0)
+    after = TOML_TABLE.search(s, end)
+    for m in TASK_SHELL.finditer(s):
+        near = table <= m.start() < (after.start() if after else len(s))
+        if (near or "default_inline" in m[0]) and not KNOWN_SHELL.match(m[1]):
+            return False
+    return True
+
+
 def toml(s: str) -> Found:
     found: Found = []
     i, n = 0, len(s)
@@ -706,7 +724,7 @@ def toml(s: str) -> Found:
             end = _quoted(s, i, quote) if c == '"' else _until(s, quote, i + 3, "string")
             while s[end:end + 1] == c:
                 end += 1
-            if TOML_RUN.match(s[s.rfind("\n", 0, i) + 1:i]):
+            if TOML_RUN.match(s[s.rfind("\n", 0, i) + 1:i]) and _runs_shell(s, i, end, i + 3):
                 found.extend(_toml_command(s, i + 3, end - 3, c == '"'))
             i = end
         elif c == '"':
@@ -891,7 +909,7 @@ def yaml(s: str) -> Found:
 ASYNC_FUNCTION = re.compile(
     r"async(?:[^\S\n\r\u2028\u2029]|/\*(?:(?!\*/)[^\n\r\u2028\u2029])*\*/)+function(?![\w$])"
 )
-OBJECT_AFTER = {*"([,=?:&|+-*%!~^<", "/", "keyword"}
+OBJECT_AFTER = {*"([,=?:&|+-*%!~^<", "/", "keyword", "extends"}
 REGEX_AFTER_WORD = {
     "return", "typeof", "case", "in", "of", "void", "delete", "throw", "new", "instanceof", "await", "yield",
 }
@@ -991,8 +1009,8 @@ def script(s: str) -> Found:
                 last = ";"
             elif last != "." and word in REGEX_AFTER_WORD:
                 last = "keyword"
-            elif last != "." and word == "export":
-                last = "export"
+            elif last != "." and word in ("export", "extends"):
+                last = word
             elif last == "export" and word == "default":
                 last = "default"
             elif last != "." and word in ("do", "else"):
@@ -1018,7 +1036,7 @@ def script(s: str) -> Found:
                     closed = ";"
             if c == "{":
                 value = last in OBJECT_AFTER or last == "default"
-                if values and values[-1] == len(parens):
+                if values and values[-1] == len(parens) and (last in (">", "keyword") or not value):
                     values.pop()
                     value = True
                 braces.append("object" if value else "block")

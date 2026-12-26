@@ -541,6 +541,31 @@ class Removal(unittest.TestCase):
             self.assertEqual(lines("yaml", ends), [2], ends)
         self.assertEqual(lines("yaml", "a: b >\nc: d # e\n"), [2])
 
+    def test_a_class_may_extend_an_inline_class(self):
+        for parent in ("class {}", "{ a: b }.a", "a<{ b: c }>", "a"):
+            source = f'const C = class extends {parent} {{}} / /[//]/.test("/"); // d\n'
+            self.assertEqual(len(lines("script", source)), 1, source)
+        self.assertEqual(lines("script", "class A extends class {} {} /[//]/.test(b);\n"), [])
+        self.assertEqual(lines("script", "const f = function (): void {} / 2 / 1; // d\n"), [1])
+
+    def test_a_toml_task_may_name_another_shell(self):
+        body = "run = '''\nprint('it\\'s # b')\n'''\n"
+        self.assertEqual(lines("toml", '[a]\nshell = "python3 -c"\n' + body), [])
+        self.assertEqual(lines("toml", "[a]\n" + body + "shell = 'python3 -c'\n"), [])
+        self.assertEqual(lines("toml", "[a]\nrun = '''\n#!/usr/bin/env python3\nc('# b')\n'''\n"), [])
+        run = "run = '''\na # b\n'''\n"
+        self.assertEqual(lines("toml", '[a]\nshell = "bash -c"\n' + run), [4])
+        self.assertEqual(lines("toml", '[a]\nshell = "python3 -c"\n[b]\n' + run), [5])
+
+    def test_a_file_that_starts_with_a_byte_order_mark_keeps_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.py"
+            f.write_bytes(b"\xef\xbb\xbfa = 1\n")
+            self.assertEqual(lint.main([str(f)]), 0)
+            f.write_bytes(b"\xef\xbb\xbfa = 1  # b\n")
+            self.assertEqual(lint.main(["--fix", str(f)]), 0)
+            self.assertEqual(f.read_bytes(), b"\xef\xbb\xbfa = 1\n")
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 
