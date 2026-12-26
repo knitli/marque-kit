@@ -32,6 +32,11 @@ jobs:
           node-version: 26
           cache: true
 
+      - name: No-comments lint
+        run: |
+          python3 tools/no-comments-lint/no-comments-lint.py
+          python3 -m unittest discover -s tools/no-comments-lint -p 'test_*.py'
+
       - name: Format, lint, typecheck
         run: vp run check
 

@@ -31,6 +31,28 @@ Not read: text boxes, footnotes, comments, and a separate header or footer for t
 
 Without the browser build, the pane shows the fictional memo's findings, read-only, and never writes to the open document.
 
+### What Word does that the code works around
+
+Each of these broke, or would break, a read or a write. Keep them when you change `document.ts`, `word-host.ts`, `locate.ts` or `taskpane.ts`.
+
+- Word can't make a range from an offset. It finds text by search, so a span goes to Word as its paragraph, the text it covers, and which occurrence of that text in the paragraph it is (`locate.ts`). Offsets are UTF-8 bytes into the paragraphs joined by `\n`; a span across a `\n`, or through the middle of a character, is not a place.
+- Word's search takes at most 255 characters. A longer marking selects its whole paragraph instead.
+- In Word's search, `^` starts a special code, so a literal `^` is written `^^`. Without that, a marking with `^` in it is never found.
+- Word keeps a found range correct while the text around it moves. So every place is found before anything is written; finding a place after an earlier write in the same paragraph gets it wrong.
+- Word won't delete a header's or footer's only paragraph. It empties it instead.
+- A new section's header and footer are the ones before it until the person unlinks them, and Word reports them as equal. Such a header is read and written once, for every section that shares it.
+- Word gives a page break inside a section as a break character. The pane reads one section as one page, so that break reads as a space. Empty paragraphs in a header or footer are left out of the text Marque reads.
+- Word drops the empty paragraphs it is given when text is inserted, such as the memo's blank lines. The sample memo and the open document are matched on their non-empty paragraphs.
+- Word can't compare ranges in different parts of the document, so cursor-follow works in the body only. A cursor in a header or footer opens no card.
+- Word says the selection moved on every keystroke. The pane waits for a pause before it looks. It speaks a status line again only when it changes, so a screen reader isn't told the same thing after every check.
+- `manifest.xml` asks for WordApi 1.3: cursor-follow and jump use `Range.compareLocationWith` and `getRange('Start')`. Office.js loads from Microsoft's CDN, as every add-in loads it; it isn't bundled.
+- Office loads a task pane over HTTPS only, and only from the origin `manifest.xml` names (`https://localhost:3000` in development).
+
+Shortcuts that hold today, each with what replaces it:
+
+- Cursor-follow compares the selection with every body paragraph on each selection change. That is fine for the memo and slow for a long document. The Word adapter's content controls (`packages/word`) will say which finding the cursor is in.
+- In the sample mode, `write.ts` stands in for the engine's re-lint. It can't write a prose answer, a portion marking above the banner, a typed marking with controls (NOFORN, FGI, REL TO would move the banner), or the authority block, so those questions stay open. A missing portion mark goes after the memo's `4. ` numbering, and the banner follows only the memo's one NOFORN or REL TO choice. All of this goes when the engine lints the document.
+
 ### Try by hand in Word
 
 No test here runs Word. After a change to `word-host.ts`, check these in the desktop app:

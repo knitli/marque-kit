@@ -1,0 +1,266 @@
+# SPDX-FileCopyrightText: 2026 Knitli Inc.
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+from __future__ import annotations
+
+import importlib.util
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location("no_comments_lint", HERE / "no-comments-lint.py")
+assert SPEC is not None and SPEC.loader is not None
+lint = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = lint
+SPEC.loader.exec_module(lint)
+
+TAG = "// SPDX-" "License-Identifier: X"
+HEAD = "// SPDX-FileCopyrightText: 2026 Knitli Inc.\n" + TAG + "\n\n"
+
+
+def kinds(src: str) -> list[str]:
+    return [k for _, k in lint.check_source(src)]
+
+
+class FailingSamples(unittest.TestCase):
+    def test_a_hand_written_line_comment_fails(self):
+        self.assertEqual(lint.check_source(HEAD + "fn f() {}\n// note\n"), [(5, "line comment")])
+
+    def test_a_trailing_comment_after_code_fails(self):
+        self.assertEqual(kinds("let x = 1; // note\n"), ["line comment"])
+
+    def test_an_outer_doc_comment_fails(self):
+        self.assertEqual(kinds("/// doc\nfn f() {}\n"), ["line comment"])
+
+    def test_an_inner_doc_comment_fails(self):
+        self.assertEqual(kinds("//! doc\nfn f() {}\n"), ["line comment"])
+
+    def test_a_block_comment_fails(self):
+        self.assertEqual(kinds("fn f() { /* x */ }\n"), ["block comment"])
+
+    def test_a_block_doc_comment_fails(self):
+        self.assertEqual(kinds("/** d */\n/*! d */\nfn f() {}\n"), ["block comment"] * 2)
+
+    def test_a_nested_block_comment_fails_once(self):
+        self.assertEqual(kinds("/* a /* b */ c */\nfn f() {}\n"), ["block comment"])
+
+    def test_a_comment_inside_a_macro_body_fails(self):
+        self.assertEqual(kinds("macro_rules! m { () => { // c\n 1 }; }\n"), ["line comment"])
+
+    def test_a_doc_attribute_fails(self):
+        self.assertEqual(kinds('#[doc = "x"]\nfn f() {}\n'), ["doc attribute"])
+
+    def test_an_inner_doc_attribute_fails(self):
+        self.assertEqual(kinds('#![doc = "x"]\n'), ["doc attribute"])
+
+    def test_a_doc_arm_of_cfg_attr_fails(self):
+        self.assertEqual(kinds('#[cfg_attr(test, allow(x), doc = "d")]\nfn f() {}\n'), ["doc attribute"])
+
+    def test_a_doc_attribute_in_a_macro_body_fails(self):
+        self.assertEqual(kinds("macro_rules! m { ($d:expr) => { #[doc = $d] fn f() {} }; }\n"), ["doc attribute"])
+
+    def test_an_spdx_line_outside_the_head_fails(self):
+        self.assertEqual(kinds(HEAD + "fn f() {}\n" + TAG + "\n"), ["line comment"])
+
+    def test_an_spdx_line_after_code_on_a_line_fails(self):
+        self.assertEqual(kinds("let x = 1; " + TAG + "\n"), ["line comment"])
+
+    def test_prose_in_the_head_fails(self):
+        self.assertEqual(kinds(TAG + "\n// about this file\nfn f() {}\n"), ["line comment"])
+
+    def test_a_spellchecker_line_with_prose_fails(self):
+        self.assertEqual(kinds("// spellchecker: some prose\n"), ["line comment"])
+
+    def test_a_comment_after_a_char_literal_and_a_lifetime_fails(self):
+        self.assertEqual(kinds("fn f<'a>(x: &'a str) { let c = '/'; } // z\n"), ["line comment"])
+
+    def test_an_unterminated_block_comment_cannot_be_read(self):
+        with self.assertRaises(lint.LexError):
+            lint.check_source("/* open\nfn f() {}\n")
+
+
+class PassingSamples(unittest.TestCase):
+    def test_spdx_head_lines_pass(self):
+        self.assertEqual(kinds(HEAD + "fn f() {}\n"), [])
+
+    def test_spellchecker_directives_pass(self):
+        src = "// spellchecker:off\nlet a = 1;\n// spellchecker:on\nlet b = 2; // spellchecker:disable-line\n"
+        self.assertEqual(kinds(src), [])
+
+    def test_slashes_in_a_string_pass(self):
+        self.assertEqual(kinds('let s = "// in a string /* x */ /// y";\n'), [])
+
+    def test_a_url_in_a_string_passes(self):
+        self.assertEqual(kinds('let u = "https://example.com/a";\n'), [])
+
+    def test_a_raw_string_with_hashes_passes(self):
+        self.assertEqual(kinds('let s = r##"/* raw */ "# // x"##;\n'), [])
+
+    def test_a_byte_string_passes(self):
+        self.assertEqual(kinds('let s = b"//"; let t = br#"/*"#; let u = c"//";\n'), [])
+
+    def test_char_literals_pass(self):
+        self.assertEqual(kinds("let a = '/'; let b = '\"'; let c = '\\''; let d = b'/';\n"), [])
+
+    def test_a_lifetime_before_code_passes(self):
+        self.assertEqual(kinds("fn f<'a>(x: &'a str) -> &'a str { x }\nstruct S<'a, 'b>(&'a u8, &'b u8);\n"), [])
+
+    def test_a_raw_identifier_passes(self):
+        self.assertEqual(kinds("let r#type = 1;\n"), [])
+
+    def test_a_string_continuation_passes(self):
+        self.assertEqual(kinds('let s = "a \\\n // b \\\n c";\n'), [])
+
+    def test_doc_list_attributes_pass(self):
+        self.assertEqual(kinds('#[doc(hidden)]\n#![doc(html_root_url = "x")]\n#[cfg_attr(x, doc(hidden))]\nfn f() {}\n'), [])
+
+    def test_division_and_a_deref_pass(self):
+        self.assertEqual(kinds("let q = a / b; let r = *p / *q;\n"), [])
+
+
+LICENSE_HASH = "# SPDX-" "FileCopyrightText: 2026 Knitli Inc.\n#\n# SPDX-" "License-Identifier: X\n"
+SHA = "a" * 40
+
+
+def lines(lang: str, src: str, markers: tuple[str, ...] = ()) -> list[int]:
+    return [src.count("\n", 0, c.start) + 1 for c in lint.offending(src, lang, markers)]
+
+
+def stripped(lang: str, src: str) -> str:
+    return lint.without(src, lang, lint.offending(src, lang))
+
+
+class OtherLanguagesFail(unittest.TestCase):
+    CASES = (
+        ("shell", "echo a # note\n# b\n", [1, 2]),
+        ("shell", "x=$(\n  # inside\n  echo a)\n", [2]),
+        ("shell", "x=$(case a in a) echo;; esac) # after\n", [1]),
+        ("shell", "python3 - <<'PY'\n# inner\nx = 1\nPY\n", [2]),
+        ("shell", "awk '\n  # inner\n  { print }\n' f\n", [2]),
+        ("python", "x = 1  # note\n", [1]),
+        ("python", 'def f():\n    """doc"""\n    return 1\n', [2]),
+        ("python", 'class A:\n    x = 1\n    """about x"""\n', [3]),
+        ("python", 'import re\nP = re.compile(r"""(?ix)\n  # words\n  a""")\n', [3]),
+        ("toml", "a = 1 # note\n", [1]),
+        ("toml", 'run = """\necho a\n# note\n"""\n', [3]),
+        ("yaml", "a: b # note\n", [1]),
+        ("yaml", "steps:\n  - run: |\n      echo a\n      # note\n    env: b\n", [4]),
+        ("yaml", f"- uses: a/b@{SHA} # v1.2.3 because\n", [1]),
+        ("script", "const a = 1 // note\n", [1]),
+        ("script", "/** doc */\nexport const a = `${1 /* in */}`\n", [1, 2]),
+        ("css", ".a { color: red; /* note */ }\n", [1]),
+        ("markup", "<p>a</p>\n<!-- note -->\n<style>\n/* b */\n</style>\n", [2, 4]),
+        ("json", '{\n  // note\n  "a": 1\n}\n', [2]),
+        ("dockerfile", "FROM a\nRUN b \\\n  # note\n  && c\n", [3]),
+        ("lean", "/-- doc -/\ndef a := 1 -- note\n", [1, 2]),
+        ("pkl", "a = 1 // note\n/// doc\nb = 2\n", [1, 2]),
+        ("hash-lines", "# note\n*.log\n", [1]),
+    )
+
+    def test_each_comment_is_found(self):
+        for lang, src, want in self.CASES:
+            with self.subTest(lang=lang, src=src):
+                self.assertEqual(lines(lang, src), want)
+
+    def test_each_removal_leaves_nothing_to_find(self):
+        for lang, src, _ in self.CASES:
+            with self.subTest(lang=lang, src=src):
+                self.assertEqual(lines(lang, stripped(lang, src)), [])
+
+
+class OtherLanguagesPass(unittest.TestCase):
+    CASES = (
+        ("shell", "#!/usr/bin/env bash\n" + LICENSE_HASH + "echo a\n"),
+        ("shell", 'echo "# a" \'# b\' a#b $# ${#x} ${x#y} $((16#ff))\n'),
+        ("shell", "cat <<EOF\n# heading\nEOF\n"),
+        ("python", 'print(__doc__)\n'),
+        ("python", '"""usage: a"""\nprint(__doc__)\n'),
+        ("python", "#!/usr/bin/env python3\n# /// script\n# dependencies = []\n# ///\nx = 1\n"),
+        ("python", 'x = "# a"\ny = f"{x}#b"\n'),
+        ("python", "open(u)  # noqa: S310\n"),
+        ("toml", LICENSE_HASH + '#:schema https://a/b.json\na = "#"\nb = \'#\'\n'),
+        ("yaml", f"- uses: a/b@{SHA} # v1.2.3\n"),
+        ("yaml", "a: b#c\nd: 'it''s # e'\nf: don't\ng: \"# h\"\n"),
+        ("yaml", "body: |\n  # Heading\nb: 1\n"),
+        ("script", 'const a = "//"; const b = /[/]\\/*/; const c = 1 / 2; const d = `// ${a}//`;\n'),
+        ("script", "if (a) /\\/\\//.test(b)\nconst c = (a) / b / d\n"),
+        ("script", '/// <reference types="office-js" />\nimport(/* @vite-ignore */ a)\n'),
+        ("css", '.a::before { content: "/* a */"; background: url(//b/c) }\n'),
+        ("markup", "<!doctype html>\n<!-- SPDX-" "License-Identifier: X -->\n<p title='<!--'>a</p>\n"),
+        ("markup", '<?xml version="1.0"?>\n<!--\nSPDX-' "License-Identifier: X\\n-->\\n<a/>\\n"),
+        ("json", '{"a": "https://b"}\n'),
+        ("dockerfile", "# syntax=docker/dockerfile:1\n" + LICENSE_HASH + "FROM a\nRUN echo '# a'\n"),
+        ("lean", "def a := \"-- b\"\ndef c := 'd'\ndef x' := 1\n"),
+        ("pkl", 'a = "https://b"\nc = #"//"#\n'),
+        ("hash-lines", "\\#a\n*.log\n"),
+    )
+
+    def test_none_of_these_is_a_comment(self):
+        for lang, src in self.CASES:
+            with self.subTest(lang=lang, src=src):
+                self.assertEqual(lines(lang, src), [])
+
+    def test_a_license_line_below_code_fails(self):
+        self.assertEqual(lines("shell", "echo a\n# SPDX-" "License-Identifier: X\n"), [2])
+
+    def test_a_marker_line_passes_only_where_it_is_listed(self):
+        self.assertEqual(lines("shell", "# begin\n", ("# begin",)), [])
+        self.assertEqual(lines("shell", "# begin\n"), [1])
+
+
+class Removal(unittest.TestCase):
+    def test_a_whole_line_comment_takes_its_line(self):
+        self.assertEqual(stripped("shell", "a\n\n# b\n# c\n\nd\n"), "a\n\nd\n")
+
+    def test_a_trailing_comment_takes_its_space(self):
+        self.assertEqual(stripped("shell", "a  # b\nc\n"), "a\nc\n")
+
+    def test_a_directive_keeps_its_line_and_loses_its_tail(self):
+        self.assertEqual(stripped("python", "open(u)  # noqa: S310 - trusted\n"), "open(u)  # noqa: S310\n")
+
+    def test_a_docstring_that_is_the_whole_body_becomes_pass(self):
+        self.assertEqual(stripped("python", 'class A(B):\n    """doc"""\n'), "class A(B):\n    pass\n")
+
+    def test_words_on_both_sides_stay_apart(self):
+        self.assertEqual(stripped("script", "return/* a */b\n"), "return b\n")
+
+    def test_code_beside_a_comment_keeps_its_indent(self):
+        self.assertEqual(stripped("css", ".a {\n  /* b */ c: d;\n}\n"), ".a {\n  c: d;\n}\n")
+
+
+class ScopeFile(unittest.TestCase):
+    def test_an_entry_without_a_reason_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "scope.toml"
+            f.write_text('[[skip]]\npaths = ["a"]\n', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                lint.Scope.read(f)
+
+    def test_a_file_type_nobody_listed_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "a.zig").write_text("// x\n", encoding="utf-8")
+            self.assertEqual(lint.main([d]), 1)
+
+
+class Tree(unittest.TestCase):
+    def test_the_tree_holds_no_comment(self):
+        self.assertEqual(lint.main([]), 0)
+
+    def test_a_file_with_a_comment_fails_the_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.rs"
+            f.write_text("fn f() {} // x\n", encoding="utf-8")
+            self.assertEqual(lint.main([str(f)]), 1)
+
+    def test_a_target_directory_is_skipped(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = Path(d) / "target"
+            t.mkdir()
+            (t / "a.rs").write_text("// x\n", encoding="utf-8")
+            self.assertEqual(lint.main([d]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
