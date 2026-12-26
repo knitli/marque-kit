@@ -90,6 +90,10 @@ def hash_lines(s: str) -> Found:
 VERBOSE = re.compile(r"(?i:([bru]*)(\"{3}|'{3}|[\"']))\(\?[a-wyz]*x[a-z]*\)")
 
 
+REGEX_CALLS = {
+    ("re", ".", name, "(")
+    for name in ("compile", "search", "match", "fullmatch", "split", "findall", "finditer", "sub", "subn")
+}
 VERBOSE_OFF = re.compile(r"\(\?[a-zA-Z]*-[a-zA-Z]*x")
 
 
@@ -152,15 +156,18 @@ def _printed_docs(tree: ast.Module) -> set[ast.AST]:
 def python(s: str) -> Found:
     starts = _line_starts(s)
     found: Found = []
+    before: tuple[str, ...] = ()
     try:
         for t in tokenize.generate_tokens(io.StringIO(s).readline):
             if t.type == tokenize.COMMENT:
                 a = starts[t.start[0] - 1] + t.start[1]
                 found.append(Comment(a, a + len(t.string), "line comment", "python"))
-            elif t.type == tokenize.STRING and (m := VERBOSE.match(t.string)):
+            elif t.type == tokenize.STRING and before in REGEX_CALLS and (m := VERBOSE.match(t.string)):
                 if "r" in m[1].lower() or "\\" not in t.string:
                     a = starts[t.start[0] - 1] + t.start[1]
                     found.extend(verbose_regex(s, a + m.end(), a + len(t.string) - len(m[2])))
+            if t.type not in (tokenize.COMMENT, tokenize.NL):
+                before = (*before[-3:], t.string)
         tree = ast.parse(s)
     except (tokenize.TokenError, SyntaxError) as e:
         raise LexError(f"not valid Python: {e}") from e
@@ -186,6 +193,30 @@ PRINTS = re.compile(r"\s*(?:cat|echo|printf|tee|read)\b")
 WRITES = re.compile(r"(?<![0-9&])1?>>?(?!&)")
 AWK = re.compile(r"\bawk\b[^|;']*$")
 SHELL_BREAK = " \t\n;&|()<>"
+
+
+AWK_WORD = re.compile(r"[A-Za-z_]\w*")
+
+
+def awk(s: str) -> Found:
+    found: Found = []
+    i, operand = 0, False
+    while i < len(s):
+        c = s[i]
+        if c == "#":
+            j = _line_end(s, i)
+            found.append(Comment(i, j, "line comment", "awk"))
+            i = j
+        elif c == '"':
+            i, operand = _quoted(s, i, '"'), True
+        elif c == "/" and not operand:
+            i, operand = _regex_end(s, i), True
+        elif m := AWK_WORD.match(s, i):
+            i, operand = m.end(), m[0] not in ("return", "print", "printf", "in", "getline", "case")
+        else:
+            operand = operand if c in " \t" else c.isdigit() or c in ")]$."
+            i += 2 if c == "\\" else 1
+    return found
 
 
 class _Shell:
@@ -352,7 +383,10 @@ class _Shell:
             elif c == "'":
                 end = _until(s, "'", i + 1, "string")
                 if AWK.search(s, s.rfind("\n", 0, i) + 1, i):
-                    self.found.extend(_shift(hash_lines(s[i + 1:end - 1]), i + 1))
+                    try:
+                        self.found.extend(_shift(awk(s[i + 1:end - 1]), i + 1))
+                    except LexError:
+                        pass
                 i, word = end, word + "'"
             elif s.startswith("$'", i):
                 i, word = _quoted(s, i + 1, "'"), word + "'"
@@ -430,6 +464,8 @@ def toml(s: str) -> Found:
 
 
 BLOCK_SCALAR = re.compile(r"(?:^|[ \t])[|>][+-]?[1-9]?[+-]?[ \t]*(?:#[^\n]*)?$")
+EXPLICIT_INDENT = re.compile(r"[|>][+-]?([1-9])[+-]?$")
+ITEM_KEY = re.compile(r"[ ]*(?:-[ ]+)*(?=[^ -][^#]*:[ ])")
 INNER_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?(run|exclude_paths):[ \t]")
 INNER_LANGUAGE = {"run": "shell", "exclude_paths": "hash-lines"}
 
@@ -475,6 +511,10 @@ def yaml(s: str) -> Found:
             continue
         parent = len(s[line:end]) - len(s[line:end].lstrip(" "))
         start, indent = i, 0
+        header = s[line:code_end].rstrip()
+        if m := EXPLICIT_INDENT.search(header):
+            key = ITEM_KEY.match(header)
+            indent = (key.end() if key else parent) + int(m[1])
         while i < n:
             stop = _line_end(s, i)
             text = s[i:stop]
@@ -484,7 +524,7 @@ def yaml(s: str) -> Found:
                 if lead < indent or indent <= parent:
                     break
             i = stop + 1
-        folded = s[line:code_end].rstrip().rstrip("+-123456789").endswith(">")
+        folded = header.rstrip("+-123456789").endswith(">")
         if (key := INNER_KEY.match(s[line:end])) and indent and not folded:
             found.extend(_dedented(s, start, min(i, n), indent, INNER_LANGUAGE[key[1]]))
     return sorted(found, key=lambda c: c.start)
