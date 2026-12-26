@@ -493,10 +493,14 @@ class _Shell:
             or (before == "|" and not self.in_regex(i))
         )
 
+    def ends_command(self, i: int) -> bool:
+        s = self.s
+        return s[i] in "\n;|()" or (s[i] == "&" and s[i - 1] not in "<>" and s[i + 1:i + 2] != ">")
+
     def outline(self, i: int, end: int) -> tuple[str, int]:
         s, found, heredocs = self.s, self.found[:], self.heredocs[:]
         text = ""
-        while i < end and s[i] not in ";|\n":
+        while i < end and not self.ends_command(i):
             start = i
             if s[i] == "#" and (not text or text[-1] in SHELL_BREAK):
                 break
@@ -564,7 +568,7 @@ class _Shell:
                 elif word == "esac" and cases:
                     cases.pop()
                 word, fresh = "", True
-                if c in "\n;|()" or (c == "&" and s[i - 1] not in "<>" and s[i + 1:i + 2] != ">"):
+                if self.ends_command(i):
                     command = i + 1
                 if c == "\n":
                     i = command = self.heredoc_bodies(i + 1) if self.heredocs else i + 1

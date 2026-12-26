@@ -399,6 +399,13 @@ class Removal(unittest.TestCase):
     def test_a_comment_after_a_heredoc_is_not_a_redirection(self):
         self.assertEqual(lines("shell", "python3 - <<'EOF' # don't < a\n# b\nEOF\n"), [1, 2])
 
+    def test_a_redirection_of_the_next_command_is_not_the_heredocs(self):
+        for rest in ("&& cat < a", "& cat < a", "|| cat < a", "; cat < a", "| cat < a", "2>&1 && cat < a", "&> b && cat < a"):
+            self.assertEqual(lines("shell", f"python3 - <<'EOF' {rest}\n# b\nEOF\n"), [2], rest)
+        self.assertEqual(lines("shell", "(python3 - <<'EOF') < a\n# b\nEOF\n"), [2])
+        for rest in ("2>&1 < a", "&> b < a", ">& b < a"):
+            self.assertEqual(lines("shell", f"python3 - <<'EOF' {rest}\n# b\nEOF\n"), [], rest)
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 
