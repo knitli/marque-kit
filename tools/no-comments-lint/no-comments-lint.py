@@ -42,6 +42,10 @@ def files(paths: list[Path], scope: Scope):
         yield from ((ROOT / p, p) for p in tracked(ROOT) if not scope.skips(p))
         return
     for p in paths:
+        if p.is_dir() and p.resolve().is_relative_to(ROOT):
+            here = p.resolve()
+            yield from ((ROOT / t, t) for t in tracked(ROOT) if (ROOT / t).is_relative_to(here) and not scope.skips(t))
+            continue
         for f in [p] if p.is_file() else sorted(q for q in p.rglob("*") if q.is_file()):
             f = f.resolve()
             if f.is_relative_to(ROOT) and scope.skips(f.relative_to(ROOT).as_posix()):

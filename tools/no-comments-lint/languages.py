@@ -23,6 +23,7 @@ class Comment:
     lang: str
     base: int = 0
     leaves: str = ""
+    exact: bool = False
 
 
 Found = list[Comment]
@@ -119,6 +120,8 @@ REGEX_CALLS = {
     ("re", ".", name, "(")
     for name in ("compile", "search", "match", "fullmatch", "split", "findall", "finditer", "sub", "subn")
 }
+VERBOSE_COMMENT = re.compile(r"#(?:\\[\s\S]|[^\\\n])*")
+VERBOSE_GROUP = re.compile(r"\(\?#(?:\\[\s\S]|[^\\)])*\)")
 VERBOSE_OFF = re.compile(r"\(\?[a-zA-Z]*-[a-zA-Z]*x")
 
 
@@ -135,10 +138,10 @@ def verbose_regex(s: str, i: int, end: int) -> Found:
             while i < end and s[i] != "]":
                 i += 2 if s[i] == "\\" else 1
             i += 1
-        elif s.startswith("(?#", i):
-            i = _until(s, ")", i, "regular expression comment")
+        elif m := VERBOSE_GROUP.match(s, i, end):
+            i = m.end()
         elif s[i] == "#":
-            j = min(_line_end(s, i), end)
+            j = VERBOSE_COMMENT.match(s, i, end).end()
             found.append(Comment(i, j, "line comment", "hash-lines"))
             i = j
         else:
@@ -166,15 +169,75 @@ def _sole_statements(tree: ast.Module) -> set[ast.AST]:
     return sole
 
 
+def _reads_doc(node: ast.AST) -> str:
+    target = node.target if isinstance(node, ast.AugAssign) else node
+    if target is node and not isinstance(getattr(node, "ctx", None), ast.Load):
+        return ""
+    if isinstance(target, ast.Name) and target.id == "__doc__":
+        return "name"
+    return "attribute" if isinstance(target, ast.Attribute) and target.attr == "__doc__" else ""
+
+
+def _reads_own_doc(owner: ast.ClassDef) -> bool:
+    todo: list[ast.AST] = list(owner.body)
+    while todo:
+        node = todo.pop()
+        if _reads_doc(node) == "name":
+            return True
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            todo.extend(filter(None, (*getattr(node, "decorator_list", ()), *node.args.defaults, *node.args.kw_defaults)))
+        elif isinstance(node, ast.ClassDef):
+            todo.extend((*node.decorator_list, *node.bases, *node.keywords))
+        else:
+            todo.extend(ast.iter_child_nodes(node))
+    return False
+
+
+def _is_doc_name(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and node.value == "__doc__"
+
+
+def _called(node: ast.AST) -> str:
+    if not isinstance(node, ast.Call) or not node.args:
+        return ""
+    return node.func.id if isinstance(node.func, ast.Name) else node.func.attr if isinstance(node.func, ast.Attribute) else ""
+
+
+def _doc_reads(tree: ast.Module) -> list[ast.AST]:
+    reads, named = [], set()
+    for node in ast.walk(tree):
+        call = _called(node)
+        if _reads_doc(node) == "attribute":
+            reads.append((node.target if isinstance(node, ast.AugAssign) else node).value)
+        elif call == "getdoc":
+            reads.append(node.args[0])
+        elif call in ("getattr", "setattr", "hasattr", "delattr") and len(node.args) > 1 and _is_doc_name(node.args[1]):
+            named.add(node.args[1])
+            if call == "getattr":
+                reads.append(node.args[0])
+    return reads + [n for n in ast.walk(tree) if _is_doc_name(n) and n not in named]
+
+
+def _runs_doctests(tree: ast.Module) -> bool:
+    return any(
+        (isinstance(n, ast.Import) and any(a.name == "doctest" for a in n.names))
+        or (isinstance(n, ast.ImportFrom) and n.module == "doctest")
+        for n in ast.walk(tree)
+    )
+
+
 def _printed_docs(tree: ast.Module) -> set[ast.AST]:
     owners = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
     names = {n.name for n in owners}
-    kept = set(tree.body[:1]) if any(isinstance(n, ast.Name) and n.id == "__doc__" for n in ast.walk(tree)) else set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr == "__doc__":
-            of = node.value
-            name = of.id if isinstance(of, ast.Name) else of.attr if isinstance(of, ast.Attribute) else ""
-            kept.update(o.body[0] for o in owners if name not in names or o.name == name)
+    kept = set(tree.body[:1]) if any(_reads_doc(n) == "name" for n in ast.walk(tree)) else set()
+    kept.update(o.body[0] for o in owners if isinstance(o, ast.ClassDef) and _reads_own_doc(o))
+    if _runs_doctests(tree):
+        kept.update(n for o in (tree, *owners) for n in o.body[:1] if _is_text(n) and ">>>" in n.value.value)
+    for of in _doc_reads(tree):
+        name = of.id if isinstance(of, ast.Name) else of.attr if isinstance(of, ast.Attribute) else ""
+        kept.update(o.body[0] for o in owners if name not in names or o.name == name)
+        if name in ("", "__main__"):
+            kept.update(tree.body[:1])
     return kept
 
 
@@ -198,16 +261,25 @@ SEMICOLON = re.compile(r"[ \t]*;[ \t]*")
 
 
 def python(s: str) -> Found:
+    try:
+        encoding = tokenize.detect_encoding(io.BytesIO(s.encode()).readline)[0]
+    except SyntaxError as e:
+        raise LexError(str(e)) from e
+    if not encoding.startswith("utf-8"):
+        raise LexError(f"the file declares the encoding {encoding}, and only UTF-8 is supported")
     starts = _line_starts(s)
     found: Found = []
     before: tuple[str, ...] = ()
     try:
-        for t in tokenize.generate_tokens(io.StringIO(s).readline):
+        tokens = list(tokenize.generate_tokens(io.StringIO(s).readline))
+        code = [t for t in tokens if t.type not in (tokenize.COMMENT, tokenize.NL)]
+        whole = {a.start for a, b in zip(code, code[1:]) if b.string in (",", ")")}
+        for t in tokens:
             if t.type == tokenize.COMMENT:
                 a = starts[t.start[0] - 1] + t.start[1]
                 continues = s[: a - t.start[1]].endswith("\\\n") and not s[a - t.start[1]:a].strip()
                 found.append(Comment(a, a + len(t.string), "line comment", "python", leaves="\n" if continues else ""))
-            elif t.type == tokenize.STRING and before in REGEX_CALLS and (m := VERBOSE.match(t.string)):
+            elif t.type == tokenize.STRING and before in REGEX_CALLS and t.start in whole and (m := VERBOSE.match(t.string)):
                 if "r" in m[1].lower() or "\\" not in t.string:
                     a = starts[t.start[0] - 1] + t.start[1]
                     found.extend(verbose_regex(s, a + m.end(), a + len(t.string) - len(m[2])))
@@ -234,42 +306,76 @@ def python(s: str) -> Found:
 
 
 HEREDOC = re.compile(r"""<<(-?)[ \t]*((?:'[^'\n]*'|"[^"\\$`\n]*"|\\[^\n]|[^\s'"\\;&|()<>$`])+)""")
+EXPANDS = re.compile(r"\\\n|\$[\w({@*#?!$-]|`")
 QUOTING = re.compile(r"""'([^']*)'|"([^"]*)"|\\(.)""")
 PLAIN_FLAG = "(?:(?![cs])[a-zA-Z])"
 NO_MORE_WORDS = r"\s*(?=$|[<>&|;)]|\d>)"
-RUNS_PYTHON = re.compile(rf"(?:^|[\s/])python[\d.]*(?:\s+-(?:[WX]\s*\S+|[a-bd-ln-zA-Z]+))*(?:\s+-(?=\s|$)|{NO_MORE_WORDS})")
+SHELL_WORD = r"""(?:'[^']*'|"[^"]*"|\\.|[^\s'"\\|;&])+"""
+LONG_FLAG = rf"--(?:[\w-]+(?:={SHELL_WORD})?)?"
+WRAPPERS = "|".join(
+    rf"{name}(?:\s+(?:-[{takes}]\s+{SHELL_WORD}|-(?![{takes}]\s)[a-zA-Z0-9]+|{LONG_FLAG}))*"
+    for name, takes in {
+        "env": "uC", "sudo": "ughpCT", "exec": "a", "command": "_", "time": "of", "nohup": "_", "nice": "n",
+    }.items()
+)
+REDIRECT = rf"(?:\d*|&)(?:>>|>\||[<>]&|<>|>|<(?!<))\s*{SHELL_WORD}"
+STARTS = rf"\s*(?:(?:{REDIRECT}|function\s+[^\s(){{}}]+\s+{{|coproc(?:\s+\w+(?=\s+{{))?|if|then|else|elif|do|while|until|!|{{|(?:[\w./~-]*/)?(?:{WRAPPERS})|\w+(?:\[[^\]\s]*\])?\+?=(?:{SHELL_WORD})?)\s+)*(?:[\w./~-]*/)?"
+RUNS_PYTHON = re.compile(rf"{STARTS}python[\d.]*(?:\s+-(?:[WX]\s*\S+|[a-bd-ln-zA-Z]+))*(?:\s+-(?=\s|$)|{NO_MORE_WORDS})")
 RUNS_SHELL = re.compile(
-    rf"(?:^|[\s/])(?:sh|bash|dash|zsh|ksh)(?:\s+(?:-{PLAIN_FLAG}*o\s+\w+|-{PLAIN_FLAG}+|--[\w-]+))*"
+    rf"{STARTS}(?:sh|bash|dash|zsh|ksh)(?:\s+(?:-{PLAIN_FLAG}*o\s+\w+|-{PLAIN_FLAG}+|--[\w-]+))*"
     rf"(?:\s+-(?:{PLAIN_FLAG}*s{PLAIN_FLAG}*)?(?=\s|$)|{NO_MORE_WORDS})"
 )
 PRINTS = re.compile(r"\s*(?:cat|echo|printf|tee|read)\b")
 WRITES = re.compile(r"(?<![0-9&])1?>>?(?!&)")
-SHELL_WORD = r"""(?:'[^']*'|"[^"]*"|\\.|[^\s'"\\|;&])+"""
-AWK = re.compile(rf"(?<![\w.-])[gmn]?awk(?:\s+-[Fv]\s*{SHELL_WORD})*\s+$")
+AWK = re.compile(rf"{STARTS}[gmn]?awk(?:\s+-[Fv]\s*{SHELL_WORD})*\s+$")
+GLOB = re.compile(r"[@?*+!]\([^()\s'\"`$\\]*\)")
+REGEX_OPERAND = re.compile(r"=~[ \t]+(?:(?!&&)\S)*$")
+OTHER_INPUT = re.compile(r"(?<![^\s;|&()])(?:0*[1-9]\d*|\{\w+\})$")
+PLAIN_QUOTE = re.compile(r"""["'](?!\d+["'])([\w./=:+$-]+)["']""")
+LATER_INPUT = re.compile(r"(?<![\d<}])0?<(?!\()")
 SHELL_BREAK = " \t\n;&|()<>"
 
 
 AWK_WORD = re.compile(r"[A-Za-z_]\w*")
+AWK_BRACKET = r"\[\^?\]?(?:\[([:.=])(?:(?!\1\]).)*\1\]|\\[\s\S]|[^\]\\\n])*\]"
+AWK_REGEX = re.compile(rf"/(?:{AWK_BRACKET}|\\[\s\S]|[^/\\\n\[])*/")
 
 
 def awk(s: str) -> Found:
     found: Found = []
-    i, operand = 0, False
+    controls: list[bool] = []
+    i, operand, word = 0, False, ""
     while i < len(s):
         c = s[i]
         if c == "#":
             j = _line_end(s, i)
-            found.append(Comment(i, j, "line comment", "awk"))
+            continues = s[:i].rstrip(" \t").endswith("\\\n")
+            found.append(Comment(i, j, "line comment", "awk", leaves="\n" if continues else ""))
             i = j
         elif c == '"':
             i, operand = _quoted(s, i, '"'), True
         elif c == "/" and not operand:
-            i, operand = _regex_end(s, i), True
+            if not (m := AWK_REGEX.match(s, i)):
+                raise LexError("unterminated regular expression")
+            i, operand = m.end(), True
         elif m := AWK_WORD.match(s, i):
-            i, operand = m.end(), m[0] not in ("return", "print", "printf", "in", "getline", "case")
+            i, word = m.end(), m[0]
+            operand = word not in ("return", "print", "printf", "in", "getline", "case", "else", "do")
+            continue
+        elif s.startswith(("++", "--"), i):
+            i += 2
+        elif c == "(":
+            controls.append(word in ("if", "while", "for"))
+            i, operand = i + 1, False
+        elif c == ")":
+            i, operand = i + 1, not (controls and controls.pop())
+        elif c in " \t" or s.startswith("\\\n", i):
+            i += 1 if c in " \t" else 2
+            continue
         else:
-            operand = operand if c in " \t" else c.isdigit() or c in ")]$."
+            operand = c.isdigit() or c in "]$."
             i += 2 if c == "\\" else 1
+        word = ""
     return found
 
 
@@ -277,11 +383,11 @@ class _Shell:
     def __init__(self, s: str) -> None:
         self.s = s
         self.found: Found = []
-        self.heredocs: list[tuple[str, bool, str]] = []
+        self.heredocs: list[tuple[str, bool, str, bool]] = []
 
     def heredoc_bodies(self, i: int) -> int:
         s = self.s
-        for word, tabs, command in self.heredocs:
+        for word, tabs, command, expands in self.heredocs:
             start = i
             while True:
                 if i >= len(s):
@@ -291,14 +397,16 @@ class _Shell:
                 if (line.lstrip("\t") if tabs else line) == word:
                     break
                 i = stop + 1
-            self.embedded(start, i, command, tabs)
+            self.embedded(start, i, command, tabs, expands)
             i = stop
             if i < len(s):
                 i += 1
         self.heredocs = []
         return i
 
-    def embedded(self, start: int, end: int, command: str, tabs: bool) -> None:
+    def embedded(self, start: int, end: int, command: str, tabs: bool, expands: bool) -> None:
+        if expands and EXPANDS.search(self.s, start, end):
+            return
         first = self.s[start:end].split("\n", 1)[0]
         first = first.lstrip("\t") if tabs else first
         shebang = first if first.startswith("#!") else ""
@@ -306,7 +414,7 @@ class _Shell:
             source = shebang if WRITES.search(command) else ""
             lang = "python" if "python" in source else "shell" if "sh" in source else None
         else:
-            lang = "python" if RUNS_PYTHON.search(command) else "shell" if RUNS_SHELL.search(command) else None
+            lang = "python" if RUNS_PYTHON.match(command) else "shell" if RUNS_SHELL.match(command) else None
         if lang:
             indent = end - start if tabs else 0
             try:
@@ -383,12 +491,72 @@ class _Shell:
                 i += 1
         raise LexError("unterminated parameter expansion")
 
+    def in_regex(self, i: int) -> bool:
+        return bool(REGEX_OPERAND.search(self.s[self.s.rfind("\n", 0, i) + 1:i]))
+
+    def in_pattern(self, i: int, groups: list[bool], grouped: bool) -> bool:
+        before = self.s[i - 1]
+        if not all(groups):
+            return True
+        return not (
+            before in " \t\n(&"
+            or (before == ")" and grouped)
+            or (before == "|" and not self.in_regex(i))
+        )
+
+    def ends_command(self, i: int) -> bool:
+        s = self.s
+        return s[i] in "\n;|()" or (s[i] == "&" and s[i - 1] not in "<>" and s[i + 1:i + 2] != ">")
+
+    def outline(self, i: int, end: int) -> str:
+        s, found, heredocs = self.s, self.found[:], self.heredocs[:]
+        text = ""
+        while i < end and not self.ends_command(i):
+            start = i
+            if s[i] == "#" and (not text or text[-1] in SHELL_BREAK):
+                break
+            if s[i] == "\\":
+                i += 2
+            elif s[i] == "'":
+                i = _until(s, "'", i + 1, "string")
+            elif s.startswith("$'", i):
+                i = _quoted(s, i + 1, "'")
+            elif s[i] == '"':
+                i = self.double(i + 1)
+            elif s[i] == "$":
+                i = self.dollar(i)
+            elif s[i] == "`":
+                i = _quoted(s, i, "`")
+            elif s.startswith(("<(", ">("), i):
+                i = self.commands(i + 2, ")")
+            else:
+                text, i = text + s[i], i + 1
+                continue
+            if s[start:i] == "\\\n":
+                continue
+            plain = PLAIN_QUOTE.fullmatch(s, start, i)
+            text += plain[1].replace("$", "q") if plain else "q"
+        self.found, self.heredocs = found, heredocs
+        return text
+
     def commands(self, i: int, closer: str = "") -> int:
+        outer, self.heredocs = self.heredocs, []
+        try:
+            end = self.read_commands(i, closer)
+        except LexError:
+            self.heredocs = outer
+            raise
+        self.heredocs = outer + self.heredocs
+        return end
+
+    def read_commands(self, i: int, closer: str) -> int:
         s, n = self.s, len(self.s)
-        depth, cases, word, fresh, command = 0, [], "", True, i
+        depth, cases, word, fresh, command, test = 0, [], "", True, i, False
+        groups: list[bool] = []
+        grouped = False
         while i < n:
             c = s[i]
-            if c == "#" and fresh:
+            if c == "#" and fresh and not (test and self.in_pattern(i, groups, grouped)):
                 j = _line_end(s, i)
                 line = s.rfind("\n", 0, i) + 1
                 continues = s[line - 2:line] == "\\\n" and not s[line:i].strip()
@@ -398,16 +566,29 @@ class _Shell:
             if s.startswith("((", i) and not word and (end := self.arithmetic_command(i)):
                 i = end
                 continue
+            if m := GLOB.match(s, i):
+                i, word, fresh = m.end(), word + "(", False
+                continue
+            if c in "<>" and s[i + 1:i + 2] == "(":
+                i, word, fresh = self.commands(i + 2, ")"), word + "<", False
+                continue
             if c in SHELL_BREAK:
+                test = word == "[[" or (test and word != "]]")
+                if test and c == "(":
+                    groups.append(all(groups) and s[i - 1] in " \t\n(&|!" and not self.in_regex(i))
+                elif test and c == ")" and groups:
+                    grouped = groups.pop()
+                elif not test:
+                    groups = []
                 if word == "case":
                     cases.append(depth)
                 elif word == "esac" and cases:
                     cases.pop()
                 word, fresh = "", True
-                if c in "\n;|()" or (c == "&" and s[i - 1] not in "<>" and s[i + 1:i + 2] != ">"):
+                if self.ends_command(i):
                     command = i + 1
                 if c == "\n":
-                    i = self.heredoc_bodies(i + 1) if self.heredocs else i + 1
+                    i = command = self.heredoc_bodies(i + 1) if self.heredocs else i + 1
                 elif c == "(":
                     depth, i = depth + 1, i + 1
                 elif c == ")":
@@ -424,8 +605,11 @@ class _Shell:
                     m = HEREDOC.match(s, i)
                     if not m:
                         raise LexError("heredoc with a delimiter this reader does not know")
-                    rest = re.compile(r"[^;|\n]*").match(s, m.end())[0]
-                    self.heredocs.append((QUOTING.sub(lambda q: q[1] or q[2] or q[3] or "", m[2]), bool(m[1]), s[command:i] + rest))
+                    before, after = self.outline(command, i), self.outline(m.end(), n)
+                    is_input = not OTHER_INPUT.search(before) and not LATER_INPUT.search(after)
+                    reader = before + after if is_input else ""
+                    delimiter = QUOTING.sub(lambda q: q[1] or q[2] or q[3] or "", m[2])
+                    self.heredocs.append((delimiter, bool(m[1]), reader, not QUOTING.search(m[2])))
                     i = m.end()
                 else:
                     i += 1
@@ -439,7 +623,10 @@ class _Shell:
                 i += 2
             elif c == "'":
                 end = _until(s, "'", i + 1, "string")
-                if AWK.search(s, s.rfind("\n", 0, i) + 1, i):
+                after = end
+                while s.startswith("\\\n", after):
+                    after += 2
+                if s[after:after + 1] in SHELL_BREAK and AWK.match(self.outline(command, i)):
                     try:
                         self.found.extend(_shift(awk(s[i + 1:end - 1]), i + 1))
                     except LexError:
@@ -524,6 +711,9 @@ BLOCK_SCALAR = re.compile(r"(?:^|[ \t])[|>][+-]?[1-9]?[+-]?[ \t]*(?:#[^\n]*)?$")
 EXPLICIT_INDENT = re.compile(r"[|>][+-]?([1-9])[+-]?$")
 ITEM_KEY = re.compile(r"[ ]*(?:-[ ]+)*(?=[^ -][^#]*:[ ])")
 INNER_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?(run|exclude_paths):[ \t]")
+OTHER_SHELL = re.compile(r"""\bshell["']?:\s*(?:[>|][-+\d]*\s+)?["']?(?![>|]|(?:[\w./-]*/)?(?:env\s+)?(?:bash|sh)(?![\w.]))[^\s"']""")
+SHELL_KEY = re.compile(r"""\bshell["']?:""")
+STEP_KEY = re.compile(r"""( *(?:- +)*)["']?([\w-]+)["']?:(?=\s|$)""")
 INNER_LANGUAGE = {"run": "shell", "exclude_paths": "patterns"}
 
 
@@ -557,6 +747,61 @@ def _yaml_single(s: str, i: int) -> int:
     return i
 
 
+def _siblings(lines: list[str], at: int, column: int) -> list[int]:
+    rows = [at]
+    for step in (-1, 1):
+        n = at
+        while 0 <= n < len(lines):
+            line = lines[n]
+            text = line.lstrip(" ")
+            if text and not text.startswith("#"):
+                if n != at and len(line) - len(text) < column and (step == 1 or not text.startswith("-")):
+                    break
+                key = STEP_KEY.match(line)
+                if n != at and key and len(key[1]) == column:
+                    rows.append(n)
+                if step == -1 and len(line) - len(text) < column:
+                    break
+            n += step
+    return rows
+
+
+def _block(lines: list[str], at: int, column: int) -> str:
+    end = at + 1
+    while end < len(lines):
+        text = lines[end].lstrip(" ")
+        if text and not text.startswith("#") and len(lines[end]) - len(text) <= column:
+            break
+        end += 1
+    return "\n".join(lines[at:end])
+
+
+def _other_shell(s: str, run: int) -> bool:
+    lines = s.split("\n")
+    at = s.count("\n", 0, run)
+    column = len(STEP_KEY.match(lines[at])[1])
+    wanted, windows = "shell", False
+    while True:
+        rows = _siblings(lines, at, column)
+        for n in rows:
+            name = STEP_KEY.match(lines[n])[2]
+            block = _block(lines, n, column)
+            if name == wanted and SHELL_KEY.search(block):
+                return bool(OTHER_SHELL.search(block))
+            if name == "runs-on":
+                windows = "windows" in block or ("${{" in block and "windows" in s)
+        wanted = "defaults"
+        at = min(rows)
+        while at >= 0:
+            key = STEP_KEY.match(lines[at])
+            if key and len(key[1]) < column and not lines[at].lstrip().startswith("#"):
+                break
+            at -= 1
+        if at < 0:
+            return windows
+        column = len(key[1])
+
+
 def yaml(s: str) -> Found:
     found: Found = []
     i, n = 0, len(s)
@@ -582,7 +827,7 @@ def yaml(s: str) -> Found:
                     break
             i = stop + 1
         folded = header.rstrip("+-123456789").endswith(">")
-        if (key := INNER_KEY.match(s[line:end])) and indent and not folded:
+        if (key := INNER_KEY.match(s[line:end])) and indent and not folded and not (key[1] == "run" and _other_shell(s, line)):
             found.extend(_dedented(s, start, min(i, n), indent, INNER_LANGUAGE[key[1]]))
     return sorted(found, key=lambda c: c.start)
 
@@ -609,6 +854,16 @@ def _regex_end(s: str, i: int) -> int:
     raise LexError("unterminated regular expression")
 
 
+LINE_BREAK = re.compile("[\\n\\r\\u2028\\u2029]")
+NUMBER = re.compile(r"[0-9][\w.]*")
+NAME = re.compile(r"#?(?:[\w$]|\\u(?:[0-9A-Fa-f]{4}|\{[0-9A-Fa-f]+\})|[^\x00-\x7f\s\ufeff])+")
+LABEL = re.compile(NAME.pattern + r"\s*:(?!:)")
+QUESTION = re.compile(r"(?<!\?)\?(?!\?|\.(?!\d))")
+JUMP = re.compile(r"debugger(?![\w$])|(?:break|continue)(?![\w$])(?:[ \t]+" + NAME.pattern + ")?")
+ENDS_AT_LINE = re.compile(
+    r"(?:return|yield)(?:[^\S\n\r\u2028\u2029]|/\*(?:(?!\*/)[^\n\r\u2028\u2029])*\*/)*"
+    r"(?:[\n\r\u2028\u2029]|//|/\*(?:(?!\*/)[\s\S])*[\n\r\u2028\u2029])"
+)
 SCRIPT_LINE_END = re.compile("[\\n\\r\\u2028\\u2029]|$(?![\\s\\S])")
 
 
@@ -617,10 +872,15 @@ def script(s: str) -> Found:
     braces: list[str] = []
     parens: list[bool] = []
     values: list[int] = []
+    cases: list[list[int]] = []
     i, n, last = 0, len(s), ""
     after_condition = False
+    token_end, between = 0, False
     while i < n:
         c = s[i]
+        if not between:
+            token_end = i
+        between = c.isspace() or s.startswith(("//", "/*"), i)
         if c.isspace():
             i += 1
         elif s.startswith("#!", i) and i == 0:
@@ -646,29 +906,53 @@ def script(s: str) -> Found:
         elif c == "/":
             operand = last in ("value", "]", "}") or (last == ")" and not after_condition)
             i, last = (i + 1, "/") if operand else (_regex_end(s, i), "value")
-        elif c.isalnum() or c in "_$#":
-            j = i + 1
-            while j < n and (s[j].isalnum() or s[j] in "_$"):
-                j += 1
-            word = s[i:j]
+        elif m := NUMBER.match(s, i):
+            i, last = m.end(), "value"
+        elif m := NAME.match(s, i):
+            j, word = m.end(), m[0]
             if last != "." and word == "async" and ASYNC_FUNCTION.match(s, i):
                 i = j
                 continue
             if last in OBJECT_AFTER and word in ("function", "class"):
                 values.append(len(parens))
-            if last != "." and word in REGEX_AFTER_WORD:
+            in_block = not braces or braces[-1] == "block"
+            if in_block and last in ("", ";", "{", "block") and word != "case" and (m := LABEL.match(s, i)):
+                i, last = m.end(), ";"
+                continue
+            if in_block and last != "." and word == "case":
+                cases.append([len(braces), len(parens), 0])
+            if last == "condition" and word == "await":
+                i = j
+                continue
+            if last != "." and ENDS_AT_LINE.match(s, i):
+                last = ";"
+            elif last != "." and word in REGEX_AFTER_WORD:
                 last = "keyword"
+            elif last != "." and word == "export":
+                last = "export"
+            elif last == "export" and word == "default":
+                last = "default"
             elif last != "." and word in ("do", "else"):
                 last = "block"
             elif last != "." and word in ("if", "while", "for", "with"):
                 last = "condition"
+            elif last != "." and (m := JUMP.match(s, i)):
+                j, last = m.end(), ";"
             else:
                 last = "value"
             i = j
         else:
             closed = c
+            if cases and cases[-1][:2] == [len(braces), len(parens)]:
+                if QUESTION.match(s, i):
+                    cases[-1][2] += 1
+                elif c == ":" and cases[-1][2]:
+                    cases[-1][2] -= 1
+                elif c == ":":
+                    cases.pop()
+                    closed = ";"
             if c == "{":
-                value = last in OBJECT_AFTER
+                value = last in OBJECT_AFTER or last == "default"
                 if values and values[-1] == len(parens):
                     values.pop()
                     value = True
@@ -683,6 +967,10 @@ def script(s: str) -> Found:
                 after_condition = parens.pop() if parens else False
             if s.startswith(("++", "--"), i) and last in ("value", ")", "]"):
                 i += 2
+                continue
+            asserts = c == "!" and s[i + 1:i + 2] != "=" and not LINE_BREAK.search(s, token_end, i)
+            if asserts and (last in ("value", "]") or (last == ")" and not after_condition)):
+                i += 1
                 continue
             i, last = i + 1, closed
     if braces:
@@ -711,9 +999,11 @@ def css(s: str) -> Found:
             j = _until(s, "*/", i + 2, "block comment")
             found.append(Comment(i, j, "block comment", "css"))
             i = j
+        elif s[i] == "\\":
+            i += 2
         elif s[i] in "\"'":
             i = _quoted(s, i, s[i])
-        elif m := re.compile(r"(?i:url)\(\s*[^\"'\s)][^)]*\)").match(s, i):
+        elif m := re.compile(r"(?i:url)\([ \t\n\r\f]*(?![\"' \t\n\r\f)])(?:\\[\s\S]|[^)\\])*\)").match(s, i):
             i = m.end()
         else:
             i += 1
@@ -740,15 +1030,19 @@ def _element_language(name: str, attributes: str) -> str:
     return "script" if kind in SCRIPT_TYPES else "json" if kind.endswith("json") or kind in ("importmap", "speculationrules") else ""
 
 
+KEEPS_SPACE = re.compile(r"<pre\b|xml:space\s*=\s*[\"']preserve|white-space\s*:", re.I)
+
+
 def markup(s: str) -> Found:
     found: Found = []
+    exact = bool(KEEPS_SPACE.search(s))
     i = 0
     while i < len(s):
         if s[i] != "<":
             i += 1
         elif s.startswith("<!--", i):
             j = _until(s, "-->", i + 4, "comment")
-            found.append(Comment(i, j, "markup comment", "markup"))
+            found.append(Comment(i, j, "markup comment", "markup", exact=exact))
             i = j
         elif s.startswith("<![CDATA[", i):
             i = _until(s, "]]>", i, "CDATA section")
@@ -794,17 +1088,28 @@ def json(s: str) -> Found:
     return found
 
 
+BACKTICK_ESCAPE = re.compile(r"(?:#[^\n]*\n)*#[ \t]*escape[ \t]*=[ \t]*`", re.I)
+
+
+DOCKER_CONTINUES = re.compile(r"\\[ \t\r]*\n")
+DOCKER_SHELL = re.compile(r'\s*SHELL\s*\[\s*"(?:[\w./-]*/)?(?:sh|bash|dash|ash|zsh|ksh)"', re.I)
+
+
 def dockerfile(s: str) -> Found:
+    if BACKTICK_ESCAPE.match(s):
+        raise LexError("a Dockerfile whose escape character is a backtick")
     found: Found = []
     pos, body = 0, ""
     lines: list[tuple[int, str]] = []
 
     def flush() -> None:
         nonlocal lines
-        if re.match(r"\s*(?:RUN|COPY|ADD)\b", body) and HEREDOC.search(body):
+        if re.match(r"\s*SHELL\b", body, re.I) and not DOCKER_SHELL.match(DOCKER_CONTINUES.sub("", body)):
+            raise LexError("a Dockerfile whose SHELL this reader does not know")
+        if re.match(r"\s*(?:RUN|COPY|ADD)\b", body, re.I) and HEREDOC.search(body):
             raise LexError("heredoc in a Dockerfile")
-        m = re.match(r"[ \t]*RUN\b(?:[ \t]+--\S+)*", body)
-        if m and not body[m.end():].lstrip().startswith("["):
+        m = re.match(r"[ \t]*RUN\b(?:(?:[ \t]|\\[ \t\r]*\n)+--\S+)*", body, re.I)
+        if m and not DOCKER_CONTINUES.sub("", body[m.end():]).lstrip().startswith("["):
             text, at = [], []
             for start, line in lines:
                 text.append(line)
@@ -841,6 +1146,10 @@ def _lean_string(s: str, i: int) -> int:
     return _quoted(s, i, '"')
 
 
+EXPECTED_MESSAGE = re.compile(r"/--(?!-)")
+GUARD = re.compile(r"\s*#guard_msgs\b")
+
+
 def lean(s: str) -> Found:
     found: Found = []
     i = 0
@@ -851,7 +1160,8 @@ def lean(s: str) -> Found:
             i = j
         elif s.startswith("/-", i):
             j = _nested_block(s, i, "/-", "-/")
-            found.append(Comment(i, j, "block comment", "lean"))
+            if not (EXPECTED_MESSAGE.match(s, i) and GUARD.match(s, j)):
+                found.append(Comment(i, j, "block comment", "lean"))
             i = j
         elif m := re.compile(r'(?<![\w!])r(#*)"').match(s, i):
             i = _until(s, '"' + m[1], m.end(), "string")
@@ -859,6 +1169,8 @@ def lean(s: str) -> Found:
             i = _lean_string(s, i)
         elif m := re.compile(r"'(?:\\.[^']*|[^\\'\n])'").match(s, i):
             i = m.end() if not (i and (s[i - 1].isalnum() or s[i - 1] in "_'")) else i + 1
+        elif m := re.compile(r"«[^»\n]*»").match(s, i):
+            i = m.end()
         else:
             i += 1
     return found

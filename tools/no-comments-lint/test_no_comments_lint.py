@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -164,6 +165,9 @@ class OtherLanguagesFail(unittest.TestCase):
         ("pkl", "a = 1 // note\n/// doc\nb = 2\n", [1, 2]),
         ("hash-lines", "# note\n*.log\n", [1]),
         ("patterns", "# note\n*.log\n", [1]),
+        ("shell", "if A='b c' /usr/bin/awk '\n# d\n1'; then x=$(awk '1 # e'); fi\n", [2, 3]),
+        ("shell", "[[ a == b && # c\n(d) ]]; (# e\nf)\n", [1, 2]),
+        ("shell", "[[ a =~ b&&# c\n(# d\ne) &&# f\n(g)||# h\n(i)# j\n]]\n", [1, 2, 3, 4, 5]),
         ("shell", "a | python3 -u -X dev - b 2>&1 <<'EOF' >c\n# d\nEOF\nbash -euo pipefail <<'EOF'\n# e\nEOF\nbash -s -- f <<'EOF'\n# g\nEOF\n", [2, 5, 8]),
         ("shell", "awk -F'\\t' -v a=\"$1\" -v b='#' '\n# c\n{ print }'\n", [2]),
     )
@@ -222,6 +226,20 @@ class OtherLanguagesPass(unittest.TestCase):
         ("pkl", 'a = "https://b"\nc = #"//"#\n'),
         ("shell", "python3 -c 'a()' <<'EOF'\n# b\nEOF\npython3 -m a <<'EOF'\n# b\nEOF\npython3 a.py <<'EOF'\n# b\nEOF\n"),
         ("shell", "bash -c 'cat' <<'EOF'\n# b\nEOF\nbash a.sh <<'EOF'\n# b\nEOF\n"),
+        ("shell", "[[ a =~ ^(#|b|#c)$ ]] && case a in @(#|b)) ;; esac\n"),
+        ("shell", 'python3 <<EOF\n# a \\\nprint("b")\nEOF\nbash <<EOF\n# $(c)\nEOF\n'),
+        ("shell", "awk '{ if ((a)) /#/; while (b(c)) /#/; if (d) e; else /#/ }'\n"),
+        ("script", 'debugger\n/[/*]/.test("/");\nfor (;;) { if (a) continue\n/[/*]/.test(b) }\nc: { break c\n/[/*]/.test(d) }\n'),
+        ("lean", "def «a--b» := 1\n#eval «a--b»\ndef «/-» := 2\n"),
+        ("script", "console.log(1. / 2, 1..a / 3, 0x1f / 4);\n"),
+        ("yaml", "steps:\n  - run: |\n      print('it\\'s # a')\n    shell: python\n"),
+        ("script", "f(n! / 2, a[0]! / 3, b()! / 4);\nif (c) !/[/*]/.test(d);\ne\n!/[/*]/.test(g);\n"),
+        ("shell", "awk '# a''{ print \"b\" }'\nawk '# a'\"$b\"\n"),
+        ("shell", '[[ "a #b" =~ (a #b) && c =~ (d)#||#e && f == @(g|@(h))#i ]]\n'),
+        ("shell", "python3 <<EOF\n# a $B\nEOF\nbash <<EOF\n# a ${B}\nEOF\n"),
+        ("dockerfile", "# escape=\\\n# check=skip=all\nFROM a\n"),
+        ("shell", "echo awk '# a'\ngrep python3 <<'EOF'\n# b\nEOF\ngrep -e bash <<'EOF'\n# c\nEOF\n"),
+        ("python", 'P = re.compile(r"(?x)# a" r"b")\nQ = re.compile(r"(?x)# a" + b)\n'),
         ("shell", "cat <<123\n# b\n123\ncat <<''\n# c\n\ncat <<a'b'\\c\n# d\nabc\n"),
         ("lean", 'def a := s!"-- {b "-- c" s!"{d "-- e"}"}"\ndef f := r#"" -- g"#\n'),
         ("pkl", 'a = "\\(b("// c"))"\n'),
@@ -278,6 +296,247 @@ class Removal(unittest.TestCase):
         with self.assertRaises(lint.LexError):
             lines("markup", "<script>//<![CDATA[\na();\n//]]></script>\n")
 
+    def test_a_python_file_in_another_encoding_is_not_read(self):
+        with self.assertRaises(lint.LexError):
+            lines("python", "# coding: latin-1\nprint('a')\n")
+        self.assertEqual(lines("python", "# coding: utf-8\nprint('a')\n"), [1])
+
+    def test_awk_reads_posix_classes_and_keeps_a_continued_line_apart(self):
+        for regex in ("[[:alpha:]/#]", "[]/#]", "[^]/#]", "[[.a.]/#]", "[[/#]", "[\\]/#]"):
+            self.assertEqual(lines("shell", f"awk '{{ if ($0 ~ /{regex}/) c = 1 # d\n}}'\n"), [1])
+            self.assertEqual(stripped("shell", f"awk '$0 ~ /{regex}/ # d'\n"), f"awk '$0 ~ /{regex}/ '\n")
+        self.assertEqual(
+            stripped("shell", "awk 'BEGIN { x = 1 \\\n  # a\n +2; print x }'\n"),
+            "awk 'BEGIN { x = 1 \\\n\n +2; print x }'\n",
+        )
+
+    def test_a_program_after_a_redirection_is_read(self):
+        for before in (">/dev/null", "2>&1", "&> a", "< a >>b", "A=1 2>a"):
+            self.assertEqual(lines("shell", f"{before} python3 <<'EOF'\n# a\nEOF\n"), [2])
+            self.assertEqual(lines("shell", f"{before} awk '\n# a\n{{ print }}'\n"), [2])
+        self.assertEqual(lines("shell", "> python3 cat <<'EOF'\n# a\nEOF\n"), [])
+
+    def test_a_block_after_a_label_is_not_an_object(self):
+        for before in ("case 1: {}", "case a ? b : {c: 1}: {}", "case a?.b ?? c: {}", "default: {}", "again: {}", "{ again: {} }"):
+            self.assertEqual(lines("script", f"switch (1) {{ {before} /[//]/.test(a); // b\n}}\n"), [1])
+        self.assertEqual(lines("script", "a = { case: {} / 2, default: {} / 2 }; // b\n"), [1])
+
+    def test_a_class_that_reads_its_own_docstring_keeps_it(self):
+        self.assertEqual(lines("python", "class A:\n    'a'\n    print(__doc__)\n"), [])
+        self.assertEqual(lines("python", "class A:\n    'a'\n    def b(self, c=__doc__): return c\n"), [])
+        self.assertEqual(lines("python", "class A:\n    'a'\n    def b(self): return __doc__\n"), [2])
+
+    def test_a_substitution_leaves_the_outer_heredoc_alone(self):
+        self.assertEqual(lines("shell", "cat <<'EOF' \"$(printf '%s' -\n)\"\n# a\nEOF\n# b\n"), [5])
+        self.assertEqual(lines("shell", "cat <<'A' \"$(cat <<'B'\n# c\nB\n)\"\n# a\nA\n# b\n"), [7])
+
+    def test_a_lean_message_that_guard_msgs_compares_stays(self):
+        guarded = "/-- info: a -/\n#guard_msgs in #print axioms b\n"
+        self.assertEqual(lines("lean", guarded + "/-- c -/\ndef d := 1\n/- e -/\n" + guarded), [3, 5])
+
+    def test_a_css_escape_is_neither_a_quote_nor_a_comment(self):
+        self.assertEqual(lines("css", ".a\\\"b { c: \\/*d*/; } /* e */\n.f\\\\/* g */ {}\n"), [1, 2])
+
+    def test_only_the_heredoc_a_program_is_read_from_counts(self):
+        two = "{}python3 - {}<<'A' {}<<'B'\n# a\nA\n# b\nB\n"
+        self.assertEqual(lines("shell", two.format("", "3", "")), [4])
+        self.assertEqual(lines("shell", two.format("", "", "3")), [2])
+        self.assertEqual(lines("shell", two.format("", "", "0")), [4])
+        self.assertEqual(lines("shell", two.format("", "{x}", "")), [4])
+        self.assertEqual(lines("shell", "python3 - <<'A' < b\n# a\nA\n"), [])
+        self.assertEqual(lines("shell", "python3 - <<'A' <(b)\n# a\nA\npython3 <<'A' > b 2>&1\n# a\nA\n"), [2, 5])
+
+    def test_a_regex_may_follow_a_for_await_header(self):
+        self.assertEqual(lines("script", "async () => { for await (a of b) /[//]/.test(a); // c\n}\n"), [1])
+        self.assertEqual(stripped("script", "for await (a of b) /[//]/.test(a);\n"), "for await (a of b) /[//]/.test(a);\n")
+
+    def test_a_program_is_found_in_a_function_or_across_continued_lines(self):
+        self.assertEqual(lines("shell", "function f { python3 <<'EOF'\n# a\nEOF\n}\n"), [2])
+        self.assertEqual(lines("shell", "f() { python3 <<'EOF'\n# a\nEOF\n}\n"), [2])
+        self.assertEqual(lines("shell", "awk \\\n  '\n# a\n1'\\\n b\n"), [3])
+        self.assertEqual(lines("shell", "awk '# a'\\\n'b'\n"), [])
+        self.assertEqual(lines("shell", "env \\\n python3 \\\n - <<'EOF'\n# a\nEOF\n"), [4])
+
+    def test_a_shell_written_as_a_block_is_read(self):
+        step = "steps:\n  - shell: {}\n      {}\n    run: |\n      a # b\n"
+        self.assertEqual(lines("yaml", step.format(">-", "bash")), [5])
+        self.assertEqual(lines("yaml", step.format("|", "python")), [])
+
+    def test_writing_a_docstring_is_not_reading_it(self):
+        self.assertEqual(lines("python", "'a'\nclass A:\n    'b'\n    __doc__ = 'c'\nA.__doc__ = 'd'\n"), [1, 3])
+        self.assertEqual(lines("python", "class A:\n    'b'\n    __doc__ += 'c'\n"), [])
+
+    def test_removing_many_comments_from_one_line_stays_fast(self):
+        start = time.monotonic()
+        stripped("css", ".a/**/.b{c:d}" * 20000)
+        self.assertLess(time.monotonic() - start, 10)
+
+    def test_a_quoted_sign_after_a_heredoc_is_not_a_redirection(self):
+        body = "\n# a\nEOF\n"
+        for rest in ("'a<b'", '"a<b"', "a\\<b", "'a;b' 'c<d'", '"a\\"<b"', "$(cat </dev/null)", '"$(cat < a)"', "`cat < a`", "<(cat < a)", "$'a\\'<b'"):
+            self.assertEqual(lines("shell", "python3 - <<'EOF' " + rest + body), [2], rest)
+        for rest in ("'a' < b", "'a;b' < c", "'a'<b", "\\\n < b", "$(cat < a) < b"):
+            found = lines("shell", "python3 - <<'EOF' " + rest + body)
+            self.assertEqual(found, [], rest)
+
+    def test_a_default_export_may_be_an_object(self):
+        self.assertEqual(lines("script", 'export default {} / /[//]/.test("/");\n'), [])
+        self.assertEqual(lines("script", "export default {} / 2; // a\n"), [1])
+        self.assertEqual(lines("script", "export default /[//]/;\n// a\n"), [2])
+        for declared in ("function f() {}", "async function () {}", "class A {}"):
+            self.assertEqual(lines("script", f"export default {declared}\n/[//]/.test(a);\n// a\n"), [3], declared)
+        self.assertEqual(lines("script", "export {}\n/[//]/.test(a);\nswitch (a) { default: {} /[//]/.test(a) }\n"), [])
+
+    def test_a_docstring_read_by_name_stays(self):
+        code = "def f():\n    'f'\ndef g():\n    'g'\n"
+        for read in ("getattr(f, '__doc__')", "inspect.getdoc(f)", "getdoc(f)"):
+            self.assertEqual(lines("python", code + read + "\n"), [4], read)
+        for read in ("vars(f)['__doc__']", "attrgetter('__doc__')(f)", "getattr(f(), '__doc__')"):
+            self.assertEqual(lines("python", "'m'\n" + code + read + "\n"), [], read)
+        for other in ("setattr(f, '__doc__', 'a')", "hasattr(f, '__doc__')", "getattr(f, 'a')"):
+            self.assertEqual(lines("python", code + other + "\n"), [2, 4], other)
+
+    def test_a_comment_after_a_heredoc_is_not_a_redirection(self):
+        self.assertEqual(lines("shell", "python3 - <<'EOF' # don't < a\n# b\nEOF\n"), [1, 2])
+
+    def test_a_redirection_of_the_next_command_is_not_the_heredocs(self):
+        for rest in ("&& cat < a", "& cat < a", "|| cat < a", "; cat < a", "| cat < a", "2>&1 && cat < a", "&> b && cat < a"):
+            self.assertEqual(lines("shell", f"python3 - <<'EOF' {rest}\n# b\nEOF\n"), [2], rest)
+        self.assertEqual(lines("shell", "(python3 - <<'EOF') < a\n# b\nEOF\n"), [2])
+        for rest in ("2>&1 < a", "&> b < a", ">& b < a"):
+            self.assertEqual(lines("shell", f"python3 - <<'EOF' {rest}\n# b\nEOF\n"), [], rest)
+
+    def test_an_awk_line_may_continue_anywhere(self):
+        self.assertEqual(lines("shell", "awk 'BEGIN { print (\"ab\" ~ /a\\\nb/) # a\n}'\n"), [2])
+        self.assertEqual(lines("shell", "awk '/[a\\\n#]/ # a\n'\n"), [2])
+        self.assertEqual(lines("shell", "awk '{ a = b \\\n / c; d = \"/\" } # a\n'\n"), [2])
+
+    def test_a_dockerfile_shell_decides_how_run_is_read(self):
+        with self.assertRaises(lint.LexError):
+            lines("dockerfile", "FROM a\nSHELL [\"python3\", \"-c\"]\nRUN print('it\\'s # a')\n")
+        self.assertEqual(lines("dockerfile", 'FROM a\nSHELL ["/bin/bash", "-c"]\nrun a # b\n'), [3])
+
+    def test_docstrings_that_doctest_runs_stay(self):
+        code = "def f():\n    'a >>> 1'\ndef g():\n    'b'\n"
+        self.assertEqual(lines("python", "import doctest\n" + code), [5])
+        self.assertEqual(lines("python", "from doctest import testmod\n" + code), [5])
+        self.assertEqual(lines("python", code), [2, 4])
+
+    def test_a_css_url_may_escape_a_parenthesis(self):
+        self.assertEqual(lines("css", "a { background: url(b\\)/*c*/); }\n/* d */\n"), [2])
+
+    def test_a_script_name_may_hold_any_letter(self):
+        for name in ("a\u0301", "\\u0061", "\\u{61}b", "\u2118", "a\u200d"):
+            self.assertEqual(lines("script", f'a({name} / /[//]/.test("/"));\n{name}: /[//]/;\n// b\n'), [3], name)
+
+    def test_a_word_goes_on_after_a_process_substitution(self):
+        self.assertEqual(lines("shell", "a <(b)#c\na >(b # c\n)#d\na < <(b) # c\n"), [2, 4])
+
+    def test_what_comes_before_a_program_may_take_many_forms(self):
+        for before in (
+            "coproc w { ", "coproc ", "A= ", "A= B=c ", "A+=b ", "A[1]=b ", "A=$(b c) ", "A=`b c` ", 'A="b $(c "d")" ',
+            "env 'A=b' ", "env A= ", "$B/", "${B}/bin/", "> $(b c) ",
+        ):
+            self.assertEqual(lines("shell", before + "python3 - <<'EOF'\n# a\nEOF\n"), [2], before)
+            self.assertEqual(lines("shell", before + "awk '\n# a\n'\n"), [2], before)
+        self.assertEqual(lines("shell", "\"$B/python3\" - <<'EOF'\n# a\nEOF\n"), [2])
+        for before in ("a ", "coproc w ", "$"):
+            self.assertEqual(lines("shell", before + "python3 - <<'EOF'\n# a\nEOF\n"), [], before)
+
+    def test_a_line_break_ends_a_return(self):
+        for gap in ("\n", " \n", " /*\n*/", " /* b */ \n", " // b\n"):
+            code = f"function f() {{ return{gap}{{}} /[//]/.test(a);\n}}\n// c\n"
+            self.assertEqual(lines("script", code)[-1], code.count("\n"), gap)
+            self.assertEqual(len(lines("script", code)), 1 + gap.count("/*") + gap.count("//"), gap)
+        self.assertEqual(lines("script", "function f() { return {} / 2; // a\n}\n"), [1])
+        self.assertEqual(lines("script", "function f() { return /* a */ {} / 2; }\n"), [1])
+        self.assertEqual(lines("script", "returned\n/ 2; // a\nb.return\n/ 2;\n"), [2])
+
+    def test_a_css_name_may_hold_a_nonbreaking_space(self):
+        self.assertEqual(stripped("css", ".a\u00a0123/**/.b{}\n"), ".a\u00a0123.b{}\n")
+        self.assertEqual(stripped("css", ".a\u00a0/**/b{}\n"), ".a\u00a0 b{}\n")
+        self.assertEqual(lines("css", "a{b:url(\u00a0/*c*/)}\n"), [])
+
+    def test_a_workflow_shell_may_be_a_path(self):
+        step = "steps:\n  - shell: {}\n    run: |\n      a # b\n"
+        for shell in ("/bin/bash -e {0}", "/usr/bin/env bash {0}", "'/bin/sh {0}'"):
+            self.assertEqual(lines("yaml", step.format(shell)), [4], shell)
+        for shell in ("/usr/bin/python3 {0}", "/bin/bash.py {0}", "/usr/bin/env python3 {0}"):
+            self.assertEqual(lines("yaml", step.format(shell)), [], shell)
+
+    def test_a_css_hex_escape_may_end_at_a_windows_line_break(self):
+        self.assertEqual(stripped("css", ".a\\31\r\n123/**/.b{}\n"), ".a\\31\r\n123.b{}\n")
+        self.assertEqual(stripped("css", ".a\\31\r\n/**/.b{}\n"), ".a\\31\r\n.b{}\n")
+
+    def test_a_dockerfile_instruction_may_span_lines(self):
+        self.assertEqual(lines("dockerfile", 'FROM a\nSHELL [\\\n"/bin/sh", "-c"]\nRUN a # b\n'), [4])
+        self.assertEqual(lines("dockerfile", 'FROM a\nRUN \\\n  ["a", " # b"]\n'), [])
+        self.assertEqual(lines("dockerfile", 'FROM a\nRUN --b=c \\\n  --d=e \\\n  ["a", " # b"]\n'), [])
+
+    def test_awk_division_after_a_value_is_not_a_regex(self):
+        self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
+
+    def test_a_step_that_names_bash_is_still_read(self):
+        self.assertEqual(lines("yaml", "steps:\n  - shell: bash -e {0}\n    run: |\n      a # b\n"), [4])
+
+    def test_the_removal_keeps_every_other_character(self):
+        self.assertEqual(stripped("script", "/* a */ f('b\0\ue000c');\n"), " f('b\0\ue000c');\n")
+
+    def test_css_tokens_stay_apart_and_selectors_stay_together(self):
+        for before, after in {
+            "a { b: 1/**/.5; }": "a { b: 1 .5; }",
+            "a { b: 1/* c *//* d */.5; }": "a { b: 1 .5; }",
+            f".a{'1' * 60}/**/.b {{ c: d }}": f".a{'1' * 60}.b {{ c: d }}",
+            ".a\\31 123/**/.b { c: d }": ".a\\31 123.b { c: d }",
+            ".a\\31 /**/.b { c: d }": ".a\\31 .b { c: d }",
+            ".a\\31 /**/ .b { c: d }": ".a\\31  .b { c: d }",
+            ".a\\31/**/ .b { c: d }": ".a\\31  .b { c: d }",
+            ".a\\31 /**/\n.b { c: d }": ".a\\31 \n.b { c: d }",
+            "a { b: \\31 /**/2; }": "a { b: \\31  2; }",
+            ".a\\+/**/.b { c: d }": ".a\\+.b { c: d }",
+            ".a\\,12/**/.b { c: d }": ".a\\,12.b { c: d }",
+            "a { b: 1/**/%; }": "a { b: 1 %; }",
+            "a { b: c/**/(d); }": "a { b: c (d); }",
+            "a { b: +/**/5; }": "a { b: + 5; }",
+            ".a1/**/.b { c: d }": ".a1.b { c: d }",
+            ".a/**/:not(b) { c: d }": ".a:not(b) { c: d }",
+        }.items():
+            self.assertEqual(stripped("css", before + "\n"), after + "\n")
+
+    def test_a_line_break_before_a_comment_still_counts(self):
+        self.assertEqual(stripped("script", "a()\n/* b */ !/[/*c*/]/.test(d);\n"), "a()\n !/[/*c*/]/.test(d);\n")
+
+    def test_a_verbose_regex_comment_continues_past_an_escaped_line_break(self):
+        before = 'P = re.compile(r"""(?x)a # b\\\nc\n(?#\\)#)d""")\n'
+        self.assertEqual(stripped("python", before), 'P = re.compile(r"""(?x)a\n(?#\\)#)d""")\n')
+
+    def test_a_dockerfile_with_another_escape_character_is_not_read(self):
+        with self.assertRaises(lint.LexError):
+            lines("dockerfile", "# syntax=a\n# escape=`\nFROM a\nLABEL b=c `\n  d=e\n")
+
+    def test_each_step_is_read_in_its_own_shell(self):
+        steps = "steps:\n  - run: |\n      a # b\n    shell: {}\n  - name: c\n    run: |\n      d # e\n"
+        self.assertEqual(lines("yaml", steps.format("python")), [7])
+        self.assertEqual(lines("yaml", "defaults:\n  run:\n    shell: pwsh\n" + steps.format("bash")), [6])
+        self.assertEqual(lines("yaml", "defaults: { run: { shell: pwsh } }\n" + steps.format("sh")), [4])
+
+    def test_a_default_shell_reaches_only_its_own_job(self):
+        def job(name, default="", runner="ubuntu-latest"):
+            return f"  {name}:\n    runs-on: {runner}\n{default}    steps:\n      - run: |\n          a # b\n"
+        python = "    defaults:\n      run:\n        shell: python\n"
+        bash = python.replace("python", "bash")
+        self.assertEqual(lines("yaml", "jobs:\n" + job("a", python) + job("c")), [14])
+        self.assertEqual(lines("yaml", "jobs:\n" + job("c") + job("a", python)), [6])
+        self.assertEqual(lines("yaml", "defaults:\n  run:\n    shell: pwsh\njobs:\n" + job("a") + job("c", bash)), [17])
+        self.assertEqual(lines("yaml", "jobs:\n" + job("a", runner="windows-latest") + job("c", bash, "windows-latest")), [14])
+        two = "steps:\n  - run: |\n      a # b\n  - shell: python\n    run: |\n      d # e\n"
+        self.assertEqual(lines("yaml", two), [3])
+
+    def test_a_program_behind_a_wrapper_with_options_is_read(self):
+        for command in ("env -i python3", "/usr/bin/env -u A B=c python3", "sudo -u a -E python3", "time -p python3", "nice -n 5 python3 -"):
+            self.assertEqual(lines("shell", f"{command} <<'EOF'\n# a\nEOF\n"), [2])
+        self.assertEqual(lines("shell", "env -u python3 cat <<'EOF'\n# a\nEOF\n"), [])
+
     def test_a_dockerfile_with_a_heredoc_is_not_read(self):
         with self.assertRaises(lint.LexError):
             lines("dockerfile", "FROM a\nCOPY <<EOF /b\n# c\nEOF\n")
@@ -293,6 +552,10 @@ class Removal(unittest.TestCase):
     def test_a_heredoc_delimiter_that_cannot_be_read_is_refused(self):
         with self.assertRaises(lint.LexError):
             lines("shell", "cat <<$'a'\n# b\na\n")
+
+    def test_a_comment_where_spaces_count_takes_nothing_else(self):
+        self.assertEqual(stripped("markup", "<pre>a\n<!-- b -->\nc <!-- d --> e</pre>\n"), "<pre>a\n\nc  e</pre>\n")
+        self.assertEqual(stripped("markup", "<p>a\n<!-- b -->\nc</p>\n"), "<p>a\nc</p>\n")
 
     def test_an_escaped_space_before_a_comment_stays(self):
         self.assertEqual(stripped("shell", "echo a\\  # b\necho c\\\\  # d\n"), "echo a\\ \necho c\\\\\n")
@@ -365,6 +628,13 @@ class Tree(unittest.TestCase):
                 with mock.patch.object(lint, "without", return_value=broken):
                     self.assertEqual(lint.main(["--fix", str(f)]), 1)
             self.assertEqual(f.read_text(encoding="utf-8"), "a = 1  # b\n")
+
+    def test_a_directory_here_is_read_without_the_files_git_ignores(self):
+        ignored = lint.HERE / "__pycache__" / "probe.pyc"
+        ignored.parent.mkdir(exist_ok=True)
+        ignored.write_bytes(b"")
+        self.addCleanup(ignored.unlink)
+        self.assertEqual(lint.main([str(lint.HERE)]), 0)
 
     def test_a_target_directory_is_skipped(self):
         with tempfile.TemporaryDirectory() as d:

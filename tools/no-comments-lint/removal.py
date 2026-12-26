@@ -3,15 +3,25 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 from __future__ import annotations
 
+import re
+
 from languages import Comment
 
 OPENERS = ("{", "[", "(", ":")
 CLOSERS = ("}", "]", ")")
 NEVER_JOINS = "()[]{},;"
+CSS_NAME_END = re.compile(r"(?:[\w-]|[^\x00-\x7f]|\\[^\n])$")
+CSS_NUMBER_END = re.compile(r"(?:^|[^\w\\#.\x80-\U0010ffff-])[+-]?(?:\d*\.)?\d+$")
+CSS_LOOK_BACK = 1000
+SPACE = " \t\n\r\f\v"
+CSS_ESCAPE = re.compile(r"\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\n\r\f])?|[^\n])")
+CSS_HEX_END = re.compile(r"(?<!\\)(?:\\\\)*\\[0-9a-fA-F]{1,6}(\r\n|[ \t\n\r\f]|)$")
+CSS_NAME_START = re.compile(r"[\w\\-]|[^\x00-\x7f]")
+CSS_PAIR = re.compile(r"[#@][\w\\-]|[.+]\d|\+\.|/\*|[|~^$*]=|\|\|")
 
 
 def _blank(line: str) -> bool:
-    return not line.strip()
+    return not line.strip(SPACE)
 
 
 def _ends_a_statement(src: str, c: Comment) -> bool:
@@ -22,38 +32,61 @@ def _ends_a_statement(src: str, c: Comment) -> bool:
     return not _blank(before) and not _blank(after)
 
 
-def _joins(before: str, after: str, lang: str) -> bool:
-    if not before.strip() or not after.strip() or lang == "markup":
+def _css_before(src: str, end: int) -> str:
+    text = CSS_ESCAPE.sub("x", src[max(0, end - CSS_LOOK_BACK):end])
+    return re.split(r"[ \t\n\r\f()\[\]{},;]", text)[-1]
+
+
+def _joins_css(before: str, after: str) -> bool:
+    if CSS_NAME_END.search(before) and (CSS_NAME_START.match(after) or after in "%(+"):
+        return True
+    if after == "." and CSS_NUMBER_END.search(before):
+        return True
+    return bool(CSS_PAIR.match(before[-1] + after))
+
+
+def _joins(src: str, start: int, end: int, lang: str) -> bool:
+    before, after = src[start - 1:start], src[end:end + 1]
+    if lang == "css":
+        before = _css_before(src, start)
+    if not before.strip(SPACE) or not after.strip(SPACE) or lang == "markup":
         return False
     if lang == "css":
-        return all(c.isalnum() or c in "_-" for c in (before, after))
+        return _joins_css(before, after)
     return before not in NEVER_JOINS and after not in NEVER_JOINS
 
 
 def _trimmed(text: str) -> str:
-    kept = text.rstrip()
+    kept = text.rstrip(SPACE)
     slashes = len(kept) - len(kept.rstrip("\\"))
-    return text[: len(kept) + slashes % 2]
+    return text[: len(kept) + (slashes % 2 or bool(CSS_HEX_END.search(kept)))]
 
 
 def without(src: str, bad: list[Comment]) -> str:
-    gone = "\0"
-    out, at = [], 0
+    gone = next(c for c in map(chr, range(0xE000, 0xF900)) if c not in src)
+    out, at, left = [], 0, 0
     for c in sorted(bad, key=lambda c: (c.start, -c.end)):
         if c.start < at:
             continue
+        if c.start > at or not at:
+            left = c.start
         out.append(src[at:c.start])
+        hex_end = CSS_HEX_END.search(src[max(0, c.start - 40):c.start])
+        if c.exact:
+            at = c.end
+            continue
         if c.leaves:
-            out.append(c.leaves if c.leaves.strip() else gone + c.leaves)
+            out.append(c.leaves if c.leaves.strip(SPACE) else gone + c.leaves)
         elif _ends_a_statement(src, c):
             out.append(gone + "\n")
-        elif src[c.start - 1:c.start] == " " == src[c.end:c.end + 1]:
+        elif src[c.start - 1:c.start] == " " == src[c.end:c.end + 1] and not (c.lang == "css" and hex_end):
             out.append(gone)
             at = c.end + 1
             continue
         else:
-            joins = _joins(src[c.start - 1:c.start], src[c.end:c.end + 1], c.lang)
-            out.append(gone + (" " if joins else ""))
+            joins = _joins(src, left, c.end, c.lang)
+            bare = c.lang == "css" and hex_end and not hex_end[1] and (joins or src[c.end:c.end + 1] in tuple(SPACE))
+            out.append((" " if bare else "") + gone + (" " if joins else ""))
         at = c.end
     out.append(src[at:])
     lines = "".join(out).split("\n")
@@ -66,12 +99,12 @@ def without(src: str, bad: list[Comment]) -> str:
                 dropped = True
                 continue
             head, _, tail = line.rpartition(gone)
-            line = head.replace(gone, "") + tail if tail.strip() else _trimmed(head.replace(gone, ""))
+            line = head.replace(gone, "") + tail if tail.strip(SPACE) else _trimmed(head.replace(gone, ""))
         elif dropped and _blank(line):
-            if not kept or _blank(kept[-1]) or kept[-1].rstrip().endswith(OPENERS):
+            if not kept or _blank(kept[-1]) or kept[-1].rstrip(SPACE).endswith(OPENERS):
                 continue
         elif dropped:
-            if line.lstrip().startswith(CLOSERS):
+            if line.lstrip(SPACE).startswith(CLOSERS):
                 while kept and _blank(kept[-1]):
                     kept.pop()
             dropped = False

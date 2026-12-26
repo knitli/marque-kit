@@ -48,7 +48,7 @@ SPDX_LINE = re.compile(r"SPDX-[A-Za-z-]+: \S.*")
 MARKS = re.compile(r"^[ \t]*(?:#+|//+|/\*+|<!--|--(?!>)|/-(?!/)|;+|\*(?!/))?[ \t]*(.*?)[ \t]*(?:\*/|-->|-/)?[ \t]*$")
 SPELLING = r"spellchecker:(?:on|off|disable-line|ignore-next-line)(?=[ \t\r]*$)"
 DIRECTIVES = {
-    "dockerfile": re.compile(r"# syntax=\S+$"),
+    "dockerfile": re.compile(r"#[ \t]*(?i:syntax|escape|check)[ \t]*=[ \t]*\S+[ \t\r]*$"),
     "python": re.compile(rf"# (?:noqa: [A-Z]+\d+(?:, ?[A-Z]+\d+)*|{SPELLING})"),
     "rust": re.compile(r"// spellchecker:(?:on|off|disable-line)(?=[ \t\r]*$)"),
     "script": re.compile(
