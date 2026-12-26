@@ -432,6 +432,17 @@ class Removal(unittest.TestCase):
     def test_a_word_goes_on_after_a_process_substitution(self):
         self.assertEqual(lines("shell", "a <(b)#c\na >(b # c\n)#d\na < <(b) # c\n"), [2, 4])
 
+    def test_what_comes_before_a_program_may_take_many_forms(self):
+        for before in (
+            "coproc w { ", "coproc ", "A= ", "A= B=c ", "A+=b ", "A[1]=b ", "A=$(b c) ", "A=`b c` ", 'A="b $(c "d")" ',
+            "env 'A=b' ", "env A= ", "$B/", "${B}/bin/", "> $(b c) ",
+        ):
+            self.assertEqual(lines("shell", before + "python3 - <<'EOF'\n# a\nEOF\n"), [2], before)
+            self.assertEqual(lines("shell", before + "awk '\n# a\n'\n"), [2], before)
+        self.assertEqual(lines("shell", "\"$B/python3\" - <<'EOF'\n# a\nEOF\n"), [2])
+        for before in ("a ", "coproc w ", "$"):
+            self.assertEqual(lines("shell", before + "python3 - <<'EOF'\n# a\nEOF\n"), [], before)
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

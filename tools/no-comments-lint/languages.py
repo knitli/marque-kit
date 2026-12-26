@@ -319,7 +319,7 @@ WRAPPERS = "|".join(
     }.items()
 )
 REDIRECT = rf"(?:\d*|&)(?:>>|>\||[<>]&|<>|>|<(?!<))\s*{SHELL_WORD}"
-STARTS = rf"\s*(?:(?:{REDIRECT}|function\s+[^\s(){{}}]+\s+{{|coproc|if|then|else|elif|do|while|until|!|{{|(?:[\w./~-]*/)?(?:{WRAPPERS})|\w+={SHELL_WORD})\s+)*(?:[\w./~-]*/)?"
+STARTS = rf"\s*(?:(?:{REDIRECT}|function\s+[^\s(){{}}]+\s+{{|coproc(?:\s+\w+(?=\s+{{))?|if|then|else|elif|do|while|until|!|{{|(?:[\w./~-]*/)?(?:{WRAPPERS})|\w+(?:\[[^\]\s]*\])?\+?=(?:{SHELL_WORD})?)\s+)*(?:[\w./~-]*/)?"
 RUNS_PYTHON = re.compile(rf"{STARTS}python[\d.]*(?:\s+-(?:[WX]\s*\S+|[a-bd-ln-zA-Z]+))*(?:\s+-(?=\s|$)|{NO_MORE_WORDS})")
 RUNS_SHELL = re.compile(
     rf"{STARTS}(?:sh|bash|dash|zsh|ksh)(?:\s+(?:-{PLAIN_FLAG}*o\s+\w+|-{PLAIN_FLAG}+|--[\w-]+))*"
@@ -331,6 +331,7 @@ AWK = re.compile(rf"{STARTS}[gmn]?awk(?:\s+-[Fv]\s*{SHELL_WORD})*\s+$")
 GLOB = re.compile(r"[@?*+!]\([^()\s'\"`$\\]*\)")
 REGEX_OPERAND = re.compile(r"=~[ \t]+(?:(?!&&)\S)*$")
 OTHER_INPUT = re.compile(r"(?<![^\s;|&()])(?:0*[1-9]\d*|\{\w+\})$")
+PLAIN_QUOTE = re.compile(r"""["'](?!\d+["'])([\w./=:+$-]+)["']""")
 LATER_INPUT = re.compile(r"(?<![\d<}])0?<(?!\()")
 SHELL_BREAK = " \t\n;&|()<>"
 
@@ -507,7 +508,7 @@ class _Shell:
         s = self.s
         return s[i] in "\n;|()" or (s[i] == "&" and s[i - 1] not in "<>" and s[i + 1:i + 2] != ">")
 
-    def outline(self, i: int, end: int) -> tuple[str, int]:
+    def outline(self, i: int, end: int) -> str:
         s, found, heredocs = self.s, self.found[:], self.heredocs[:]
         text = ""
         while i < end and not self.ends_command(i):
@@ -531,9 +532,12 @@ class _Shell:
             else:
                 text, i = text + s[i], i + 1
                 continue
-            text += "" if s[start:i] == "\\\n" else "q"
+            if s[start:i] == "\\\n":
+                continue
+            plain = PLAIN_QUOTE.fullmatch(s, start, i)
+            text += plain[1].replace("$", "q") if plain else "q"
         self.found, self.heredocs = found, heredocs
-        return text, i
+        return text
 
     def commands(self, i: int, closer: str = "") -> int:
         outer, self.heredocs = self.heredocs, []
@@ -601,9 +605,9 @@ class _Shell:
                     m = HEREDOC.match(s, i)
                     if not m:
                         raise LexError("heredoc with a delimiter this reader does not know")
-                    after, stop = self.outline(m.end(), n)
-                    is_input = not OTHER_INPUT.search(self.outline(command, i)[0]) and not LATER_INPUT.search(after)
-                    reader = (s[command:i] + s[m.end():stop]).replace("\\\n", "") if is_input else ""
+                    before, after = self.outline(command, i), self.outline(m.end(), n)
+                    is_input = not OTHER_INPUT.search(before) and not LATER_INPUT.search(after)
+                    reader = before + after if is_input else ""
                     delimiter = QUOTING.sub(lambda q: q[1] or q[2] or q[3] or "", m[2])
                     self.heredocs.append((delimiter, bool(m[1]), reader, not QUOTING.search(m[2])))
                     i = m.end()
@@ -622,7 +626,7 @@ class _Shell:
                 after = end
                 while s.startswith("\\\n", after):
                     after += 2
-                if s[after:after + 1] in SHELL_BREAK and AWK.match(s[command:i].replace("\\\n", "")):
+                if s[after:after + 1] in SHELL_BREAK and AWK.match(self.outline(command, i)):
                     try:
                         self.found.extend(_shift(awk(s[i + 1:end - 1]), i + 1))
                     except LexError:
