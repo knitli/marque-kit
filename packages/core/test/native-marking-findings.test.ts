@@ -231,6 +231,25 @@ void test('an owner beside FGI, a compartment off the published list and WAIVED 
   }
 });
 
+void test('a name that is itself a marking word needs a person and holds the document', () => {
+  const says = '`GBR` is a country code, so it cannot also be the name of a program, compartment or subcompartment.';
+  const text = edited('wrong-markings', (w) => {
+    const row = w.items.find((f: { template: string }) => f.template === 'release_lists_differ');
+    Object.assign(row, {
+      template: 'name_not_allowed',
+      facts: { name: row.anchor.span, cause: 'country' },
+      says: { text: says },
+    });
+  });
+  const row = read(text).items.find((f) => f.template === 'name_not_allowed')!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'error');
+  assert.deepEqual(row.attention, { outcome: 'needs_fact', needs_person: 'required', blocks: 'finalize' });
+  assert.deepEqual(row.facts.name, row.anchor.span);
+  assert.equal(row.facts.cause, 'country');
+  assert.equal(row.says.text, says);
+});
+
 void test('findings about a page and its banner line are read in the banner lane', () => {
   for (const template of [
     'no_banner_at_edge',
