@@ -36,11 +36,11 @@ SUFFIXES = {
     ".yml": "yaml",
 }
 NAMES = {
-    ".dockerignore": "hash-lines",
+    ".dockerignore": "patterns",
     ".gitattributes": "hash-lines",
-    ".gitignore": "hash-lines",
-    ".mailmap": "hash-lines",
-    "CODEOWNERS": "hash-lines",
+    ".gitignore": "patterns",
+    ".mailmap": "patterns",
+    "CODEOWNERS": "patterns",
     "Dockerfile": "dockerfile",
 }
 

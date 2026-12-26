@@ -163,6 +163,8 @@ class OtherLanguagesFail(unittest.TestCase):
         ("lean", "/-- doc -/\ndef a := 1 -- note\n", [1, 2]),
         ("pkl", "a = 1 // note\n/// doc\nb = 2\n", [1, 2]),
         ("hash-lines", "# note\n*.log\n", [1]),
+        ("patterns", "# note\n*.log\n", [1]),
+        ("shell", "awk -F'\\t' -v a=\"$1\" -v b='#' '\n# c\n{ print }'\n", [2]),
     )
 
     def test_each_comment_is_found(self):
@@ -217,7 +219,9 @@ class OtherLanguagesPass(unittest.TestCase):
         ("dockerfile", "# syntax=docker/dockerfile:1\n" + LICENSE_HASH + "FROM a\nRUN echo '# a'\n"),
         ("lean", "def a := \"-- b\"\ndef c := 'd'\ndef x' := 1\n"),
         ("pkl", 'a = "https://b"\nc = #"//"#\n'),
-        ("hash-lines", "\\#a\n*.log\n"),
+        ("patterns", "\\#a\n #b\n*.log\n"),
+        ("shell", "awk -v a='# b' 'BEGIN { print a }'\nawk -F '#' -f a.awk '# b'\n"),
+        ("css", ".a { background: URL(https://b/c/*d*/e.png) }\n"),
     )
 
     def test_none_of_these_is_a_comment(self):

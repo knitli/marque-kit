@@ -87,6 +87,10 @@ def hash_lines(s: str) -> Found:
     return [Comment(m.start(1), m.end(1), "line comment", "hash-lines") for m in re.finditer(r"^[ \t]*(#[^\n]*)", s, re.M)]
 
 
+def patterns(s: str) -> Found:
+    return [Comment(m.start(), m.end(), "line comment", "patterns") for m in re.finditer(r"^#[^\n]*", s, re.M)]
+
+
 VERBOSE = re.compile(r"(?i:([bru]*)(\"{3}|'{3}|[\"']))\(\?[a-wyz]*x[a-z]*\)")
 
 
@@ -196,7 +200,8 @@ RUNS_PYTHON = re.compile(r"(?:^|[\s/])python[\d.]*(?=\s|$)")
 RUNS_SHELL = re.compile(r"(?:^|[\s/])(?:sh|bash|dash|zsh|ksh)(?=\s|$)")
 PRINTS = re.compile(r"\s*(?:cat|echo|printf|tee|read)\b")
 WRITES = re.compile(r"(?<![0-9&])1?>>?(?!&)")
-AWK = re.compile(r"\bawk\b[^|;']*$")
+SHELL_WORD = r"""(?:'[^']*'|"[^"]*"|\\.|[^\s'"\\|;&])+"""
+AWK = re.compile(rf"(?<![\w.-])[gmn]?awk(?:\s+-[Fv]\s*{SHELL_WORD})*\s+$")
 SHELL_BREAK = " \t\n;&|()<>"
 
 
@@ -472,7 +477,7 @@ BLOCK_SCALAR = re.compile(r"(?:^|[ \t])[|>][+-]?[1-9]?[+-]?[ \t]*(?:#[^\n]*)?$")
 EXPLICIT_INDENT = re.compile(r"[|>][+-]?([1-9])[+-]?$")
 ITEM_KEY = re.compile(r"[ ]*(?:-[ ]+)*(?=[^ -][^#]*:[ ])")
 INNER_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?(run|exclude_paths):[ \t]")
-INNER_LANGUAGE = {"run": "shell", "exclude_paths": "hash-lines"}
+INNER_LANGUAGE = {"run": "shell", "exclude_paths": "patterns"}
 
 
 def _yaml_code_end(s: str, i: int, end: int, found: Found) -> tuple[int, int]:
@@ -661,7 +666,7 @@ def css(s: str) -> Found:
             i = j
         elif s[i] in "\"'":
             i = _quoted(s, i, s[i])
-        elif m := re.compile(r"url\(\s*[^\"'\s)][^)]*\)").match(s, i):
+        elif m := re.compile(r"(?i:url)\(\s*[^\"'\s)][^)]*\)").match(s, i):
             i = m.end()
         else:
             i += 1
@@ -822,6 +827,7 @@ READERS = {
     "css": css,
     "dockerfile": dockerfile,
     "hash-lines": hash_lines,
+    "patterns": patterns,
     "json": json,
     "lean": lean,
     "markup": markup,
