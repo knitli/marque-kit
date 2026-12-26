@@ -266,6 +266,29 @@ void test('findings about a page and its banner line are read in the banner lane
   }
 });
 
+void test('program names the engine cannot match are a note on the banner line that holds nothing', () => {
+  const says =
+    'the portions on this page carry SAR-XY, and this banner line carries SAR-BUTTER POPCORN. marque cannot tell whether they are the same program.';
+  const text = edited('release-lists', (w) => {
+    const row = w.items.find((f: { lane: string }) => f.lane === 'banner');
+    Object.assign(row, {
+      template: 'programs_not_matched',
+      severity: 'info',
+      attention: { outcome: 'needs_fact', needs_person: 'optional', blocks: 'never' },
+      facts: { banner: row.anchor.span, written: ['SAR-BUTTER POPCORN'], held: ['SAR-XY'] },
+      says: { text: says },
+      asks: null,
+    });
+  });
+  const row = read(text).items.find((f) => f.template === 'programs_not_matched')!;
+  assert.equal(row.lane, 'banner');
+  assert.equal(row.severity, 'info');
+  assert.deepEqual(row.attention, { outcome: 'needs_fact', needs_person: 'optional', blocks: 'never' });
+  assert.deepEqual(row.facts.written, ['SAR-BUTTER POPCORN']);
+  assert.deepEqual(row.facts.held, ['SAR-XY']);
+  assert.equal(row.says.text, says);
+});
+
 void test('a banner line whose release could not be checked is a warning that holds the document', () => {
   const rows = read(raw('release-not-compared')).items.filter((f) => f.template === 'release_not_compared');
   assert.equal(rows.length, 2, 'one for the line at the top of the page and one for the line at the bottom');
