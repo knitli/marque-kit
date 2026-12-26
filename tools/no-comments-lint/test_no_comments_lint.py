@@ -379,6 +379,23 @@ class Removal(unittest.TestCase):
             found = lines("shell", "python3 - <<'EOF' " + rest + body)
             self.assertEqual(found, [], rest)
 
+    def test_a_default_export_may_be_an_object(self):
+        self.assertEqual(lines("script", 'export default {} / /[//]/.test("/");\n'), [])
+        self.assertEqual(lines("script", "export default {} / 2; // a\n"), [1])
+        self.assertEqual(lines("script", "export default /[//]/;\n// a\n"), [2])
+        for declared in ("function f() {}", "async function () {}", "class A {}"):
+            self.assertEqual(lines("script", f"export default {declared}\n/[//]/.test(a);\n// a\n"), [3], declared)
+        self.assertEqual(lines("script", "export {}\n/[//]/.test(a);\nswitch (a) { default: {} /[//]/.test(a) }\n"), [])
+
+    def test_a_docstring_read_by_name_stays(self):
+        code = "def f():\n    'f'\ndef g():\n    'g'\n"
+        for read in ("getattr(f, '__doc__')", "inspect.getdoc(f)", "getdoc(f)"):
+            self.assertEqual(lines("python", code + read + "\n"), [4], read)
+        for read in ("vars(f)['__doc__']", "attrgetter('__doc__')(f)", "getattr(f(), '__doc__')"):
+            self.assertEqual(lines("python", "'m'\n" + code + read + "\n"), [], read)
+        for other in ("setattr(f, '__doc__', 'a')", "hasattr(f, '__doc__')", "getattr(f, 'a')"):
+            self.assertEqual(lines("python", code + other + "\n"), [2, 4], other)
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

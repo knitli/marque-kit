@@ -193,16 +193,41 @@ def _reads_own_doc(owner: ast.ClassDef) -> bool:
     return False
 
 
+def _is_doc_name(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and node.value == "__doc__"
+
+
+def _called(node: ast.AST) -> str:
+    if not isinstance(node, ast.Call) or not node.args:
+        return ""
+    return node.func.id if isinstance(node.func, ast.Name) else node.func.attr if isinstance(node.func, ast.Attribute) else ""
+
+
+def _doc_reads(tree: ast.Module) -> list[ast.AST]:
+    reads, named = [], set()
+    for node in ast.walk(tree):
+        call = _called(node)
+        if _reads_doc(node) == "attribute":
+            reads.append((node.target if isinstance(node, ast.AugAssign) else node).value)
+        elif call == "getdoc":
+            reads.append(node.args[0])
+        elif call in ("getattr", "setattr", "hasattr", "delattr") and len(node.args) > 1 and _is_doc_name(node.args[1]):
+            named.add(node.args[1])
+            if call == "getattr":
+                reads.append(node.args[0])
+    return reads + [n for n in ast.walk(tree) if _is_doc_name(n) and n not in named]
+
+
 def _printed_docs(tree: ast.Module) -> set[ast.AST]:
     owners = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
     names = {n.name for n in owners}
     kept = set(tree.body[:1]) if any(_reads_doc(n) == "name" for n in ast.walk(tree)) else set()
     kept.update(o.body[0] for o in owners if isinstance(o, ast.ClassDef) and _reads_own_doc(o))
-    for node in ast.walk(tree):
-        if _reads_doc(node) == "attribute":
-            of = (node.target if isinstance(node, ast.AugAssign) else node).value
-            name = of.id if isinstance(of, ast.Name) else of.attr if isinstance(of, ast.Attribute) else ""
-            kept.update(o.body[0] for o in owners if name not in names or o.name == name)
+    for of in _doc_reads(tree):
+        name = of.id if isinstance(of, ast.Name) else of.attr if isinstance(of, ast.Attribute) else ""
+        kept.update(o.body[0] for o in owners if name not in names or o.name == name)
+        if name in ("", "__main__"):
+            kept.update(tree.body[:1])
     return kept
 
 
@@ -857,6 +882,10 @@ def script(s: str) -> Found:
                 continue
             if last != "." and word in REGEX_AFTER_WORD:
                 last = "keyword"
+            elif last != "." and word == "export":
+                last = "export"
+            elif last == "export" and word == "default":
+                last = "default"
             elif last != "." and word in ("do", "else"):
                 last = "block"
             elif last != "." and word in ("if", "while", "for", "with"):
@@ -877,7 +906,7 @@ def script(s: str) -> Found:
                     cases.pop()
                     closed = ";"
             if c == "{":
-                value = last in OBJECT_AFTER
+                value = last in OBJECT_AFTER or last == "default"
                 if values and values[-1] == len(parens):
                     values.pop()
                     value = True
