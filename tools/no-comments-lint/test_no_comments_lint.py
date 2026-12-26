@@ -679,6 +679,21 @@ class Removal(unittest.TestCase):
     def test_an_xml_processing_instruction_is_not_scanned(self):
         self.assertEqual(lines("markup", "<a><?b c <!--d--> e?></a>\n<!-- f -->\n"), [2])
 
+    def test_a_function_after_an_arrow_is_a_value(self):
+        for made in ("function() {}", "async function() {}", "class {}"):
+            self.assertEqual(lines("script", f'const f = () => {made} / /[//]/.test("/"); // a\n'), [1])
+        self.assertEqual(lines("script", 'const f = () => {}\n/[//]/.test("/"); // a\n'), [2])
+
+    def test_windows_line_ends_in_a_literal_toml_command(self):
+        self.assertEqual(lines("toml", "run = '''\r\necho a\\\r\n#b\r\n'''\r\n"), [])
+        self.assertEqual(
+            stripped("toml", "run = '''\r\necho a\r\n# b\r\nc # d\r\n'''\r\n"), "run = '''\r\necho a\r\nc\r\n'''\r\n"
+        )
+
+    def test_a_heredoc_whose_backslashes_the_outer_shell_reads_is_left_alone(self):
+        self.assertEqual(lines("shell", "bash <<EOF\necho a\\\\ #b\nEOF\n"), [])
+        self.assertEqual(lines("shell", "bash <<'EOF'\necho a\\\\ #b\nEOF\n"), [2])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

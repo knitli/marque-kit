@@ -402,6 +402,9 @@ CASE_END = re.compile(COMMAND_START.pattern + r"(?:case\s[\s\S]*\sin\s+)?")
 DEFAULT_VALUE = re.compile(r"!?(?:\w+|[@*#?$!-])(?:\[[^\]\n]*\])?:?[-=+?]")
 
 
+HEREDOC_ESCAPE = re.compile(r"\\[\\$`\r\n]")
+
+
 class _Shell:
     def __init__(self, s: str) -> None:
         self.s = s
@@ -428,7 +431,7 @@ class _Shell:
         return i
 
     def embedded(self, start: int, end: int, command: str, tabs: bool, expands: bool) -> None:
-        if expands and EXPANDS.search(self.s, start, end):
+        if expands and (EXPANDS.search(self.s, start, end) or HEREDOC_ESCAPE.search(self.s, start, end)):
             return
         first = self.s[start:end].split("\n", 1)[0]
         first = first.lstrip("\t") if tabs else first
@@ -705,6 +708,9 @@ def _toml_command(s: str, i: int, end: int, escapes: bool) -> Found:
                 text.append(chr(int(m[0][2:], 16)))
             else:
                 text.append(TOML_ESCAPED.get(m[0][1], m[0][1]))
+        elif s.startswith("\r\n", i):
+            text.append("\n")
+            i += 2
         else:
             text.append(s[i])
             i += 1
@@ -1036,7 +1042,7 @@ def script(s: str) -> Found:
                 continue
             if word in ("as", "satisfies") and last in ("value", ")", "]", "}"):
                 asserted = len(braces), len(parens)
-            if last in OBJECT_AFTER and word in ("function", "class"):
+            if (last in OBJECT_AFTER or last == "=>") and word in ("function", "class"):
                 values.append(len(parens))
             in_block = not braces or braces[-1] == "block"
             if in_block and last in ("", ";", "{", "block") and word != "case" and (m := LABEL.match(s, i)):
