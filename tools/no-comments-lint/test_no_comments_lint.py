@@ -143,16 +143,14 @@ class OtherLanguagesFail(unittest.TestCase):
         ("shell", "python3 - <<-'PY'\n\tif a:\n\t    b()  # inner\n\tPY\n", [3]),
         ("shell", "cat > a.sh <<'EOF' && b\n#!/bin/sh\n# inner\nEOF\n", [3]),
         ("shell", "x=1 python3 - \\\n  a 2>&1 <<'EOF'\n# inner\nEOF\n", [3]),
-        ("toml", 'run = """\necho \\"a\\" # b \\"c\\"\nd\n"""\n', [2]),
         ("shell", "awk '\n  # inner\n  { print }\n' f\n", [2]),
         ("python", "x = 1  # note\n", [1]),
         ("python", 'def f():\n    """doc"""\n    return 1\n', [2]),
         ("python", 'class A:\n    x = 1\n    """about x"""\n', [3]),
         ("python", 'import re\nP = re.compile(r"""(?ix)\n  # words\n  a""")\n', [3]),
         ("toml", "a = 1 # note\n", [1]),
-        ("toml", 'run = """\necho a\n# note\n"""\n', [3]),
         ("yaml", "a: b # note\n", [1]),
-        ("yaml", "steps:\n  - run: |\n      echo a\n      # note\n    env: b\n", [4]),
+        ("workflow", "steps:\n  - run: |\n      echo a\n      # note\n    env: b\n", [4]),
         ("yaml", f"- uses: a/b@{SHA} # v1.2.3 because\n", [1]),
         ("script", "const a = 1 // note\n", [1]),
         ("script", "/** doc */\nexport const a = `${1 /* in */}`\n", [1, 2]),
@@ -205,7 +203,6 @@ class OtherLanguagesPass(unittest.TestCase):
         ("yaml", '{"b":"c # d", \'e\':\'f # g\'}\n'),
         ("yaml", "- run: >-\n    echo a\n    # b\n    echo c\n"),
         ("markup", '<script type="text/plain">\n// a\n</script>\n<textarea><!-- b --></textarea>\n'),
-        ("toml", 'run = """\necho \\"a # b\\" \\\\\n  c\n"""\n'),
         ("python", "open(u)  # noqa: S310\n"),
         ("toml", LICENSE_HASH + '#:schema https://a/b.json\na = "#"\nb = \'#\'\n'),
         ("yaml", f"- uses: a/b@{SHA} # v1.2.3\n"),
@@ -232,7 +229,7 @@ class OtherLanguagesPass(unittest.TestCase):
         ("script", 'debugger\n/[/*]/.test("/");\nfor (;;) { if (a) continue\n/[/*]/.test(b) }\nc: { break c\n/[/*]/.test(d) }\n'),
         ("lean", "def «a--b» := 1\n#eval «a--b»\ndef «/-» := 2\n"),
         ("script", "console.log(1. / 2, 1..a / 3, 0x1f / 4);\n"),
-        ("yaml", "steps:\n  - run: |\n      print('it\\'s # a')\n    shell: python\n"),
+        ("workflow", "steps:\n  - run: |\n      print('it\\'s # a')\n    shell: python\n"),
         ("script", "f(n! / 2, a[0]! / 3, b()! / 4);\nif (c) !/[/*]/.test(d);\ne\n!/[/*]/.test(g);\n"),
         ("shell", "awk '# a''{ print \"b\" }'\nawk '# a'\"$b\"\n"),
         ("shell", '[[ "a #b" =~ (a #b) && c =~ (d)#||#e && f == @(g|@(h))#i ]]\n'),
@@ -359,8 +356,8 @@ class Removal(unittest.TestCase):
 
     def test_a_shell_written_as_a_block_is_read(self):
         step = "steps:\n  - shell: {}\n      {}\n    run: |\n      a # b\n"
-        self.assertEqual(lines("yaml", step.format(">-", "bash")), [5])
-        self.assertEqual(lines("yaml", step.format("|", "python")), [])
+        self.assertEqual(lines("workflow", step.format(">-", "bash")), [5])
+        self.assertEqual(lines("workflow", step.format("|", "python")), [])
 
     def test_writing_a_docstring_is_not_reading_it(self):
         self.assertEqual(lines("python", "'a'\nclass A:\n    'b'\n    __doc__ = 'c'\nA.__doc__ = 'd'\n"), [1, 3])
@@ -462,9 +459,9 @@ class Removal(unittest.TestCase):
     def test_a_workflow_shell_may_be_a_path(self):
         step = "steps:\n  - shell: {}\n    run: |\n      a # b\n"
         for shell in ("/bin/bash -e {0}", "/usr/bin/env bash {0}", "'/bin/sh {0}'"):
-            self.assertEqual(lines("yaml", step.format(shell)), [4], shell)
+            self.assertEqual(lines("workflow", step.format(shell)), [4], shell)
         for shell in ("/usr/bin/python3 {0}", "/bin/bash.py {0}", "/usr/bin/env python3 {0}"):
-            self.assertEqual(lines("yaml", step.format(shell)), [], shell)
+            self.assertEqual(lines("workflow", step.format(shell)), [], shell)
 
     def test_a_css_hex_escape_may_end_at_a_windows_line_break(self):
         self.assertEqual(stripped("css", ".a\\31\r\n123/**/.b{}\n"), ".a\\31\r\n123.b{}\n")
@@ -517,10 +514,6 @@ class Removal(unittest.TestCase):
         self.assertEqual(lines("shell", "a=$(if b; then case c in d) echo esac ;; e) f ;; esac; fi) # g\n"), [1])
         self.assertEqual(lines("shell", "a=$(case b in esac) # c\n"), [1])
 
-    def test_an_escaped_space_in_a_toml_command_stays(self):
-        source = 'run = """\nprintf a\\\\  # b\n"""\n'
-        self.assertEqual(stripped("toml", source), 'run = """\nprintf a\\\\  \n"""\n')
-
     def test_css_url_may_be_written_with_escapes(self):
         for name in ("u\\72l", "\\75 rl", "\\url", "UR\\00004c\\\n"[:-2]):
             self.assertEqual(lines("css", f"a {{ b: {name}(c/*d*/); }}\n"), [])
@@ -551,15 +544,6 @@ class Removal(unittest.TestCase):
             self.assertEqual(len(lines("script", source)), 1, source)
         self.assertEqual(lines("script", "class A extends class {} {} /[//]/.test(b);\n"), [])
         self.assertEqual(lines("script", "const f = function (): void {} / 2 / 1; // d\n"), [1])
-
-    def test_a_toml_task_may_name_another_shell(self):
-        body = "run = '''\nprint('it\\'s # b')\n'''\n"
-        self.assertEqual(lines("toml", '[a]\nshell = "python3 -c"\n' + body), [])
-        self.assertEqual(lines("toml", "[a]\n" + body + "shell = 'python3 -c'\n"), [])
-        self.assertEqual(lines("toml", "[a]\nrun = '''\n#!/usr/bin/env python3\nc('# b')\n'''\n"), [])
-        run = "run = '''\na # b\n'''\n"
-        self.assertEqual(lines("toml", '[a]\nshell = "bash -c"\n' + run), [4])
-        self.assertEqual(lines("toml", '[a]\nshell = "python3 -c"\n[b]\n' + run), [5])
 
     def test_a_file_that_starts_with_a_byte_order_mark_keeps_it(self):
         with tempfile.TemporaryDirectory() as d:
@@ -640,11 +624,6 @@ class Removal(unittest.TestCase):
             lines("script", 'a(x\ufeff / /[//]/.test("/"));\n')
         self.assertEqual(lines("script", "a('\ufeff'); // b\n"), [1])
 
-    def test_a_shebang_on_the_second_line_of_a_toml_command_stays(self):
-        for quote in ('"""', "'''"):
-            source = f"[tasks.a]\nshell = 'sh -c'\nrun = {quote}\n#!/bin/bash\n# b\nc\n{quote}\n"
-            self.assertEqual(stripped("toml", source), source.replace("# b\n", ""))
-
     def test_python_type_comments_stay(self):
         for kept in ("list[int]", "dict[str, int] | None", "(int, str) -> bool", "(...) -> 'A'", "int, str"):
             source = f"a = b  # type: {kept}\n"
@@ -655,9 +634,6 @@ class Removal(unittest.TestCase):
         for name in ("') ) #b'", '") ) #b"', "\\) \\) #b"):
             self.assertEqual(lines("shell", f"echo $((a[{name}])) # c\n"), [1])
             self.assertEqual(stripped("shell", f"echo $((a[{name}])) # c\n"), f"echo $((a[{name}]))\n")
-
-    def test_a_toml_line_joined_to_the_next_with_windows_line_ends(self):
-        self.assertEqual(lines("toml", 'run = """\r\necho a\\\r\n  #b\r\n"""\r\n'), [])
 
     def test_the_text_of_a_cdata_mark_in_an_html_script_is_read(self):
         page = '<!doctype html><html><script>a("<![CDATA["); // b\n</script></html>'
@@ -686,12 +662,6 @@ class Removal(unittest.TestCase):
             self.assertEqual(lines("script", f'const f = () => {made} / /[//]/.test("/"); // a\n'), [1])
         self.assertEqual(lines("script", 'const f = () => {}\n/[//]/.test("/"); // a\n'), [2])
 
-    def test_windows_line_ends_in_a_literal_toml_command(self):
-        self.assertEqual(lines("toml", "run = '''\r\necho a\\\r\n#b\r\n'''\r\n"), [])
-        self.assertEqual(
-            stripped("toml", "run = '''\r\necho a\r\n# b\r\nc # d\r\n'''\r\n"), "run = '''\r\necho a\r\nc\r\n'''\r\n"
-        )
-
     def test_a_heredoc_whose_backslashes_the_outer_shell_reads_is_left_alone(self):
         self.assertEqual(lines("shell", "bash <<EOF\necho a\\\\ #b\nEOF\n"), [])
         self.assertEqual(lines("shell", "bash <<'EOF'\necho a\\\\ #b\nEOF\n"), [2])
@@ -709,9 +679,9 @@ class Removal(unittest.TestCase):
         self.assertEqual(lines("rust", "fn c() { show!(a, // b\n); if !(d) { /* e */ } }\n"), [1, 2])
 
     def test_windows_line_ends_in_a_yaml_command(self):
-        self.assertEqual(lines("yaml", "- run: |\r\n    echo a\\\r\n    #b\r\n"), [])
+        self.assertEqual(lines("workflow", "steps:\r\n- run: |\r\n    echo a\\\r\n    #b\r\n"), [])
         self.assertEqual(
-            stripped("yaml", "- run: |\r\n    a\r\n    # b\r\n    c # d\r\n"), "- run: |\r\n    a\r\n    c\r\n"
+            stripped("workflow", "steps:\r\n- run: |\r\n    a\r\n    # b\r\n    c # d\r\n"), "steps:\r\n- run: |\r\n    a\r\n    c\r\n"
         )
 
     def test_a_directive_with_several_settings_stays_whole(self):
@@ -723,11 +693,6 @@ class Removal(unittest.TestCase):
         kept = "# shellcheck disable=SC1,SC2 source=a\nb\n"
         self.assertEqual(stripped("shell", kept), kept)
 
-    def test_a_shell_setting_inside_a_toml_command_is_text(self):
-        source = "run = '''\ncat > a <<'EOF'\n[b]\nshell = \"python3 -c\"\nEOF\necho c # d\n'''\n"
-        self.assertEqual(lines("toml", source), [6])
-        self.assertEqual(lines("toml", source + "shell = 'python3 -c'\n"), [])
-
     def test_a_quote_in_a_default_inside_a_removed_pattern(self):
         self.assertEqual(lines("shell", "echo \"${b%${c:-'}'}}\" # d\n"), [1])
         self.assertEqual(lines("shell", "echo \"${b:-${c:-it's}}\" # d\n"), [1])
@@ -737,11 +702,76 @@ class Removal(unittest.TestCase):
             source = f'for (const{gap}of of /[//]/.exec("/")) {{}}\n'
             self.assertEqual(lines("script", source), [1] if "*" in gap else [])
 
+    def test_only_the_regex_module_takes_a_verbose_pattern(self):
+        call = '.sub(r"(?x)#literal", "TOKEN")\n'
+        for kept in (f"import re\nobj.re{call}", f"re = compiled\nre{call}", f"from a import re\nre{call}", f"import regex as re\nre{call}"):
+            self.assertEqual(stripped("python", kept), kept)
+        self.assertEqual(stripped("python", f"import re\nx = re{call}"), 'import re\nx = re.sub(r"(?x)", "TOKEN")\n')
+
+    def test_a_property_named_function_or_class_opens_no_body(self):
+        after = 'function f() {} /[//]/.test("/"); // go\n'
+        for start in ("const o = {a: 1, function: 2}; ", "const o = {a: 1, class /* c */ : 2}; ", 'export {a, class} from "b"; ', 'import {a, class as b} from "c"; '):
+            out = stripped("script", start + after)
+            self.assertTrue(out.endswith('/[//]/.test("/");\n'), out)
+        self.assertEqual(stripped("script", "x = [a, class {} / 2]; // go\n"), "x = [a, class {} / 2];\n")
+
+    def test_an_escaped_quote_in_arithmetic_ends_no_string(self):
+        kept = "printf '%s\\n' $((a[$'a\\') ) #literal']))\n"
+        self.assertEqual(stripped("shell", kept + "# go\n"), kept)
+        with self.assertRaises(lint.LexError):
+            stripped("shell", f'echo "$((a[$\'a\\\') #b\']))"\n')
+
+    def test_text_in_a_toml_setting_is_never_read_as_code(self):
+        for quote in ('"""', "'''"):
+            kept = f"[messages]\nrun = {quote}\n# Run the report\n{quote}\n"
+            self.assertEqual(stripped("toml", kept + "# a\n"), kept)
+
+    def test_a_source_map_reference_stays(self):
+        for kept in ("//# sourceMappingURL=a.js.map", "//# sourceURL=a.js", "/*# sourceMappingURL=a.js.map */"):
+            self.assertEqual(stripped("script", f"a();\n{kept}\n"), f"a();\n{kept}\n")
+        kept = "a { color: red }\n/*# sourceMappingURL=a.css.map */\n"
+        self.assertEqual(stripped("css", kept), kept)
+        self.assertEqual(stripped("script", "a(); //# sourceMappingURL is unset\n"), "a();\n")
+
+    def test_only_a_workflow_step_holds_a_command(self):
+        text = "messages:\n  run: |\n    # Run the report\n"
+        for lang in ("yaml", "workflow"):
+            self.assertEqual(lines(lang, text), [])
+        self.assertEqual(lines("yaml", "steps:\n  - run: |\n      # a\n"), [])
+        self.assertEqual(lines("workflow", "steps:\n  - env:\n      run: |\n        # a\n"), [])
+        self.assertEqual(lines("workflow", "steps:\n- name: a\n  run: |\n    # b\n"), [4])
+        for path in (".github/workflows/a.yml", "b/action.yaml"):
+            self.assertEqual(lint.language(path, b""), "workflow")
+        self.assertEqual(lint.language("a/workflows/action-b.yml", b""), "yaml")
+
+    def test_a_spread_function_is_a_value(self):
+        source = 'const x = {...function() {} / /[//]/.test("/")\n}; // a\n'
+        self.assertEqual(lines("script", source), [2])
+        self.assertEqual(lines("script", 'f(...a / 2, "/"); // b\n'), [1])
+
+    def test_a_function_after_a_greater_sign_is_refused(self):
+        for made in ("function() {}", "class {}"):
+            for sign in (">", ">>", ">>>"):
+                with self.assertRaises(lint.LexError):
+                    lines("script", f'a(1 {sign} {made} / /[//]/.test("/"));\n')
+
+    def test_text_that_html_shows_as_written_stays(self):
+        for name in ("xmp", "iframe", "noembed", "noframes", "noscript"):
+            kept = f"<!doctype html><{name}><!--a--></{name}>\n"
+            self.assertEqual(stripped("markup", kept + "<!-- b -->\n"), kept)
+        with self.assertRaises(lint.LexError):
+            lines("markup", "<!doctype html><plaintext><!--a-->\n")
+
+    def test_a_shell_comment_that_hides_a_windows_line_ending_is_refused(self):
+        with self.assertRaises(lint.LexError):
+            lines("shell", "printf a # b\r\n")
+        self.assertEqual(stripped("shell", "# b\r\na\r\n"), "a\r\n")
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 
     def test_a_step_that_names_bash_is_still_read(self):
-        self.assertEqual(lines("yaml", "steps:\n  - shell: bash -e {0}\n    run: |\n      a # b\n"), [4])
+        self.assertEqual(lines("workflow", "steps:\n  - shell: bash -e {0}\n    run: |\n      a # b\n"), [4])
 
     def test_the_removal_keeps_every_other_character(self):
         self.assertEqual(stripped("script", "/* a */ f('b\0\ue000c');\n"), " f('b\0\ue000c');\n")
@@ -780,21 +810,21 @@ class Removal(unittest.TestCase):
 
     def test_each_step_is_read_in_its_own_shell(self):
         steps = "steps:\n  - run: |\n      a # b\n    shell: {}\n  - name: c\n    run: |\n      d # e\n"
-        self.assertEqual(lines("yaml", steps.format("python")), [7])
-        self.assertEqual(lines("yaml", "defaults:\n  run:\n    shell: pwsh\n" + steps.format("bash")), [6])
-        self.assertEqual(lines("yaml", "defaults: { run: { shell: pwsh } }\n" + steps.format("sh")), [4])
+        self.assertEqual(lines("workflow", steps.format("python")), [7])
+        self.assertEqual(lines("workflow", "defaults:\n  run:\n    shell: pwsh\n" + steps.format("bash")), [6])
+        self.assertEqual(lines("workflow", "defaults: { run: { shell: pwsh } }\n" + steps.format("sh")), [4])
 
     def test_a_default_shell_reaches_only_its_own_job(self):
         def job(name, default="", runner="ubuntu-latest"):
             return f"  {name}:\n    runs-on: {runner}\n{default}    steps:\n      - run: |\n          a # b\n"
         python = "    defaults:\n      run:\n        shell: python\n"
         bash = python.replace("python", "bash")
-        self.assertEqual(lines("yaml", "jobs:\n" + job("a", python) + job("c")), [14])
-        self.assertEqual(lines("yaml", "jobs:\n" + job("c") + job("a", python)), [6])
-        self.assertEqual(lines("yaml", "defaults:\n  run:\n    shell: pwsh\njobs:\n" + job("a") + job("c", bash)), [17])
-        self.assertEqual(lines("yaml", "jobs:\n" + job("a", runner="windows-latest") + job("c", bash, "windows-latest")), [14])
+        self.assertEqual(lines("workflow", "jobs:\n" + job("a", python) + job("c")), [14])
+        self.assertEqual(lines("workflow", "jobs:\n" + job("c") + job("a", python)), [6])
+        self.assertEqual(lines("workflow", "defaults:\n  run:\n    shell: pwsh\njobs:\n" + job("a") + job("c", bash)), [17])
+        self.assertEqual(lines("workflow", "jobs:\n" + job("a", runner="windows-latest") + job("c", bash, "windows-latest")), [14])
         two = "steps:\n  - run: |\n      a # b\n  - shell: python\n    run: |\n      d # e\n"
-        self.assertEqual(lines("yaml", two), [3])
+        self.assertEqual(lines("workflow", two), [3])
 
     def test_a_program_behind_a_wrapper_with_options_is_read(self):
         for command in ("env -i python3", "/usr/bin/env -u A B=c python3", "sudo -u a -E python3", "time -p python3", "nice -n 5 python3 -"):

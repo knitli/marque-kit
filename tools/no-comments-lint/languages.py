@@ -276,6 +276,20 @@ def same_python(a: str, b: str) -> bool:
     return ast.dump(_WithoutText().visit(ast.parse(a))) == ast.dump(_WithoutText().visit(ast.parse(b)))
 
 
+def _rebinds_re(tree: ast.Module) -> bool:
+    return any(
+        (isinstance(n, ast.Name) and n.id == "re" and not isinstance(n.ctx, ast.Load))
+        or (isinstance(n, ast.arg) and n.arg == "re")
+        or (isinstance(n, ast.alias) and n.asname == "re" and n.name != "re")
+        or (isinstance(n, ast.ImportFrom) and any(a.name == "re" and not a.asname for a in n.names))
+        or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == "re")
+        or (isinstance(n, ast.ExceptHandler) and n.name == "re")
+        or (isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name == "re")
+        or (isinstance(n, ast.MatchMapping) and n.rest == "re")
+        for n in ast.walk(tree)
+    )
+
+
 SEMICOLON = re.compile(r"[ \t]*;[ \t]*")
 
 
@@ -291,6 +305,8 @@ def python(s: str) -> Found:
     before: tuple[str, ...] = ()
     try:
         tokens = list(tokenize.generate_tokens(io.StringIO(s).readline))
+        tree = ast.parse(s)
+        rebound = _rebinds_re(tree)
         code = [t for t in tokens if t.type not in (tokenize.COMMENT, tokenize.NL)]
         whole = {a.start for a, b in zip(code, code[1:]) if b.string in (",", ")")}
         for t in tokens:
@@ -298,13 +314,12 @@ def python(s: str) -> Found:
                 a = starts[t.start[0] - 1] + t.start[1]
                 continues = s[: a - t.start[1]].endswith("\\\n") and not s[a - t.start[1]:a].strip()
                 found.append(Comment(a, a + len(t.string), "line comment", "python", leaves="\n" if continues else ""))
-            elif t.type == tokenize.STRING and before in REGEX_CALLS and t.start in whole and (m := VERBOSE.match(t.string)):
+            elif t.type == tokenize.STRING and before[-4:] in REGEX_CALLS and before[0] != "." and t.start in whole and not rebound and (m := VERBOSE.match(t.string)):
                 if "r" in m[1].lower() or "\\" not in t.string:
                     a = starts[t.start[0] - 1] + t.start[1]
                     found.extend(verbose_regex(s, a + m.end(), a + len(t.string) - len(m[2])))
             if t.type not in (tokenize.COMMENT, tokenize.NL):
-                before = (*before[-3:], t.string)
-        tree = ast.parse(s)
+                before = (*before[-4:], t.string)
         compile(tree, "<source>", "exec", dont_inherit=True)
     except (tokenize.TokenError, SyntaxError) as e:
         raise LexError(f"not valid Python: {e}") from e
@@ -473,16 +488,21 @@ class _Shell:
         if s.startswith("${{", i):
             return _until(s, "}}", i, "expression")
         if s.startswith("$((", i):
-            return self.arithmetic(i + 3)
+            return self.arithmetic(i + 3, quoted)
         if s.startswith("$(", i):
             return self.commands(i + 2, ")")
         if s.startswith("${", i):
             return self.parameter(i + 2, quoted)
         return i + 1
 
-    def arithmetic(self, i: int) -> int:
+    def arithmetic(self, i: int, quoted: bool = False) -> int:
         s, depth = self.s, 2
         while i < len(s) and depth:
+            if s.startswith("$'", i):
+                if quoted:
+                    raise LexError("a $'...' string in quoted arithmetic")
+                i = _quoted(s, i + 1, "'")
+                continue
             if s[i] == "$":
                 i = self.dollar(i)
                 continue
@@ -690,69 +710,9 @@ class _Shell:
 def shell(s: str) -> Found:
     reader = _Shell(s)
     reader.commands(0)
+    if any(s[c.end - 1:c.end + 1] == "\r\n" and s[s.rfind("\n", 0, c.start) + 1:c.start].strip() for c in reader.found):
+        raise LexError("a comment that hides a Windows line ending from the shell")
     return sorted(reader.found, key=lambda c: c.start)
-
-
-TOML_RUN = re.compile(r"^[ \t]*run[ \t]*=[ \t]*$")
-
-
-TOML_ESCAPE = re.compile(r'\\(?:u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[ \t]*\r?\n\s*|[^\n])')
-TOML_ESCAPED = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "e": "\x1b"}
-
-
-def _toml_command(s: str, i: int, end: int, escapes: bool) -> Found:
-    text, at = [], []
-    while i < end:
-        at.append(i)
-        if escapes and s[i] == "\\" and (m := TOML_ESCAPE.match(s, i, end)):
-            i = m.end()
-            if not m[0][1:].strip():
-                at.pop()
-            elif len(m[0]) > 2:
-                text.append(chr(int(m[0][2:], 16)))
-            else:
-                text.append(TOML_ESCAPED.get(m[0][1], m[0][1]))
-        elif s.startswith("\r\n", i):
-            text.append("\n")
-            i += 2
-        else:
-            text.append(s[i])
-            i += 1
-    at.append(end)
-    decoded = "".join(text)
-    return [
-        replace(
-            c, start=at[c.start], end=at[c.end], base=at[c.base],
-            exact=c.exact or (escapes and not c.leaves and decoded[:c.start].rstrip(" \t").endswith("\\")),
-        )
-        for c in shell(decoded)
-    ]
-
-
-TOML_TABLE = re.compile(r"^[ \t]*\[", re.M)
-TASK_SHELL = re.compile(r"""^[ \t]*["']?(?:\w*default_inline_)?shell(?:_args)?["']?[ \t]*=[ \t]*(.*)""", re.M)
-KNOWN_SHELL = re.compile(r"""\[?\s*["'](?:[\w./-]*/)?(?:env\s+)?(?:bash|dash|ksh|sh|zsh)(?![\w.-])""")
-OTHER_SHEBANG = re.compile(r"\s*#!(?![^\n]*\b(?:bash|dash|ksh|sh|zsh)\b)")
-
-
-LONG_TEXT = re.compile(r'''"""(?:\\[\s\S]|[^\\])*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\\n])*"|'[^'\n]*'|#[^\n]*''')
-
-
-def _without_long_text(s: str) -> str:
-    return LONG_TEXT.sub(lambda m: re.sub(r"[^\n]", " ", m[0]) if m[0][:3] in ('"""', "\'\'\'") else m[0], s)
-
-
-def _runs_shell(s: str, start: int, end: int, body: int) -> bool:
-    if OTHER_SHEBANG.match(s, body):
-        return False
-    s = _without_long_text(s)
-    table = max((m.start() for m in TOML_TABLE.finditer(s, 0, start)), default=0)
-    after = TOML_TABLE.search(s, end)
-    for m in TASK_SHELL.finditer(s):
-        near = table <= m.start() < (after.start() if after else len(s))
-        if (near or "default_inline" in m[0]) and not KNOWN_SHELL.match(m[1]):
-            return False
-    return True
 
 
 def toml(s: str) -> Found:
@@ -769,9 +729,6 @@ def toml(s: str) -> Found:
             end = _quoted(s, i, quote) if c == '"' else _until(s, quote, i + 3, "string")
             while s[end:end + 1] == c:
                 end += 1
-            if TOML_RUN.match(s[s.rfind("\n", 0, i) + 1:i]) and _runs_shell(s, i, end, i + 3):
-                body = i + 3 + (2 if s.startswith("\r\n", i + 3) else s.startswith("\n", i + 3))
-                found.extend(_toml_command(s, body, end - 3, c == '"'))
             i = end
         elif c == '"':
             i = _quoted(s, i, '"')
@@ -789,7 +746,7 @@ INNER_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?(run|exclude_paths):[ \t]")
 OTHER_SHELL = re.compile(r"""\bshell["']?:\s*(?:[>|][-+\d]*\s+)?["']?(?![>|]|(?:[\w./-]*/)?(?:env\s+)?(?:bash|sh)(?![\w.]))[^\s"']""")
 SHELL_KEY = re.compile(r"""\bshell["']?:""")
 STEP_KEY = re.compile(r"""( *(?:- +)*)["']?([\w-]+)["']?:(?=\s|$)""")
-INNER_LANGUAGE = {"run": "shell", "exclude_paths": "patterns"}
+INNER_LANGUAGE = {"run": ("steps", "shell"), "exclude_paths": ("with", "patterns")}
 
 
 class _Yaml:
@@ -922,7 +879,25 @@ def _other_shell(s: str, run: int) -> bool:
         column = len(key[1])
 
 
+def _owner(s: str, at: int) -> str:
+    lines = s[:_line_end(s, at)].split("\n")
+    column = len(STEP_KEY.match(lines[-1])[1])
+    for line in reversed(lines[:-1]):
+        key = STEP_KEY.match(line)
+        if key and len(key[1]) < column and not line.lstrip().startswith("#"):
+            return key[2]
+    return ""
+
+
 def yaml(s: str) -> Found:
+    return _read_yaml(s, False)
+
+
+def workflow(s: str) -> Found:
+    return _read_yaml(s, True)
+
+
+def _read_yaml(s: str, commands: bool) -> Found:
     found: Found = []
     reader = _Yaml(s, found)
     i, n = 0, len(s)
@@ -950,8 +925,11 @@ def yaml(s: str) -> Found:
         if KEEPS_BREAKS.search(header) and s[i:_line_end(s, i)].lstrip().startswith("#"):
             raise LexError("a comment after a block of text that keeps its last line breaks")
         folded = header.rstrip("+-123456789").endswith(">")
-        if (key := INNER_KEY.match(s[line:end])) and indent and not folded and not (key[1] == "run" and _other_shell(s, line)):
-            found.extend(_dedented(s, start, min(i, n), indent, INNER_LANGUAGE[key[1]], newlines=True))
+        key = INNER_KEY.match(s[line:end]) if commands and indent and not folded else None
+        if key:
+            owner, lang = INNER_LANGUAGE[key[1]]
+            if _owner(s, line) == owner and not (lang == "shell" and _other_shell(s, line)):
+                found.extend(_dedented(s, start, min(i, n), indent, lang, newlines=True))
     return sorted(found, key=lambda c: c.start)
 
 
@@ -985,6 +963,8 @@ LINE_BREAK = re.compile("[\\n\\r\\u2028\\u2029]")
 NUMBER = re.compile(r"[0-9][\w.]*")
 NAME = re.compile(r"#?(?:[\w$]|\\u(?:[0-9A-Fa-f]{4}|\{[0-9A-Fa-f]+\})|[^\x00-\x7f\s\ufeff])+")
 LABEL = re.compile(NAME.pattern + r"\s*:(?!:)")
+GAP = r"(?:\s|//[^\n]*|/\*(?:(?!\*/)[\s\S])*\*/)*"
+PROPERTY_NAME = re.compile(rf"""{GAP}(?:[:?,}}=]|as{GAP}[\w$"'][^{{(<,}}]*[,}}])""")
 QUESTION = re.compile(r"(?<!\?)\?(?!\?|\.(?!\d))")
 JUMP = re.compile(r"debugger(?![\w$])|(?:break|continue)(?![\w$])(?:[ \t]+" + NAME.pattern + ")?")
 ENDS_AT_LINE = re.compile(
@@ -1057,7 +1037,9 @@ def script(s: str) -> Found:
                 continue
             if word in ("as", "satisfies") and last in ("value", ")", "]", "}"):
                 asserted = len(braces), len(parens)
-            if (last in OBJECT_AFTER or last == "=>") and word in ("function", "class"):
+            if last == ">" and word in ("function", "class"):
+                raise LexError(f"{word} after >, which may end a type")
+            if (last in OBJECT_AFTER or last == "=>") and word in ("function", "class") and not PROPERTY_NAME.match(s, j):
                 values.append(len(parens))
             in_block = not braces or braces[-1] == "block"
             if in_block and last in ("", ";", "{", "block") and word != "case" and (m := LABEL.match(s, i)):
@@ -1089,6 +1071,8 @@ def script(s: str) -> Found:
             else:
                 last = "value"
             i = j
+        elif s.startswith("...", i):
+            i, last = i + 3, ","
         else:
             closed = c
             if c in ";)}" and asserted == (len(braces), len(parens)):
@@ -1172,7 +1156,7 @@ def css(s: str) -> Found:
     return found
 
 
-ELEMENT = re.compile(r"<(script|style|textarea|title)\b((?:\"[^\"]*\"|'[^']*'|[^>\"'])*)>", re.I)
+ELEMENT = re.compile(r"<(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext)\b((?:\"[^\"]*\"|'[^']*'|[^>\"'])*)>", re.I)
 TYPE = re.compile(r"(?:^|\s)type\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+))", re.I)
 SCRIPT_TYPES = {"", "module", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript", "text/babel"}
 
@@ -1394,5 +1378,6 @@ READERS = {
     "script": script,
     "shell": shell,
     "toml": toml,
+    "workflow": workflow,
     "yaml": yaml,
 }

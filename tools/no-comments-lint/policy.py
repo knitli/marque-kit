@@ -44,6 +44,7 @@ NAMES = {
     "Dockerfile": "dockerfile",
 }
 
+WORKFLOW = re.compile(r"(?:.*/)?(?:\.github/workflows/[^/]+|action)\.ya?ml")
 SPDX_LINE = re.compile(r"SPDX-[A-Za-z-]+: \S.*")
 MARKS = re.compile(r"^[ \t]*(?:#+|//+|/\*+|<!--|--(?!>)|/-(?!/)|;+|\*(?!/))?[ \t]*(.*?)[ \t]*(?:\*/|-->|-/)?[ \t]*$")
 SPELLING = r"spellchecker:(?:on|off|disable-line|ignore-next-line)(?=[ \t\r]*$)"
@@ -52,6 +53,7 @@ TYPES = rf"(?:\([^#\n]*\)(?:[ \t]*->[ \t]*{TYPE})?|{TYPE})(?:[ \t]*[|,][ \t]*{TY
 PYRIGHT = r"(?:basic|standard|strict|\w+[ \t]*=[ \t]*\w+)"
 MYPY = r"""[\w-]+(?:[ \t]*=[ \t]*(?:"[^"\n]*"|[^\s,"]+))?"""
 DIRECTIVES = {
+    "css": re.compile(r"/\*[#@][ \t]*source(?:Mapping)?URL=\S+[ \t]*\*/$"),
     "dockerfile": re.compile(r"#[ \t]*(?i:syntax|escape|check)[ \t]*=[ \t]*\S+[ \t\r]*$"),
     "python": re.compile(
         rf"# {SPELLING}"
@@ -73,6 +75,7 @@ DIRECTIVES = {
         r"|//[ \t]*prettier-ignore(?![\w-])|//[ \t]*biome-ignore[ \t][^\n]*"
         r"|/\*[ \t]*(?:eslint-(?:disable|enable)|biome-ignore|prettier-ignore)(?!\w)[^\n]*\*/$"
         r"|/\*[ \t]*(?:(?:v8|c8|istanbul) ignore [^\n]*|[@#]__(?:PURE|NO_SIDE_EFFECTS)__[ \t]*)\*/$"
+        r"|//[#@][ \t]*source(?:Mapping)?URL=\S+[ \t]*$|/\*[#@][ \t]*sourceMappingURL=\S+[ \t]*\*/$"
         rf"|// {SPELLING}"
     ),
     "shell": re.compile(rf"# (?:shellcheck (?:disable|source|shell|enable)=\S+(?:[ \t]+(?:disable|source|shell|enable)=\S+)*|{SPELLING})"),
@@ -112,6 +115,8 @@ class Scope:
 
 def language(path: str, head: bytes) -> str | None:
     name = PurePosixPath(path)
+    if WORKFLOW.fullmatch(path):
+        return "workflow"
     found = NAMES.get(name.name) or SUFFIXES.get(name.suffix)
     if found or name.suffix or not head.startswith(b"#!"):
         return found
