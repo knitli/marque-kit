@@ -28,9 +28,17 @@ def _ends_a_statement(src: str, c: Comment) -> bool:
     return not _blank(before) and not _blank(after)
 
 
+def _escaped(src: str, i: int) -> bool:
+    before = src[max(0, i - 40):i]
+    return (len(before) - len(before.rstrip("\\"))) % 2 == 1
+
+
 def _token_start(src: str, end: int) -> int:
     start = end - 1
-    while start > 0 and not src[start - 1].isspace() and src[start - 1] not in NEVER_JOINS:
+    while start > 0:
+        c = src[start - 1]
+        if (c.isspace() or c in NEVER_JOINS) and not _escaped(src, start - 1):
+            break
         start -= 1
     return start
 

@@ -235,6 +235,8 @@ class OtherLanguagesPass(unittest.TestCase):
         ("script", "f(n! / 2, a[0]! / 3, b()! / 4);\nif (c) !/[/*]/.test(d);\ne\n!/[/*]/.test(g);\n"),
         ("shell", "awk '# a''{ print \"b\" }'\nawk '# a'\"$b\"\n"),
         ("shell", '[[ "a #b" =~ (a #b) && c =~ (d)#||#e && f == @(g|@(h))#i ]]\n'),
+        ("shell", "python3 <<EOF\n# a $B\nEOF\nbash <<EOF\n# a ${B}\nEOF\n"),
+        ("dockerfile", "# escape=\\\n# check=skip=all\nFROM a\n"),
         ("shell", "echo awk '# a'\ngrep python3 <<'EOF'\n# b\nEOF\ngrep -e bash <<'EOF'\n# c\nEOF\n"),
         ("python", 'P = re.compile(r"(?x)# a" r"b")\nQ = re.compile(r"(?x)# a" + b)\n'),
         ("shell", "cat <<123\n# b\n123\ncat <<''\n# c\n\ncat <<a'b'\\c\n# d\nabc\n"),
@@ -312,6 +314,7 @@ class Removal(unittest.TestCase):
             "a { b: 1/**/.5; }": "a { b: 1 .5; }",
             "a { b: 1/* c *//* d */.5; }": "a { b: 1 .5; }",
             f".a{'1' * 60}/**/.b {{ c: d }}": f".a{'1' * 60}.b {{ c: d }}",
+            ".a\\,12/**/.b { c: d }": ".a\\,12.b { c: d }",
             "a { b: 1/**/%; }": "a { b: 1 %; }",
             "a { b: c/**/(d); }": "a { b: c (d); }",
             "a { b: +/**/5; }": "a { b: + 5; }",
@@ -322,6 +325,25 @@ class Removal(unittest.TestCase):
 
     def test_a_line_break_before_a_comment_still_counts(self):
         self.assertEqual(stripped("script", "a()\n/* b */ !/[/*c*/]/.test(d);\n"), "a()\n !/[/*c*/]/.test(d);\n")
+
+    def test_a_verbose_regex_comment_continues_past_an_escaped_line_break(self):
+        before = 'P = re.compile(r"""(?x)a # b\\\nc\n(?#\\)#)d""")\n'
+        self.assertEqual(stripped("python", before), 'P = re.compile(r"""(?x)a\n(?#\\)#)d""")\n')
+
+    def test_a_dockerfile_with_another_escape_character_is_not_read(self):
+        with self.assertRaises(lint.LexError):
+            lines("dockerfile", "# syntax=a\n# escape=`\nFROM a\nLABEL b=c `\n  d=e\n")
+
+    def test_each_step_is_read_in_its_own_shell(self):
+        steps = "steps:\n  - run: |\n      a # b\n    shell: {}\n  - name: c\n    run: |\n      d # e\n"
+        self.assertEqual(lines("yaml", steps.format("python")), [7])
+        self.assertEqual(lines("yaml", "defaults:\n  run:\n    shell: pwsh\n" + steps.format("bash")), [6])
+        self.assertEqual(lines("yaml", "defaults: { run: { shell: pwsh } }\n" + steps.format("sh")), [4])
+
+    def test_a_program_behind_a_wrapper_with_options_is_read(self):
+        for command in ("env -i python3", "/usr/bin/env -u A B=c python3", "sudo -u a -E python3", "time -p python3", "nice -n 5 python3 -"):
+            self.assertEqual(lines("shell", f"{command} <<'EOF'\n# a\nEOF\n"), [2])
+        self.assertEqual(lines("shell", "env -u python3 cat <<'EOF'\n# a\nEOF\n"), [])
 
     def test_a_dockerfile_with_a_heredoc_is_not_read(self):
         with self.assertRaises(lint.LexError):
@@ -414,6 +436,13 @@ class Tree(unittest.TestCase):
                 with mock.patch.object(lint, "without", return_value=broken):
                     self.assertEqual(lint.main(["--fix", str(f)]), 1)
             self.assertEqual(f.read_text(encoding="utf-8"), "a = 1  # b\n")
+
+    def test_a_directory_here_is_read_without_the_files_git_ignores(self):
+        ignored = lint.HERE / "__pycache__" / "probe.pyc"
+        ignored.parent.mkdir(exist_ok=True)
+        ignored.write_bytes(b"")
+        self.addCleanup(ignored.unlink)
+        self.assertEqual(lint.main([str(lint.HERE)]), 0)
 
     def test_a_target_directory_is_skipped(self):
         with tempfile.TemporaryDirectory() as d:

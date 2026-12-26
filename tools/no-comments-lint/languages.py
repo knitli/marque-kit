@@ -120,6 +120,8 @@ REGEX_CALLS = {
     ("re", ".", name, "(")
     for name in ("compile", "search", "match", "fullmatch", "split", "findall", "finditer", "sub", "subn")
 }
+VERBOSE_COMMENT = re.compile(r"#(?:\\[\s\S]|[^\\\n])*")
+VERBOSE_GROUP = re.compile(r"\(\?#(?:\\[\s\S]|[^\\)])*\)")
 VERBOSE_OFF = re.compile(r"\(\?[a-zA-Z]*-[a-zA-Z]*x")
 
 
@@ -136,10 +138,10 @@ def verbose_regex(s: str, i: int, end: int) -> Found:
             while i < end and s[i] != "]":
                 i += 2 if s[i] == "\\" else 1
             i += 1
-        elif s.startswith("(?#", i):
-            i = _until(s, ")", i, "regular expression comment")
+        elif m := VERBOSE_GROUP.match(s, i, end):
+            i = m.end()
         elif s[i] == "#":
-            j = min(_line_end(s, i), end)
+            j = VERBOSE_COMMENT.match(s, i, end).end()
             found.append(Comment(i, j, "line comment", "hash-lines"))
             i = j
         else:
@@ -244,12 +246,19 @@ def python(s: str) -> Found:
 
 
 HEREDOC = re.compile(r"""<<(-?)[ \t]*((?:'[^'\n]*'|"[^"\\$`\n]*"|\\[^\n]|[^\s'"\\;&|()<>$`])+)""")
-EXPANDS = re.compile(r"\\\n|\$\(|`")
+EXPANDS = re.compile(r"\\\n|\$[\w({@*#?!$-]|`")
 QUOTING = re.compile(r"""'([^']*)'|"([^"]*)"|\\(.)""")
 PLAIN_FLAG = "(?:(?![cs])[a-zA-Z])"
 NO_MORE_WORDS = r"\s*(?=$|[<>&|;)]|\d>)"
 SHELL_WORD = r"""(?:'[^']*'|"[^"]*"|\\.|[^\s'"\\|;&])+"""
-STARTS = rf"\s*(?:(?:if|then|else|elif|do|while|until|!|{{|time|command|exec|env|sudo|\w+={SHELL_WORD})\s+)*(?:[\w./~-]*/)?"
+LONG_FLAG = rf"--(?:[\w-]+(?:={SHELL_WORD})?)?"
+WRAPPERS = "|".join(
+    rf"{name}(?:\s+(?:-[{takes}]\s+{SHELL_WORD}|-(?![{takes}]\s)[a-zA-Z0-9]+|{LONG_FLAG}))*"
+    for name, takes in {
+        "env": "uC", "sudo": "ughpCT", "exec": "a", "command": "_", "time": "of", "nohup": "_", "nice": "n",
+    }.items()
+)
+STARTS = rf"\s*(?:(?:if|then|else|elif|do|while|until|!|{{|(?:[\w./~-]*/)?(?:{WRAPPERS})|\w+={SHELL_WORD})\s+)*(?:[\w./~-]*/)?"
 RUNS_PYTHON = re.compile(rf"{STARTS}python[\d.]*(?:\s+-(?:[WX]\s*\S+|[a-bd-ln-zA-Z]+))*(?:\s+-(?=\s|$)|{NO_MORE_WORDS})")
 RUNS_SHELL = re.compile(
     rf"{STARTS}(?:sh|bash|dash|zsh|ksh)(?:\s+(?:-{PLAIN_FLAG}*o\s+\w+|-{PLAIN_FLAG}+|--[\w-]+))*"
@@ -580,6 +589,8 @@ EXPLICIT_INDENT = re.compile(r"[|>][+-]?([1-9])[+-]?$")
 ITEM_KEY = re.compile(r"[ ]*(?:-[ ]+)*(?=[^ -][^#]*:[ ])")
 INNER_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?(run|exclude_paths):[ \t]")
 OTHER_SHELL = re.compile(r"""\bshell["']?:\s*["']?(?!(?:bash|sh)(?![\w.]))[^\s"']""")
+DEFAULTS = re.compile(r"""^( *)["']?defaults["']?:.*\n(?:\1 .*\n|[ \t]*\n)*""", re.M)
+STEP_KEY = re.compile(r"""( *(?:- +)*)["']?(\w+)["']?:(?=\s|$)""")
 INNER_LANGUAGE = {"run": "shell", "exclude_paths": "patterns"}
 
 
@@ -613,10 +624,33 @@ def _yaml_single(s: str, i: int) -> int:
     return i
 
 
+def _other_shell(s: str, run: int) -> bool:
+    lines = s.split("\n")
+    at = s.count("\n", 0, run)
+    column = len(STEP_KEY.match(lines[at])[1])
+
+    def shell_among(rows: range) -> bool | None:
+        for n in rows:
+            if not lines[n].strip():
+                continue
+            key = STEP_KEY.match(lines[n])
+            inside = key and len(key[1]) == column
+            if inside and key[2] == "shell":
+                return bool(OTHER_SHELL.search("\n".join(lines[n:n + 2])))
+            if len(lines[n]) - len(lines[n].lstrip(" ")) < column:
+                return None
+        return None
+
+    first = "-" in STEP_KEY.match(lines[at])[1]
+    for rows in (range(at + 1, len(lines)), range(at - 1, -1, -1) if not first else range(0)):
+        if (found := shell_among(rows)) is not None:
+            return found
+    return any(OTHER_SHELL.search(m[0]) for m in DEFAULTS.finditer(s + "\n"))
+
+
 def yaml(s: str) -> Found:
     found: Found = []
     i, n = 0, len(s)
-    unread = {"run"} if OTHER_SHELL.search(s) else set()
     while i < n:
         line = i
         code_end, end = _yaml_code_end(s, i, _line_end(s, i), found)
@@ -639,7 +673,7 @@ def yaml(s: str) -> Found:
                     break
             i = stop + 1
         folded = header.rstrip("+-123456789").endswith(">")
-        if (key := INNER_KEY.match(s[line:end])) and indent and not folded and key[1] not in unread:
+        if (key := INNER_KEY.match(s[line:end])) and indent and not folded and not (key[1] == "run" and _other_shell(s, line)):
             found.extend(_dedented(s, start, min(i, n), indent, INNER_LANGUAGE[key[1]]))
     return sorted(found, key=lambda c: c.start)
 
@@ -870,7 +904,12 @@ def json(s: str) -> Found:
     return found
 
 
+BACKTICK_ESCAPE = re.compile(r"(?:#[^\n]*\n)*#[ \t]*escape[ \t]*=[ \t]*`", re.I)
+
+
 def dockerfile(s: str) -> Found:
+    if BACKTICK_ESCAPE.match(s):
+        raise LexError("a Dockerfile whose escape character is a backtick")
     found: Found = []
     pos, body = 0, ""
     lines: list[tuple[int, str]] = []
