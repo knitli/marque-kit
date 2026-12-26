@@ -12,6 +12,7 @@ CLOSERS = ("}", "]", ")")
 NEVER_JOINS = "()[]{},;"
 CSS_NAME_END = re.compile(r"(?:[\w-]|[^\x00-\x7f]|\\[^\n])$")
 CSS_NUMBER_END = re.compile(r"(?:^|[^\w\\#.-])[+-]?(?:\d*\.)?\d+$")
+CSS_LOOK_BACK = 1000
 CSS_ESCAPE = re.compile(r"\\(?:[0-9a-fA-F]{1,6}\s?|[^\n])")
 CSS_HEX_END = re.compile(r"(?<!\\)(?:\\\\)*\\[0-9a-fA-F]{1,6}(\s?)$")
 CSS_NAME_START = re.compile(r"[\w\\-]|[^\x00-\x7f]")
@@ -31,8 +32,7 @@ def _ends_a_statement(src: str, c: Comment) -> bool:
 
 
 def _css_before(src: str, end: int) -> str:
-    start = src.rfind("\n", 0, max(0, src.rfind("\n", 0, end))) + 1
-    text = CSS_ESCAPE.sub("x", src[start:end])
+    text = CSS_ESCAPE.sub("x", src[max(0, end - CSS_LOOK_BACK):end])
     return re.split(r"[\s()\[\]{},;]", text)[-1]
 
 

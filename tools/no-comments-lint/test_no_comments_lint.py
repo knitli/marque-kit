@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -348,6 +349,27 @@ class Removal(unittest.TestCase):
     def test_a_regex_may_follow_a_for_await_header(self):
         self.assertEqual(lines("script", "async () => { for await (a of b) /[//]/.test(a); // c\n}\n"), [1])
         self.assertEqual(stripped("script", "for await (a of b) /[//]/.test(a);\n"), "for await (a of b) /[//]/.test(a);\n")
+
+    def test_a_program_is_found_in_a_function_or_across_continued_lines(self):
+        self.assertEqual(lines("shell", "function f { python3 <<'EOF'\n# a\nEOF\n}\n"), [2])
+        self.assertEqual(lines("shell", "f() { python3 <<'EOF'\n# a\nEOF\n}\n"), [2])
+        self.assertEqual(lines("shell", "awk \\\n  '\n# a\n1'\\\n b\n"), [3])
+        self.assertEqual(lines("shell", "awk '# a'\\\n'b'\n"), [])
+        self.assertEqual(lines("shell", "env \\\n python3 \\\n - <<'EOF'\n# a\nEOF\n"), [4])
+
+    def test_a_shell_written_as_a_block_is_read(self):
+        step = "steps:\n  - shell: {}\n      {}\n    run: |\n      a # b\n"
+        self.assertEqual(lines("yaml", step.format(">-", "bash")), [5])
+        self.assertEqual(lines("yaml", step.format("|", "python")), [])
+
+    def test_writing_a_docstring_is_not_reading_it(self):
+        self.assertEqual(lines("python", "'a'\nclass A:\n    'b'\n    __doc__ = 'c'\nA.__doc__ = 'd'\n"), [1, 3])
+        self.assertEqual(lines("python", "class A:\n    'b'\n    __doc__ += 'c'\n"), [])
+
+    def test_removing_many_comments_from_one_line_stays_fast(self):
+        start = time.monotonic()
+        stripped("css", ".a/**/.b{c:d}" * 20000)
+        self.assertLess(time.monotonic() - start, 10)
 
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])

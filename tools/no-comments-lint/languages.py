@@ -169,11 +169,20 @@ def _sole_statements(tree: ast.Module) -> set[ast.AST]:
     return sole
 
 
+def _reads_doc(node: ast.AST) -> str:
+    target = node.target if isinstance(node, ast.AugAssign) else node
+    if target is node and not isinstance(getattr(node, "ctx", None), ast.Load):
+        return ""
+    if isinstance(target, ast.Name) and target.id == "__doc__":
+        return "name"
+    return "attribute" if isinstance(target, ast.Attribute) and target.attr == "__doc__" else ""
+
+
 def _reads_own_doc(owner: ast.ClassDef) -> bool:
     todo: list[ast.AST] = list(owner.body)
     while todo:
         node = todo.pop()
-        if isinstance(node, ast.Name) and node.id == "__doc__":
+        if _reads_doc(node) == "name":
             return True
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             todo.extend(filter(None, (*getattr(node, "decorator_list", ()), *node.args.defaults, *node.args.kw_defaults)))
@@ -187,11 +196,11 @@ def _reads_own_doc(owner: ast.ClassDef) -> bool:
 def _printed_docs(tree: ast.Module) -> set[ast.AST]:
     owners = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
     names = {n.name for n in owners}
-    kept = set(tree.body[:1]) if any(isinstance(n, ast.Name) and n.id == "__doc__" for n in ast.walk(tree)) else set()
+    kept = set(tree.body[:1]) if any(_reads_doc(n) == "name" for n in ast.walk(tree)) else set()
     kept.update(o.body[0] for o in owners if isinstance(o, ast.ClassDef) and _reads_own_doc(o))
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr == "__doc__":
-            of = node.value
+        if _reads_doc(node) == "attribute":
+            of = (node.target if isinstance(node, ast.AugAssign) else node).value
             name = of.id if isinstance(of, ast.Name) else of.attr if isinstance(of, ast.Attribute) else ""
             kept.update(o.body[0] for o in owners if name not in names or o.name == name)
     return kept
@@ -275,7 +284,7 @@ WRAPPERS = "|".join(
     }.items()
 )
 REDIRECT = rf"(?:\d*|&)(?:>>|>\||[<>]&|<>|>|<(?!<))\s*{SHELL_WORD}"
-STARTS = rf"\s*(?:(?:{REDIRECT}|if|then|else|elif|do|while|until|!|{{|(?:[\w./~-]*/)?(?:{WRAPPERS})|\w+={SHELL_WORD})\s+)*(?:[\w./~-]*/)?"
+STARTS = rf"\s*(?:(?:{REDIRECT}|function\s+[^\s(){{}}]+\s+{{|coproc|if|then|else|elif|do|while|until|!|{{|(?:[\w./~-]*/)?(?:{WRAPPERS})|\w+={SHELL_WORD})\s+)*(?:[\w./~-]*/)?"
 RUNS_PYTHON = re.compile(rf"{STARTS}python[\d.]*(?:\s+-(?:[WX]\s*\S+|[a-bd-ln-zA-Z]+))*(?:\s+-(?=\s|$)|{NO_MORE_WORDS})")
 RUNS_SHELL = re.compile(
     rf"{STARTS}(?:sh|bash|dash|zsh|ksh)(?:\s+(?:-{PLAIN_FLAG}*o\s+\w+|-{PLAIN_FLAG}+|--[\w-]+))*"
@@ -524,7 +533,7 @@ class _Shell:
                         raise LexError("heredoc with a delimiter this reader does not know")
                     rest = re.compile(r"[^;|\n]*").match(s, m.end())[0]
                     is_input = not OTHER_INPUT.search(s[command:i]) and not LATER_INPUT.search(rest)
-                    reader = s[command:i] + rest if is_input else ""
+                    reader = (s[command:i] + rest).replace("\\\n", "") if is_input else ""
                     delimiter = QUOTING.sub(lambda q: q[1] or q[2] or q[3] or "", m[2])
                     self.heredocs.append((delimiter, bool(m[1]), reader, not QUOTING.search(m[2])))
                     i = m.end()
@@ -540,7 +549,10 @@ class _Shell:
                 i += 2
             elif c == "'":
                 end = _until(s, "'", i + 1, "string")
-                if s[end:end + 1] in SHELL_BREAK and AWK.match(s, command, i):
+                after = end
+                while s.startswith("\\\n", after):
+                    after += 2
+                if s[after:after + 1] in SHELL_BREAK and AWK.match(s[command:i].replace("\\\n", "")):
                     try:
                         self.found.extend(_shift(awk(s[i + 1:end - 1]), i + 1))
                     except LexError:
@@ -625,7 +637,7 @@ BLOCK_SCALAR = re.compile(r"(?:^|[ \t])[|>][+-]?[1-9]?[+-]?[ \t]*(?:#[^\n]*)?$")
 EXPLICIT_INDENT = re.compile(r"[|>][+-]?([1-9])[+-]?$")
 ITEM_KEY = re.compile(r"[ ]*(?:-[ ]+)*(?=[^ -][^#]*:[ ])")
 INNER_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?(run|exclude_paths):[ \t]")
-OTHER_SHELL = re.compile(r"""\bshell["']?:\s*["']?(?!(?:bash|sh)(?![\w.]))[^\s"']""")
+OTHER_SHELL = re.compile(r"""\bshell["']?:\s*(?:[>|][-+\d]*\s+)?["']?(?![>|]|(?:bash|sh)(?![\w.]))[^\s"']""")
 SHELL_KEY = re.compile(r"""\bshell["']?:""")
 STEP_KEY = re.compile(r"""( *(?:- +)*)["']?([\w-]+)["']?:(?=\s|$)""")
 INNER_LANGUAGE = {"run": "shell", "exclude_paths": "patterns"}
