@@ -333,6 +333,22 @@ class Removal(unittest.TestCase):
         guarded = "/-- info: a -/\n#guard_msgs in #print axioms b\n"
         self.assertEqual(lines("lean", guarded + "/-- c -/\ndef d := 1\n/- e -/\n" + guarded), [3, 5])
 
+    def test_a_css_escape_is_neither_a_quote_nor_a_comment(self):
+        self.assertEqual(lines("css", ".a\\\"b { c: \\/*d*/; } /* e */\n.f\\\\/* g */ {}\n"), [1, 2])
+
+    def test_only_the_heredoc_a_program_is_read_from_counts(self):
+        two = "{}python3 - {}<<'A' {}<<'B'\n# a\nA\n# b\nB\n"
+        self.assertEqual(lines("shell", two.format("", "3", "")), [4])
+        self.assertEqual(lines("shell", two.format("", "", "3")), [2])
+        self.assertEqual(lines("shell", two.format("", "", "0")), [4])
+        self.assertEqual(lines("shell", two.format("", "{x}", "")), [4])
+        self.assertEqual(lines("shell", "python3 - <<'A' < b\n# a\nA\n"), [])
+        self.assertEqual(lines("shell", "python3 - <<'A' <(b)\n# a\nA\npython3 <<'A' > b 2>&1\n# a\nA\n"), [2, 5])
+
+    def test_a_regex_may_follow_a_for_await_header(self):
+        self.assertEqual(lines("script", "async () => { for await (a of b) /[//]/.test(a); // c\n}\n"), [1])
+        self.assertEqual(stripped("script", "for await (a of b) /[//]/.test(a);\n"), "for await (a of b) /[//]/.test(a);\n")
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

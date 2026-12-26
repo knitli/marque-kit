@@ -286,6 +286,8 @@ WRITES = re.compile(r"(?<![0-9&])1?>>?(?!&)")
 AWK = re.compile(rf"{STARTS}[gmn]?awk(?:\s+-[Fv]\s*{SHELL_WORD})*\s+$")
 GLOB = re.compile(r"[@?*+!]\([^()\s'\"`$\\]*\)")
 REGEX_OPERAND = re.compile(r"=~[ \t]+(?:(?!&&)\S)*$")
+OTHER_INPUT = re.compile(r"(?<![^\s;|&()])(?:0*[1-9]\d*|\{\w+\})$")
+LATER_INPUT = re.compile(r"(?<![\d<}])0?<(?!\()")
 SHELL_BREAK = " \t\n;&|()<>"
 
 
@@ -521,7 +523,10 @@ class _Shell:
                     if not m:
                         raise LexError("heredoc with a delimiter this reader does not know")
                     rest = re.compile(r"[^;|\n]*").match(s, m.end())[0]
-                    self.heredocs.append((QUOTING.sub(lambda q: q[1] or q[2] or q[3] or "", m[2]), bool(m[1]), s[command:i] + rest, not QUOTING.search(m[2])))
+                    is_input = not OTHER_INPUT.search(s[command:i]) and not LATER_INPUT.search(rest)
+                    reader = s[command:i] + rest if is_input else ""
+                    delimiter = QUOTING.sub(lambda q: q[1] or q[2] or q[3] or "", m[2])
+                    self.heredocs.append((delimiter, bool(m[1]), reader, not QUOTING.search(m[2])))
                     i = m.end()
                 else:
                     i += 1
@@ -828,6 +833,9 @@ def script(s: str) -> Found:
                 continue
             if in_block and last != "." and word == "case":
                 cases.append([len(braces), len(parens), 0])
+            if last == "condition" and word == "await":
+                i = j
+                continue
             if last != "." and word in REGEX_AFTER_WORD:
                 last = "keyword"
             elif last != "." and word in ("do", "else"):
@@ -897,6 +905,8 @@ def css(s: str) -> Found:
             j = _until(s, "*/", i + 2, "block comment")
             found.append(Comment(i, j, "block comment", "css"))
             i = j
+        elif s[i] == "\\":
+            i += 2
         elif s[i] in "\"'":
             i = _quoted(s, i, s[i])
         elif m := re.compile(r"(?i:url)\(\s*[^\"'\s)][^)]*\)").match(s, i):
