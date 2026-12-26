@@ -713,68 +713,6 @@ def shell(s: str) -> Found:
     return sorted(reader.found, key=lambda c: c.start)
 
 
-TOML_RUN = re.compile(r"^[ \t]*run[ \t]*=[ \t]*$")
-
-
-TOML_ESCAPE = re.compile(r'\\(?:u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[ \t]*\r?\n\s*|[^\n])')
-TOML_ESCAPED = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "e": "\x1b"}
-
-
-def _toml_command(s: str, i: int, end: int, escapes: bool) -> Found:
-    text, at = [], []
-    while i < end:
-        at.append(i)
-        if escapes and s[i] == "\\" and (m := TOML_ESCAPE.match(s, i, end)):
-            i = m.end()
-            if not m[0][1:].strip():
-                at.pop()
-            elif len(m[0]) > 2:
-                text.append(chr(int(m[0][2:], 16)))
-            else:
-                text.append(TOML_ESCAPED.get(m[0][1], m[0][1]))
-        elif s.startswith("\r\n", i):
-            text.append("\n")
-            i += 2
-        else:
-            text.append(s[i])
-            i += 1
-    at.append(end)
-    decoded = "".join(text)
-    return [
-        replace(
-            c, start=at[c.start], end=at[c.end], base=at[c.base],
-            exact=c.exact or (escapes and not c.leaves and decoded[:c.start].rstrip(" \t").endswith("\\")),
-        )
-        for c in shell(decoded)
-    ]
-
-
-TOML_TABLE = re.compile(r"^[ \t]*\[", re.M)
-TASK_SHELL = re.compile(r"""^[ \t]*["']?(?:\w*default_inline_)?shell(?:_args)?["']?[ \t]*=[ \t]*(.*)""", re.M)
-KNOWN_SHELL = re.compile(r"""\[?\s*["'](?:[\w./-]*/)?(?:env\s+)?(?:bash|dash|ksh|sh|zsh)(?![\w.-])""")
-OTHER_SHEBANG = re.compile(r"\s*#!(?![^\n]*\b(?:bash|dash|ksh|sh|zsh)\b)")
-
-
-LONG_TEXT = re.compile(r'''"""(?:\\[\s\S]|[^\\])*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\\n])*"|'[^'\n]*'|#[^\n]*''')
-
-
-def _without_long_text(s: str) -> str:
-    return LONG_TEXT.sub(lambda m: re.sub(r"[^\n]", " ", m[0]) if m[0][:3] in ('"""', "\'\'\'") else m[0], s)
-
-
-def _runs_shell(s: str, start: int, end: int, body: int) -> bool:
-    if OTHER_SHEBANG.match(s, body):
-        return False
-    s = _without_long_text(s)
-    table = max((m.start() for m in TOML_TABLE.finditer(s, 0, start)), default=0)
-    after = TOML_TABLE.search(s, end)
-    for m in TASK_SHELL.finditer(s):
-        near = table <= m.start() < (after.start() if after else len(s))
-        if (near or "default_inline" in m[0]) and not KNOWN_SHELL.match(m[1]):
-            return False
-    return True
-
-
 def toml(s: str) -> Found:
     found: Found = []
     i, n = 0, len(s)
@@ -789,9 +727,6 @@ def toml(s: str) -> Found:
             end = _quoted(s, i, quote) if c == '"' else _until(s, quote, i + 3, "string")
             while s[end:end + 1] == c:
                 end += 1
-            if TOML_RUN.match(s[s.rfind("\n", 0, i) + 1:i]) and _runs_shell(s, i, end, i + 3):
-                body = i + 3 + (2 if s.startswith("\r\n", i + 3) else s.startswith("\n", i + 3))
-                found.extend(_toml_command(s, body, end - 3, c == '"'))
             i = end
         elif c == '"':
             i = _quoted(s, i, '"')

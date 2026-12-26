@@ -143,14 +143,12 @@ class OtherLanguagesFail(unittest.TestCase):
         ("shell", "python3 - <<-'PY'\n\tif a:\n\t    b()  # inner\n\tPY\n", [3]),
         ("shell", "cat > a.sh <<'EOF' && b\n#!/bin/sh\n# inner\nEOF\n", [3]),
         ("shell", "x=1 python3 - \\\n  a 2>&1 <<'EOF'\n# inner\nEOF\n", [3]),
-        ("toml", 'run = """\necho \\"a\\" # b \\"c\\"\nd\n"""\n', [2]),
         ("shell", "awk '\n  # inner\n  { print }\n' f\n", [2]),
         ("python", "x = 1  # note\n", [1]),
         ("python", 'def f():\n    """doc"""\n    return 1\n', [2]),
         ("python", 'class A:\n    x = 1\n    """about x"""\n', [3]),
         ("python", 'import re\nP = re.compile(r"""(?ix)\n  # words\n  a""")\n', [3]),
         ("toml", "a = 1 # note\n", [1]),
-        ("toml", 'run = """\necho a\n# note\n"""\n', [3]),
         ("yaml", "a: b # note\n", [1]),
         ("yaml", "steps:\n  - run: |\n      echo a\n      # note\n    env: b\n", [4]),
         ("yaml", f"- uses: a/b@{SHA} # v1.2.3 because\n", [1]),
@@ -205,7 +203,6 @@ class OtherLanguagesPass(unittest.TestCase):
         ("yaml", '{"b":"c # d", \'e\':\'f # g\'}\n'),
         ("yaml", "- run: >-\n    echo a\n    # b\n    echo c\n"),
         ("markup", '<script type="text/plain">\n// a\n</script>\n<textarea><!-- b --></textarea>\n'),
-        ("toml", 'run = """\necho \\"a # b\\" \\\\\n  c\n"""\n'),
         ("python", "open(u)  # noqa: S310\n"),
         ("toml", LICENSE_HASH + '#:schema https://a/b.json\na = "#"\nb = \'#\'\n'),
         ("yaml", f"- uses: a/b@{SHA} # v1.2.3\n"),
@@ -517,10 +514,6 @@ class Removal(unittest.TestCase):
         self.assertEqual(lines("shell", "a=$(if b; then case c in d) echo esac ;; e) f ;; esac; fi) # g\n"), [1])
         self.assertEqual(lines("shell", "a=$(case b in esac) # c\n"), [1])
 
-    def test_an_escaped_space_in_a_toml_command_stays(self):
-        source = 'run = """\nprintf a\\\\  # b\n"""\n'
-        self.assertEqual(stripped("toml", source), 'run = """\nprintf a\\\\  \n"""\n')
-
     def test_css_url_may_be_written_with_escapes(self):
         for name in ("u\\72l", "\\75 rl", "\\url", "UR\\00004c\\\n"[:-2]):
             self.assertEqual(lines("css", f"a {{ b: {name}(c/*d*/); }}\n"), [])
@@ -551,15 +544,6 @@ class Removal(unittest.TestCase):
             self.assertEqual(len(lines("script", source)), 1, source)
         self.assertEqual(lines("script", "class A extends class {} {} /[//]/.test(b);\n"), [])
         self.assertEqual(lines("script", "const f = function (): void {} / 2 / 1; // d\n"), [1])
-
-    def test_a_toml_task_may_name_another_shell(self):
-        body = "run = '''\nprint('it\\'s # b')\n'''\n"
-        self.assertEqual(lines("toml", '[a]\nshell = "python3 -c"\n' + body), [])
-        self.assertEqual(lines("toml", "[a]\n" + body + "shell = 'python3 -c'\n"), [])
-        self.assertEqual(lines("toml", "[a]\nrun = '''\n#!/usr/bin/env python3\nc('# b')\n'''\n"), [])
-        run = "run = '''\na # b\n'''\n"
-        self.assertEqual(lines("toml", '[a]\nshell = "bash -c"\n' + run), [4])
-        self.assertEqual(lines("toml", '[a]\nshell = "python3 -c"\n[b]\n' + run), [5])
 
     def test_a_file_that_starts_with_a_byte_order_mark_keeps_it(self):
         with tempfile.TemporaryDirectory() as d:
@@ -640,11 +624,6 @@ class Removal(unittest.TestCase):
             lines("script", 'a(x\ufeff / /[//]/.test("/"));\n')
         self.assertEqual(lines("script", "a('\ufeff'); // b\n"), [1])
 
-    def test_a_shebang_on_the_second_line_of_a_toml_command_stays(self):
-        for quote in ('"""', "'''"):
-            source = f"[tasks.a]\nshell = 'sh -c'\nrun = {quote}\n#!/bin/bash\n# b\nc\n{quote}\n"
-            self.assertEqual(stripped("toml", source), source.replace("# b\n", ""))
-
     def test_python_type_comments_stay(self):
         for kept in ("list[int]", "dict[str, int] | None", "(int, str) -> bool", "(...) -> 'A'", "int, str"):
             source = f"a = b  # type: {kept}\n"
@@ -655,9 +634,6 @@ class Removal(unittest.TestCase):
         for name in ("') ) #b'", '") ) #b"', "\\) \\) #b"):
             self.assertEqual(lines("shell", f"echo $((a[{name}])) # c\n"), [1])
             self.assertEqual(stripped("shell", f"echo $((a[{name}])) # c\n"), f"echo $((a[{name}]))\n")
-
-    def test_a_toml_line_joined_to_the_next_with_windows_line_ends(self):
-        self.assertEqual(lines("toml", 'run = """\r\necho a\\\r\n  #b\r\n"""\r\n'), [])
 
     def test_the_text_of_a_cdata_mark_in_an_html_script_is_read(self):
         page = '<!doctype html><html><script>a("<![CDATA["); // b\n</script></html>'
@@ -685,12 +661,6 @@ class Removal(unittest.TestCase):
         for made in ("function() {}", "async function() {}", "class {}"):
             self.assertEqual(lines("script", f'const f = () => {made} / /[//]/.test("/"); // a\n'), [1])
         self.assertEqual(lines("script", 'const f = () => {}\n/[//]/.test("/"); // a\n'), [2])
-
-    def test_windows_line_ends_in_a_literal_toml_command(self):
-        self.assertEqual(lines("toml", "run = '''\r\necho a\\\r\n#b\r\n'''\r\n"), [])
-        self.assertEqual(
-            stripped("toml", "run = '''\r\necho a\r\n# b\r\nc # d\r\n'''\r\n"), "run = '''\r\necho a\r\nc\r\n'''\r\n"
-        )
 
     def test_a_heredoc_whose_backslashes_the_outer_shell_reads_is_left_alone(self):
         self.assertEqual(lines("shell", "bash <<EOF\necho a\\\\ #b\nEOF\n"), [])
@@ -723,11 +693,6 @@ class Removal(unittest.TestCase):
         kept = "# shellcheck disable=SC1,SC2 source=a\nb\n"
         self.assertEqual(stripped("shell", kept), kept)
 
-    def test_a_shell_setting_inside_a_toml_command_is_text(self):
-        source = "run = '''\ncat > a <<'EOF'\n[b]\nshell = \"python3 -c\"\nEOF\necho c # d\n'''\n"
-        self.assertEqual(lines("toml", source), [6])
-        self.assertEqual(lines("toml", source + "shell = 'python3 -c'\n"), [])
-
     def test_a_quote_in_a_default_inside_a_removed_pattern(self):
         self.assertEqual(lines("shell", "echo \"${b%${c:-'}'}}\" # d\n"), [1])
         self.assertEqual(lines("shell", "echo \"${b:-${c:-it's}}\" # d\n"), [1])
@@ -755,6 +720,18 @@ class Removal(unittest.TestCase):
         self.assertEqual(stripped("shell", kept + "# go\n"), kept)
         with self.assertRaises(lint.LexError):
             stripped("shell", f'echo "$((a[$\'a\\\') #b\']))"\n')
+
+    def test_text_in_a_toml_setting_is_never_read_as_code(self):
+        for quote in ('"""', "'''"):
+            kept = f"[messages]\nrun = {quote}\n# Run the report\n{quote}\n"
+            self.assertEqual(stripped("toml", kept + "# a\n"), kept)
+
+    def test_a_source_map_reference_stays(self):
+        for kept in ("//# sourceMappingURL=a.js.map", "//# sourceURL=a.js", "/*# sourceMappingURL=a.js.map */"):
+            self.assertEqual(stripped("script", f"a();\n{kept}\n"), f"a();\n{kept}\n")
+        kept = "a { color: red }\n/*# sourceMappingURL=a.css.map */\n"
+        self.assertEqual(stripped("css", kept), kept)
+        self.assertEqual(stripped("script", "a(); //# sourceMappingURL is unset\n"), "a();\n")
 
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
