@@ -860,6 +860,10 @@ NAME = re.compile(r"#?(?:[\w$]|\\u(?:[0-9A-Fa-f]{4}|\{[0-9A-Fa-f]+\})|[^\x00-\x7
 LABEL = re.compile(NAME.pattern + r"\s*:(?!:)")
 QUESTION = re.compile(r"(?<!\?)\?(?!\?|\.(?!\d))")
 JUMP = re.compile(r"debugger(?![\w$])|(?:break|continue)(?![\w$])(?:[ \t]+" + NAME.pattern + ")?")
+ENDS_AT_LINE = re.compile(
+    r"(?:return|yield)(?:[^\S\n\r\u2028\u2029]|/\*(?:(?!\*/)[^\n\r\u2028\u2029])*\*/)*"
+    r"(?:[\n\r\u2028\u2029]|//|/\*(?:(?!\*/)[\s\S])*[\n\r\u2028\u2029])"
+)
 SCRIPT_LINE_END = re.compile("[\\n\\r\\u2028\\u2029]|$(?![\\s\\S])")
 
 
@@ -920,7 +924,9 @@ def script(s: str) -> Found:
             if last == "condition" and word == "await":
                 i = j
                 continue
-            if last != "." and word in REGEX_AFTER_WORD:
+            if last != "." and ENDS_AT_LINE.match(s, i):
+                last = ";"
+            elif last != "." and word in REGEX_AFTER_WORD:
                 last = "keyword"
             elif last != "." and word == "export":
                 last = "export"

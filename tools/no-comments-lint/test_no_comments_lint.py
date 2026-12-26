@@ -443,6 +443,15 @@ class Removal(unittest.TestCase):
         for before in ("a ", "coproc w ", "$"):
             self.assertEqual(lines("shell", before + "python3 - <<'EOF'\n# a\nEOF\n"), [], before)
 
+    def test_a_line_break_ends_a_return(self):
+        for gap in ("\n", " \n", " /*\n*/", " /* b */ \n", " // b\n"):
+            code = f"function f() {{ return{gap}{{}} /[//]/.test(a);\n}}\n// c\n"
+            self.assertEqual(lines("script", code)[-1], code.count("\n"), gap)
+            self.assertEqual(len(lines("script", code)), 1 + gap.count("/*") + gap.count("//"), gap)
+        self.assertEqual(lines("script", "function f() { return {} / 2; // a\n}\n"), [1])
+        self.assertEqual(lines("script", "function f() { return /* a */ {} / 2; }\n"), [1])
+        self.assertEqual(lines("script", "returned\n/ 2; // a\nb.return\n/ 2;\n"), [2])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 
