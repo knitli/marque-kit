@@ -909,10 +909,13 @@ def yaml(s: str) -> Found:
 ASYNC_FUNCTION = re.compile(
     r"async(?:[^\S\n\r\u2028\u2029]|/\*(?:(?!\*/)[^\n\r\u2028\u2029])*\*/)+function(?![\w$])"
 )
-OBJECT_AFTER = {*"([,=?:&|+-*%!~^<", "/", "keyword", "extends"}
+OBJECT_AFTER = {*"([,=?:&|+-*%!~^<", "/", "keyword", "extends", "await"}
 REGEX_AFTER_WORD = {
-    "return", "typeof", "case", "in", "of", "void", "delete", "throw", "new", "instanceof", "await", "yield",
+    "return", "typeof", "case", "in", "void", "delete", "throw", "new", "instanceof",
 }
+
+
+DECLARES = re.compile(r"\b(?:const|let|var|using)\s+$")
 
 
 def _regex_end(s: str, i: int) -> int:
@@ -984,6 +987,8 @@ def script(s: str) -> Found:
             operand = last in ("value", "]", "}") or (last == ")" and not after_condition)
             if last in (">", ";") and asserted == (len(braces), len(parens)):
                 raise LexError("a slash after a type assertion")
+            if last == "await":
+                raise LexError("a slash after await or yield, which may be names")
             i, last = (i + 1, "/") if operand else (_regex_end(s, i), "value")
         elif m := NUMBER.match(s, i):
             i, last = m.end(), "value"
@@ -1007,6 +1012,10 @@ def script(s: str) -> Found:
                 continue
             if last != "." and ENDS_AT_LINE.match(s, i):
                 last = ";"
+            elif last != "." and word in ("await", "yield"):
+                last = "await"
+            elif word == "of" and parens and parens[-1] and last in ("value", "]", "}") and not DECLARES.search(s, max(0, i - 40), i):
+                last = "keyword"
             elif last != "." and word in REGEX_AFTER_WORD:
                 last = "keyword"
             elif last != "." and word in ("export", "extends"):

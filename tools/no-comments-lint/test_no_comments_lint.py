@@ -566,6 +566,15 @@ class Removal(unittest.TestCase):
             self.assertEqual(lint.main(["--fix", str(f)]), 0)
             self.assertEqual(f.read_bytes(), b"\xef\xbb\xbfa = 1\n")
 
+    def test_javascript_names_that_are_sometimes_keywords(self):
+        self.assertEqual(lines("script", 'const of = 4; a(of / /[//]/.test("/")); // b\n'), [1])
+        self.assertEqual(lines("script", "for (const a of /[//]/.exec(b)) {} // c\n"), [1])
+        self.assertEqual(lines("script", "for (const of of /[//]/.exec(b)) {} // c\n"), [1])
+        self.assertEqual(lines("script", "a = await { b: 1 }; yield a; // c\n"), [1])
+        for word in ("await", "yield"):
+            with self.assertRaises(lint.LexError):
+                lines("script", f'a({word} / /[//]/.test("/"));\n')
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 
