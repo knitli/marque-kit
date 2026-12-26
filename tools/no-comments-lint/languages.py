@@ -1036,6 +1036,10 @@ def _lean_string(s: str, i: int) -> int:
     return _quoted(s, i, '"')
 
 
+EXPECTED_MESSAGE = re.compile(r"/--(?!-)")
+GUARD = re.compile(r"\s*#guard_msgs\b")
+
+
 def lean(s: str) -> Found:
     found: Found = []
     i = 0
@@ -1046,7 +1050,8 @@ def lean(s: str) -> Found:
             i = j
         elif s.startswith("/-", i):
             j = _nested_block(s, i, "/-", "-/")
-            found.append(Comment(i, j, "block comment", "lean"))
+            if not (EXPECTED_MESSAGE.match(s, i) and GUARD.match(s, j)):
+                found.append(Comment(i, j, "block comment", "lean"))
             i = j
         elif m := re.compile(r'(?<![\w!])r(#*)"').match(s, i):
             i = _until(s, '"' + m[1], m.end(), "string")

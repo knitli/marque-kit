@@ -329,6 +329,10 @@ class Removal(unittest.TestCase):
         self.assertEqual(lines("shell", "cat <<'EOF' \"$(printf '%s' -\n)\"\n# a\nEOF\n# b\n"), [5])
         self.assertEqual(lines("shell", "cat <<'A' \"$(cat <<'B'\n# c\nB\n)\"\n# a\nA\n# b\n"), [7])
 
+    def test_a_lean_message_that_guard_msgs_compares_stays(self):
+        guarded = "/-- info: a -/\n#guard_msgs in #print axioms b\n"
+        self.assertEqual(lines("lean", guarded + "/-- c -/\ndef d := 1\n/- e -/\n" + guarded), [3, 5])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 
