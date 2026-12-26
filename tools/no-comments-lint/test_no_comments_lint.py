@@ -450,7 +450,9 @@ class Removal(unittest.TestCase):
             self.assertEqual(len(lines("script", code)), 1 + gap.count("/*") + gap.count("//"), gap)
         self.assertEqual(lines("script", "function f() { return {} / 2; // a\n}\n"), [1])
         self.assertEqual(lines("script", "function f() { return /* a */ {} / 2; }\n"), [1])
-        self.assertEqual(lines("script", "returned\n/ 2; // a\nb.return\n/ 2;\n"), [2])
+        for source in ("returned\n/ 2;\n", "b.return\n/ 2;\n"):
+            with self.assertRaises(lint.LexError):
+                lines("script", source)
 
     def test_a_css_name_may_hold_a_nonbreaking_space(self):
         self.assertEqual(stripped("css", ".a\u00a0123/**/.b{}\n"), ".a\u00a0123.b{}\n")
@@ -472,6 +474,268 @@ class Removal(unittest.TestCase):
         self.assertEqual(lines("dockerfile", 'FROM a\nSHELL [\\\n"/bin/sh", "-c"]\nRUN a # b\n'), [4])
         self.assertEqual(lines("dockerfile", 'FROM a\nRUN \\\n  ["a", " # b"]\n'), [])
         self.assertEqual(lines("dockerfile", 'FROM a\nRUN --b=c \\\n  --d=e \\\n  ["a", " # b"]\n'), [])
+
+    def test_awk_exit_takes_a_regex(self):
+        self.assertEqual(lines("shell", "awk 'BEGIN { exit /#/ }'\n"), [])
+
+    def test_a_slash_after_a_type_assertion_is_refused(self):
+        for held in ("N<string>", "Map<string, N[]>", "{ a: number; b: string }"):
+            with self.assertRaises(lint.LexError):
+                lines("script", f'f(x as {held} / /[//]/.test("/"));\n')
+        self.assertEqual(lines("script", "const a = b as N<string>;\nif (/[/]/.exec(c) < a) {} // d\n"), [2])
+        with self.assertRaises(lint.LexError):
+            lines("script", 'a(f<number> / /[//]/.source.length);\n')
+        self.assertEqual(lines("script", "const a = (b: N<string>) => /[//]/.exec(b); // c\n"), [1])
+        self.assertEqual(lines("script", 'import { a as b } from "c";\n/[//]/.test(b);\n'), [])
+
+    def test_an_xml_script_may_name_its_closing_tag(self):
+        svg = '<svg><script><![CDATA[a("</script>");/* b */]]></script></svg>\n'
+        self.assertEqual(stripped("markup", svg), '<svg><script><![CDATA[a("</script>");]]></script></svg>\n')
+        with self.assertRaises(lint.LexError):
+            lines("markup", "<svg><script><!-- </script> --> a();</script></svg>\n")
+
+    def test_a_dockerfile_comment_that_continues_is_refused(self):
+        with self.assertRaises(lint.LexError):
+            lines("dockerfile", "FROM a\nRUN b # c \\\n    && d\n")
+        self.assertEqual(lines("dockerfile", "FROM a\nRUN b \\\n    && d # c\n"), [3])
+
+    def test_script_metadata_with_windows_line_breaks_stays(self):
+        block = "# /// script\r\n# dependencies = []\r\n#\r\n# ///\r\n"
+        self.assertEqual(lines("python", block + "a = 1\r\n"), [])
+        self.assertEqual(lines("python", block + "a = 1  # b\r\n"), [5])
+
+    def test_awk_getline_may_be_divided(self):
+        self.assertEqual(lines("shell", "awk 'BEGIN { print (getline / /#/) }'\n"), [])
+        self.assertEqual(lines("shell", "awk 'BEGIN { print (getline / 2) # b\n}'\n"), [1])
+
+    def test_async_and_function_on_two_lines_are_two_statements(self):
+        self.assertEqual(lines("script", 'const x = async\nfunction f() {} /[//]/.test("/");\n'), [])
+        self.assertEqual(lines("script", "const x = async /* a */ function () {} / 2 / 1; // b\n"), [1, 1])
+
+    def test_case_is_a_keyword_only_where_a_command_starts(self):
+        self.assertEqual(lines("shell", "printf '%s' \"$(echo case)\" # a\n"), [1])
+        self.assertEqual(lines("shell", "a=$(if b; then case c in d) echo esac ;; e) f ;; esac; fi) # g\n"), [1])
+        self.assertEqual(lines("shell", "a=$(case b in esac) # c\n"), [1])
+
+    def test_an_escaped_space_in_a_toml_command_stays(self):
+        source = 'run = """\nprintf a\\\\  # b\n"""\n'
+        self.assertEqual(stripped("toml", source), 'run = """\nprintf a\\\\  \n"""\n')
+
+    def test_css_url_may_be_written_with_escapes(self):
+        for name in ("u\\72l", "\\75 rl", "\\url", "UR\\00004c\\\n"[:-2]):
+            self.assertEqual(lines("css", f"a {{ b: {name}(c/*d*/); }}\n"), [])
+
+    def test_xml_text_beside_a_comment_keeps_its_spaces(self):
+        self.assertEqual(stripped("markup", "<a>b <!-- c --> d</a>\n"), "<a>b  d</a>\n")
+        self.assertEqual(stripped("markup", "<a>b\n<!-- c -->\nd</a>\n"), "<a>b\n\nd</a>\n")
+        self.assertEqual(stripped("markup", "<a>\n  <!-- b -->\n  <c/>\n</a>\n"), "<a>\n  <c/>\n</a>\n")
+
+    def test_yaml_plain_text_may_hold_quotes(self):
+        for held in (
+            'a: first line\n  "second line\n',
+            "a: first line\n  'second line\n",
+            'a:\n  first\n  "second\n',
+            '- first\n  "second\n',
+            'a: b, "c\n',
+            'a: b - "c\n',
+            'a: [b\n  "c, d]\n',
+        ):
+            self.assertEqual(lines("yaml", held + "d: e # f\n"), [held.count("\n") + 1], held)
+        for ends in ('a: b\n"c # d": e # f\n', '- a: b\n  "c # d": e # f\n', 'a: [b,\n "c # d"] # f\n'):
+            self.assertEqual(lines("yaml", ends), [2], ends)
+        self.assertEqual(lines("yaml", "a: b >\nc: d # e\n"), [2])
+
+    def test_a_class_may_extend_an_inline_class(self):
+        for parent in ("class {}", "{ a: b }.a", "a<{ b: c }>", "a"):
+            source = f'const C = class extends {parent} {{}} / /[//]/.test("/"); // d\n'
+            self.assertEqual(len(lines("script", source)), 1, source)
+        self.assertEqual(lines("script", "class A extends class {} {} /[//]/.test(b);\n"), [])
+        self.assertEqual(lines("script", "const f = function (): void {} / 2 / 1; // d\n"), [1])
+
+    def test_a_toml_task_may_name_another_shell(self):
+        body = "run = '''\nprint('it\\'s # b')\n'''\n"
+        self.assertEqual(lines("toml", '[a]\nshell = "python3 -c"\n' + body), [])
+        self.assertEqual(lines("toml", "[a]\n" + body + "shell = 'python3 -c'\n"), [])
+        self.assertEqual(lines("toml", "[a]\nrun = '''\n#!/usr/bin/env python3\nc('# b')\n'''\n"), [])
+        run = "run = '''\na # b\n'''\n"
+        self.assertEqual(lines("toml", '[a]\nshell = "bash -c"\n' + run), [4])
+        self.assertEqual(lines("toml", '[a]\nshell = "python3 -c"\n[b]\n' + run), [5])
+
+    def test_a_file_that_starts_with_a_byte_order_mark_keeps_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.py"
+            f.write_bytes(b"\xef\xbb\xbfa = 1\n")
+            self.assertEqual(lint.main([str(f)]), 0)
+            f.write_bytes(b"\xef\xbb\xbfa = 1  # b\n")
+            self.assertEqual(lint.main(["--fix", str(f)]), 0)
+            self.assertEqual(f.read_bytes(), b"\xef\xbb\xbfa = 1\n")
+
+    def test_javascript_names_that_are_sometimes_keywords(self):
+        self.assertEqual(lines("script", 'const of = 4; a(of / /[//]/.test("/")); // b\n'), [1])
+        self.assertEqual(lines("script", "for (const a of /[//]/.exec(b)) {} // c\n"), [1])
+        self.assertEqual(lines("script", "for (const of of /[//]/.exec(b)) {} // c\n"), [1])
+        self.assertEqual(lines("script", "a = await { b: 1 }; yield a; // c\n"), [1])
+        for word in ("await", "yield"):
+            with self.assertRaises(lint.LexError):
+                lines("script", f'a({word} / /[//]/.test("/"));\n')
+
+    def test_an_increment_on_a_new_line_is_a_prefix(self):
+        self.assertEqual(lines("script", "let a = 0;\na\n++/[//]/.lastIndex;\n"), [])
+        self.assertEqual(lines("script", "a /* b\n */ ++/[//]/.lastIndex;\n"), [1])
+        self.assertEqual(lines("script", "a++ / 2 / 1; // b\n"), [1])
+
+    def test_quotes_inside_a_parameter_expansion(self):
+        self.assertEqual(lines("shell", "a ${b:-$'c\\'} #d'} # e\n"), [1])
+        self.assertEqual(stripped("shell", "a ${b:-$'c\\'} #d'} # e\n"), "a ${b:-$'c\\'} #d'}\n")
+        self.assertEqual(stripped("shell", "a \"${b:-it's}\" # c\n"), "a \"${b:-it's}\"\n")
+        self.assertEqual(stripped("shell", "a \"${b%'}'}\" # c\n"), "a \"${b%'}'}\"\n")
+
+    def test_python_tool_directives_stay(self):
+        for held in ("type: ignore", "type: ignore[a, b]", "pyright: ignore[a]", "fmt: off", "pragma: no cover", "mypy: strict"):
+            self.assertEqual(lines("python", f"a = 1  # {held}\n"), [], held)
+        for bad in ("type: ignored for now", "type: ignore this", "mypy says no"):
+            self.assertEqual(lines("python", f"a = 1  # {bad}\n"), [1], bad)
+
+    def test_a_comment_after_yaml_text_that_keeps_its_line_breaks_is_refused(self):
+        for ends in ("|+", ">+", "|2+"):
+            with self.assertRaises(lint.LexError):
+                lines("yaml", f"a: {ends}\n  b\n\n# c\n")
+        self.assertEqual(lines("yaml", "a: |+\n  b\n\nc: d # e\n"), [4])
+
+    def test_an_html_comment_in_a_script_is_refused(self):
+        for source in ('<!-- a\n/[//]/.test("/");\n', "a;\n--> b\n"):
+            with self.assertRaises(lint.LexError):
+                lines("script", source)
+        self.assertEqual(lines("script", "while (a --> 0) {} // b\n"), [1])
+
+    def test_awk_field_sign_takes_a_regex(self):
+        self.assertEqual(lines("shell", "awk 'BEGIN { print $ /#/ }'\n"), [])
+
+    def test_a_docstring_that_becomes_command_help_stays(self):
+        for made in ("@click.command()", "@app.command", "@cli.group(name='b')", "@app.get('/')"):
+            self.assertEqual(lines("python", f"{made}\ndef a():\n    'Say it.'\n    b()\n"), [], made)
+        self.assertEqual(lines("python", "@cache\ndef a():\n    'Say it.'\n    b()\n"), [3])
+
+    def test_typescript_and_linter_directives_stay(self):
+        for kept in (
+            "// @ts-expect-error", "// @ts-ignore", "// @ts-nocheck", "/* @ts-ignore */",
+            "// eslint-disable-next-line no-var", "/* eslint-disable no-var */", "// prettier-ignore",
+            "// eslint-disable-line @a/b, c-d", "// biome-ignore lint/a: it needs a reason", "/* @__PURE__ */",
+        ):
+            self.assertEqual(stripped("script", f"{kept}\nconst x = 1;\n"), f"{kept}\nconst x = 1;\n")
+        self.assertEqual(stripped("script", "// @ts-ignore: old types\nb;\n"), "// @ts-ignore\nb;\n")
+        self.assertEqual(stripped("script", "// eslint-disable-line no-var -- old\nb;\n"), "// eslint-disable-line no-var\nb;\n")
+        self.assertEqual(stripped("script", "// @ts-ignorant\nconst x = 1;\n"), "const x = 1;\n")
+
+    def test_nested_file_patterns_are_part_of_a_word(self):
+        self.assertEqual(lines("shell", "echo +(foo|+(bar))#a # b\n"), [1])
+        self.assertEqual(stripped("shell", "echo +(foo|+(bar))#a # b\n"), "echo +(foo|+(bar))#a\n")
+        for source in ("echo +('a b')#c\n", "echo +(a|+(b|+(c)))#d\n"):
+            with self.assertRaises(lint.LexError):
+                lines("shell", source)
+        self.assertEqual(lines("shell", "if !(a b); then c; fi # d\n"), [1])
+
+    def test_a_byte_order_mark_inside_a_script_is_refused(self):
+        with self.assertRaises(lint.LexError):
+            lines("script", 'a(x\ufeff / /[//]/.test("/"));\n')
+        self.assertEqual(lines("script", "a('\ufeff'); // b\n"), [1])
+
+    def test_a_shebang_on_the_second_line_of_a_toml_command_stays(self):
+        for quote in ('"""', "'''"):
+            source = f"[tasks.a]\nshell = 'sh -c'\nrun = {quote}\n#!/bin/bash\n# b\nc\n{quote}\n"
+            self.assertEqual(stripped("toml", source), source.replace("# b\n", ""))
+
+    def test_python_type_comments_stay(self):
+        for kept in ("list[int]", "dict[str, int] | None", "(int, str) -> bool", "(...) -> 'A'", "int, str"):
+            source = f"a = b  # type: {kept}\n"
+            self.assertEqual(stripped("python", source), source)
+        self.assertEqual(stripped("python", "a = b  # type: the kind of thing\n"), "a = b\n")
+
+    def test_quoted_names_inside_shell_arithmetic(self):
+        for name in ("') ) #b'", '") ) #b"', "\\) \\) #b"):
+            self.assertEqual(lines("shell", f"echo $((a[{name}])) # c\n"), [1])
+            self.assertEqual(stripped("shell", f"echo $((a[{name}])) # c\n"), f"echo $((a[{name}]))\n")
+
+    def test_a_toml_line_joined_to_the_next_with_windows_line_ends(self):
+        self.assertEqual(lines("toml", 'run = """\r\necho a\\\r\n  #b\r\n"""\r\n'), [])
+
+    def test_the_text_of_a_cdata_mark_in_an_html_script_is_read(self):
+        page = '<!doctype html><html><script>a("<![CDATA["); // b\n</script></html>'
+        self.assertEqual(lines("markup", page), [1])
+        with self.assertRaises(lint.LexError):
+            lines("markup", page.replace("<html>", "<html><svg/>"))
+
+    def test_a_bare_noqa_stays(self):
+        for kept in ("noqa", "NOQA", "noqa:F401", "noqa: F401, E501", "flake8: noqa"):
+            self.assertEqual(stripped("python", f"import a  # {kept}\n"), f"import a  # {kept}\n")
+        for bad in ("noqa: it is old", "noqantity"):
+            self.assertEqual(stripped("python", f"import a  # {bad}\n"), "import a\n")
+
+    def test_a_doc_attribute_in_a_macro_pattern_stays(self):
+        source = "macro_rules! a {\n    (#[doc = $d:expr]) => { 1 };\n    () => { #[doc = \"b\"] 2 };\n}\n"
+        self.assertEqual(lines("rust", source), [3])
+        self.assertEqual(lint.check_source(source), [(3, "doc attribute")])
+        with self.assertRaises(lint.LexError):
+            lines("rust", "macro_rules! a {\n    (\n/// b\n) => { 1 };\n}\n")
+
+    def test_an_xml_processing_instruction_is_not_scanned(self):
+        self.assertEqual(lines("markup", "<a><?b c <!--d--> e?></a>\n<!-- f -->\n"), [2])
+
+    def test_a_function_after_an_arrow_is_a_value(self):
+        for made in ("function() {}", "async function() {}", "class {}"):
+            self.assertEqual(lines("script", f'const f = () => {made} / /[//]/.test("/"); // a\n'), [1])
+        self.assertEqual(lines("script", 'const f = () => {}\n/[//]/.test("/"); // a\n'), [2])
+
+    def test_windows_line_ends_in_a_literal_toml_command(self):
+        self.assertEqual(lines("toml", "run = '''\r\necho a\\\r\n#b\r\n'''\r\n"), [])
+        self.assertEqual(
+            stripped("toml", "run = '''\r\necho a\r\n# b\r\nc # d\r\n'''\r\n"), "run = '''\r\necho a\r\nc\r\n'''\r\n"
+        )
+
+    def test_a_heredoc_whose_backslashes_the_outer_shell_reads_is_left_alone(self):
+        self.assertEqual(lines("shell", "bash <<EOF\necho a\\\\ #b\nEOF\n"), [])
+        self.assertEqual(lines("shell", "bash <<'EOF'\necho a\\\\ #b\nEOF\n"), [2])
+
+    def test_a_slash_that_starts_a_line_after_a_value_is_refused(self):
+        for before in ("type T = {}", "type T = A[]", "let x: number"):
+            with self.assertRaises(lint.LexError):
+                lines("script", f'{before}\n/[//]/.test("/");\n')
+        self.assertEqual(lines("script", 'type T = {};\n/[//]/.test("/"); // a\n'), [2])
+
+    def test_a_doc_comment_in_a_macro_call_is_refused(self):
+        for doc in ('#[doc = "b"]', "/// b\n", "/** b */"):
+            with self.assertRaises(lint.LexError):
+                lines("rust", f"fn c() {{ show!({doc}); }}\n")
+        self.assertEqual(lines("rust", "fn c() { show!(a, // b\n); if !(d) { /* e */ } }\n"), [1, 2])
+
+    def test_windows_line_ends_in_a_yaml_command(self):
+        self.assertEqual(lines("yaml", "- run: |\r\n    echo a\\\r\n    #b\r\n"), [])
+        self.assertEqual(
+            stripped("yaml", "- run: |\r\n    a\r\n    # b\r\n    c # d\r\n"), "- run: |\r\n    a\r\n    c\r\n"
+        )
+
+    def test_a_directive_with_several_settings_stays_whole(self):
+        for kept in (
+            "pylint: disable=invalid-name,unused-variable", "pylint: disable=a, b", "pyright: strict, reportA=false",
+            'mypy: disable-error-code="a, b", strict',
+        ):
+            self.assertEqual(stripped("python", f"a = 1  # {kept}\n"), f"a = 1  # {kept}\n")
+        kept = "# shellcheck disable=SC1,SC2 source=a\nb\n"
+        self.assertEqual(stripped("shell", kept), kept)
+
+    def test_a_shell_setting_inside_a_toml_command_is_text(self):
+        source = "run = '''\ncat > a <<'EOF'\n[b]\nshell = \"python3 -c\"\nEOF\necho c # d\n'''\n"
+        self.assertEqual(lines("toml", source), [6])
+        self.assertEqual(lines("toml", source + "shell = 'python3 -c'\n"), [])
+
+    def test_a_quote_in_a_default_inside_a_removed_pattern(self):
+        self.assertEqual(lines("shell", "echo \"${b%${c:-'}'}}\" # d\n"), [1])
+        self.assertEqual(lines("shell", "echo \"${b:-${c:-it's}}\" # d\n"), [1])
+
+    def test_a_binding_named_of_far_from_its_declaration(self):
+        for gap in (" " * 45, " /* a */ "):
+            source = f'for (const{gap}of of /[//]/.exec("/")) {{}}\n'
+            self.assertEqual(lines("script", source), [1] if "*" in gap else [])
 
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
@@ -555,7 +819,7 @@ class Removal(unittest.TestCase):
 
     def test_a_comment_where_spaces_count_takes_nothing_else(self):
         self.assertEqual(stripped("markup", "<pre>a\n<!-- b -->\nc <!-- d --> e</pre>\n"), "<pre>a\n\nc  e</pre>\n")
-        self.assertEqual(stripped("markup", "<p>a\n<!-- b -->\nc</p>\n"), "<p>a\nc</p>\n")
+        self.assertEqual(stripped("markup", "<html><p>a\n<!-- b -->\nc</p></html>\n"), "<html><p>a\nc</p></html>\n")
 
     def test_an_escaped_space_before_a_comment_stays(self):
         self.assertEqual(stripped("shell", "echo a\\  # b\necho c\\\\  # d\n"), "echo a\\ \necho c\\\\\n")

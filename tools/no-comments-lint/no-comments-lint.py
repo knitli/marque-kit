@@ -70,7 +70,7 @@ def main(argv: list[str]) -> int:
                 failures += 1
             continue
         try:
-            src = raw.decode("utf-8")
+            src = raw.decode("utf-8-sig")
             bad = offending(src, lang, (scope.markers or {}).get(shown, ()))
         except (LexError, UnicodeDecodeError) as e:
             print(f"{shown}: cannot read: {e}")
@@ -86,7 +86,7 @@ def main(argv: list[str]) -> int:
                 print(f"{shown}: left as it was; the deletion would break it: {e}")
                 failures += 1
                 continue
-            path.write_bytes(fixed.encode("utf-8"))
+            path.write_bytes(raw[:len(raw) - len(src.encode())] + fixed.encode())
             removed += len(bad)
             bad, src = left, fixed
         for c in bad:

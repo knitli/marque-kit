@@ -47,23 +47,41 @@ NAMES = {
 SPDX_LINE = re.compile(r"SPDX-[A-Za-z-]+: \S.*")
 MARKS = re.compile(r"^[ \t]*(?:#+|//+|/\*+|<!--|--(?!>)|/-(?!/)|;+|\*(?!/))?[ \t]*(.*?)[ \t]*(?:\*/|-->|-/)?[ \t]*$")
 SPELLING = r"spellchecker:(?:on|off|disable-line|ignore-next-line)(?=[ \t\r]*$)"
+TYPE = r"""[\w.'"]+(?:\[[^#\n]*\])?"""
+TYPES = rf"(?:\([^#\n]*\)(?:[ \t]*->[ \t]*{TYPE})?|{TYPE})(?:[ \t]*[|,][ \t]*{TYPE})*"
+PYRIGHT = r"(?:basic|standard|strict|\w+[ \t]*=[ \t]*\w+)"
+MYPY = r"""[\w-]+(?:[ \t]*=[ \t]*(?:"[^"\n]*"|[^\s,"]+))?"""
 DIRECTIVES = {
     "dockerfile": re.compile(r"#[ \t]*(?i:syntax|escape|check)[ \t]*=[ \t]*\S+[ \t\r]*$"),
-    "python": re.compile(rf"# (?:noqa: [A-Z]+\d+(?:, ?[A-Z]+\d+)*|{SPELLING})"),
+    "python": re.compile(
+        rf"# {SPELLING}"
+        r"|#[ \t]*(?:flake8:[ \t]*)?(?i:noqa)(?::[ \t]*[A-Z]+\d+(?:,?[ \t]*[A-Z]+\d+)*)?(?![\w:-])"
+        r"|#[ \t]*(?:(?:type|pyright):[ \t]*ignore(?:\[[^\]\n]*\])?|"
+        rf"pyright:[ \t]*{PYRIGHT}(?:,[ \t]*{PYRIGHT})*|mypy:[ \t]*{MYPY}(?:,[ \t]*{MYPY})*"
+        r"|ruff:[ \t]*noqa(?::[ \t]*[A-Z]+\d+(?:, ?[A-Z]+\d+)*)?|pylint:[ \t]*(?:disable|enable)(?:-next)?[ \t]*=[ \t]*[\w-]+(?:,[ \t]*[\w-]+)*"
+        rf"|type:[ \t]*{TYPES}(?=[ \t\r]*(?:#|$))"
+        r"|fmt:[ \t]*(?:on|off|skip)|isort:[ \t]*(?:skip|on|off)|pragma:[ \t]*no cover)(?![\w-])"
+    ),
     "rust": re.compile(r"// spellchecker:(?:on|off|disable-line)(?=[ \t\r]*$)"),
     "script": re.compile(
         r"/// <reference [^>\n]*/>$"
         r"|// oxlint-disable-next-line [a-z@/-]+(?:, [a-z@/-]+)*"
         r"|/\* @vite-ignore \*/$"
+        r"|///?[ \t]*@ts-(?:expect-error|ignore|check|nocheck)(?![\w-])"
+        r"|/\*+[ \t]*@ts-(?:expect-error|ignore)(?![\w-])[^\n]*\*/$"
+        r"|//[ \t]*eslint-disable-(?:next-)?line(?![\w-])(?:[ \t]+[\w@/-]*\w[\w@/-]*(?:,[ \t]*[\w@/-]+)*)?"
+        r"|//[ \t]*prettier-ignore(?![\w-])|//[ \t]*biome-ignore[ \t][^\n]*"
+        r"|/\*[ \t]*(?:eslint-(?:disable|enable)|biome-ignore|prettier-ignore)(?!\w)[^\n]*\*/$"
+        r"|/\*[ \t]*(?:(?:v8|c8|istanbul) ignore [^\n]*|[@#]__(?:PURE|NO_SIDE_EFFECTS)__[ \t]*)\*/$"
         rf"|// {SPELLING}"
     ),
-    "shell": re.compile(rf"# (?:shellcheck (?:disable|source|shell|enable)=\S+|{SPELLING})"),
+    "shell": re.compile(rf"# (?:shellcheck (?:disable|source|shell|enable)=\S+(?:[ \t]+(?:disable|source|shell|enable)=\S+)*|{SPELLING})"),
     "toml": re.compile(rf"#:(?:schema \S+|tombi \S.*)$|# {SPELLING}"),
     "yaml": re.compile(rf"# {SPELLING}"),
 }
 PINNED_ACTION = re.compile(r"uses:[ \t]+[^\s@]+@[0-9a-f]{40}[ \t]+$")
 VERSION = re.compile(r"# v?\d+(?:\.\d+)*(?![\w.-])")
-INLINE_SCRIPT = re.compile(r"^# /// script\n(?:#(?: [^\n]*)?\n)+?# ///$", re.M)
+INLINE_SCRIPT = re.compile(r"^# /// script\r?\n(?:#(?: [^\n]*)?\r?\n)+?# ///\r?$", re.M)
 
 
 @dataclass(frozen=True)

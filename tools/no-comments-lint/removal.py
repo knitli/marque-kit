@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 from languages import Comment
 
@@ -68,6 +69,8 @@ def without(src: str, bad: list[Comment]) -> str:
     for c in sorted(bad, key=lambda c: (c.start, -c.end)):
         if c.start < at:
             continue
+        if src[c.end - 1] == "\r" and src[c.end:c.end + 1] in ("", "\n"):
+            c = replace(c, end=c.end - 1)
         if c.start > at or not at:
             left = c.start
         out.append(src[at:c.start])
@@ -99,7 +102,8 @@ def without(src: str, bad: list[Comment]) -> str:
                 dropped = True
                 continue
             head, _, tail = line.rpartition(gone)
-            line = head.replace(gone, "") + tail if tail.strip(SPACE) else _trimmed(head.replace(gone, ""))
+            ends = "\r" if tail.endswith("\r") else ""
+            line = head.replace(gone, "") + tail if tail.strip(SPACE) else _trimmed(head.replace(gone, "")) + ends
         elif dropped and _blank(line):
             if not kept or _blank(kept[-1]) or kept[-1].rstrip(SPACE).endswith(OPENERS):
                 continue
