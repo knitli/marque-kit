@@ -589,8 +589,8 @@ EXPLICIT_INDENT = re.compile(r"[|>][+-]?([1-9])[+-]?$")
 ITEM_KEY = re.compile(r"[ ]*(?:-[ ]+)*(?=[^ -][^#]*:[ ])")
 INNER_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?(run|exclude_paths):[ \t]")
 OTHER_SHELL = re.compile(r"""\bshell["']?:\s*["']?(?!(?:bash|sh)(?![\w.]))[^\s"']""")
-DEFAULTS = re.compile(r"""^( *)["']?defaults["']?:.*\n(?:\1 .*\n|[ \t]*\n)*""", re.M)
-STEP_KEY = re.compile(r"""( *(?:- +)*)["']?(\w+)["']?:(?=\s|$)""")
+SHELL_KEY = re.compile(r"""\bshell["']?:""")
+STEP_KEY = re.compile(r"""( *(?:- +)*)["']?([\w-]+)["']?:(?=\s|$)""")
 INNER_LANGUAGE = {"run": "shell", "exclude_paths": "patterns"}
 
 
@@ -624,28 +624,59 @@ def _yaml_single(s: str, i: int) -> int:
     return i
 
 
+def _siblings(lines: list[str], at: int, column: int) -> list[int]:
+    rows = [at]
+    for step in (-1, 1):
+        n = at
+        while 0 <= n < len(lines):
+            line = lines[n]
+            text = line.lstrip(" ")
+            if text and not text.startswith("#"):
+                if n != at and len(line) - len(text) < column and (step == 1 or not text.startswith("-")):
+                    break
+                key = STEP_KEY.match(line)
+                if n != at and key and len(key[1]) == column:
+                    rows.append(n)
+                if step == -1 and len(line) - len(text) < column:
+                    break
+            n += step
+    return rows
+
+
+def _block(lines: list[str], at: int, column: int) -> str:
+    end = at + 1
+    while end < len(lines):
+        text = lines[end].lstrip(" ")
+        if text and not text.startswith("#") and len(lines[end]) - len(text) <= column:
+            break
+        end += 1
+    return "\n".join(lines[at:end])
+
+
 def _other_shell(s: str, run: int) -> bool:
     lines = s.split("\n")
     at = s.count("\n", 0, run)
     column = len(STEP_KEY.match(lines[at])[1])
-
-    def shell_among(rows: range) -> bool | None:
+    wanted, windows = "shell", False
+    while True:
+        rows = _siblings(lines, at, column)
         for n in rows:
-            if not lines[n].strip():
-                continue
-            key = STEP_KEY.match(lines[n])
-            inside = key and len(key[1]) == column
-            if inside and key[2] == "shell":
-                return bool(OTHER_SHELL.search("\n".join(lines[n:n + 2])))
-            if len(lines[n]) - len(lines[n].lstrip(" ")) < column:
-                return None
-        return None
-
-    first = "-" in STEP_KEY.match(lines[at])[1]
-    for rows in (range(at + 1, len(lines)), range(at - 1, -1, -1) if not first else range(0)):
-        if (found := shell_among(rows)) is not None:
-            return found
-    return any(OTHER_SHELL.search(m[0]) for m in DEFAULTS.finditer(s + "\n"))
+            name = STEP_KEY.match(lines[n])[2]
+            block = _block(lines, n, column)
+            if name == wanted and SHELL_KEY.search(block):
+                return bool(OTHER_SHELL.search(block))
+            if name == "runs-on":
+                windows = "windows" in block or ("${{" in block and "windows" in s)
+        wanted = "defaults"
+        at = min(rows)
+        while at >= 0:
+            key = STEP_KEY.match(lines[at])
+            if key and len(key[1]) < column and not lines[at].lstrip().startswith("#"):
+                break
+            at -= 1
+        if at < 0:
+            return windows
+        column = len(key[1])
 
 
 def yaml(s: str) -> Found:

@@ -12,7 +12,8 @@ CLOSERS = ("}", "]", ")")
 NEVER_JOINS = "()[]{},;"
 CSS_NAME_END = re.compile(r"(?:[\w-]|[^\x00-\x7f]|\\[^\n])$")
 CSS_NUMBER_END = re.compile(r"(?:^|[^\w\\#.-])[+-]?(?:\d*\.)?\d+$")
-CSS_ESCAPE = re.compile(r"\\[^\n]")
+CSS_ESCAPE = re.compile(r"\\(?:[0-9a-fA-F]{1,6}\s?|[^\n])")
+CSS_HEX_END = re.compile(r"(?<!\\)(?:\\\\)*\\[0-9a-fA-F]{1,6}(\s?)$")
 CSS_NAME_START = re.compile(r"[\w\\-]|[^\x00-\x7f]")
 CSS_PAIR = re.compile(r"[#@][\w\\-]|[.+]\d|\+\.|/\*|[|~^$*]=|\|\|")
 
@@ -29,23 +30,13 @@ def _ends_a_statement(src: str, c: Comment) -> bool:
     return not _blank(before) and not _blank(after)
 
 
-def _escaped(src: str, i: int) -> bool:
-    before = src[max(0, i - 40):i]
-    return (len(before) - len(before.rstrip("\\"))) % 2 == 1
-
-
-def _token_start(src: str, end: int) -> int:
-    start = end - 1
-    while start > 0:
-        c = src[start - 1]
-        if (c.isspace() or c in NEVER_JOINS) and not _escaped(src, start - 1):
-            break
-        start -= 1
-    return start
+def _css_before(src: str, end: int) -> str:
+    start = src.rfind("\n", 0, max(0, src.rfind("\n", 0, end))) + 1
+    text = CSS_ESCAPE.sub("x", src[start:end])
+    return re.split(r"[\s()\[\]{},;]", text)[-1]
 
 
 def _joins_css(before: str, after: str) -> bool:
-    before = CSS_ESCAPE.sub("x", before)
     if CSS_NAME_END.search(before) and (CSS_NAME_START.match(after) or after in "%(+"):
         return True
     if after == "." and CSS_NUMBER_END.search(before):
@@ -55,17 +46,19 @@ def _joins_css(before: str, after: str) -> bool:
 
 def _joins(src: str, start: int, end: int, lang: str) -> bool:
     before, after = src[start - 1:start], src[end:end + 1]
+    if lang == "css":
+        before = _css_before(src, start)
     if not before.strip() or not after.strip() or lang == "markup":
         return False
     if lang == "css":
-        return _joins_css(src[_token_start(src, start):start], after)
+        return _joins_css(before, after)
     return before not in NEVER_JOINS and after not in NEVER_JOINS
 
 
 def _trimmed(text: str) -> str:
     kept = text.rstrip()
     slashes = len(kept) - len(kept.rstrip("\\"))
-    return text[: len(kept) + slashes % 2]
+    return text[: len(kept) + (slashes % 2 or bool(CSS_HEX_END.search(kept)))]
 
 
 def without(src: str, bad: list[Comment]) -> str:
@@ -77,6 +70,7 @@ def without(src: str, bad: list[Comment]) -> str:
         if c.start > at or not at:
             left = c.start
         out.append(src[at:c.start])
+        hex_end = CSS_HEX_END.search(src[max(0, c.start - 40):c.start])
         if c.exact:
             at = c.end
             continue
@@ -84,13 +78,14 @@ def without(src: str, bad: list[Comment]) -> str:
             out.append(c.leaves if c.leaves.strip() else gone + c.leaves)
         elif _ends_a_statement(src, c):
             out.append(gone + "\n")
-        elif src[c.start - 1:c.start] == " " == src[c.end:c.end + 1]:
+        elif src[c.start - 1:c.start] == " " == src[c.end:c.end + 1] and not (c.lang == "css" and hex_end):
             out.append(gone)
             at = c.end + 1
             continue
         else:
             joins = _joins(src, left, c.end, c.lang)
-            out.append(gone + (" " if joins else ""))
+            bare = c.lang == "css" and hex_end and not hex_end[1] and (joins or src[c.end:c.end + 1].isspace())
+            out.append((" " if bare else "") + gone + (" " if joins else ""))
         at = c.end
     out.append(src[at:])
     lines = "".join(out).split("\n")

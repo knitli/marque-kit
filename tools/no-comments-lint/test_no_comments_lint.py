@@ -314,6 +314,12 @@ class Removal(unittest.TestCase):
             "a { b: 1/**/.5; }": "a { b: 1 .5; }",
             "a { b: 1/* c *//* d */.5; }": "a { b: 1 .5; }",
             f".a{'1' * 60}/**/.b {{ c: d }}": f".a{'1' * 60}.b {{ c: d }}",
+            ".a\\31 123/**/.b { c: d }": ".a\\31 123.b { c: d }",
+            ".a\\31 /**/.b { c: d }": ".a\\31 .b { c: d }",
+            ".a\\31 /**/ .b { c: d }": ".a\\31  .b { c: d }",
+            ".a\\31/**/ .b { c: d }": ".a\\31  .b { c: d }",
+            ".a\\31 /**/\n.b { c: d }": ".a\\31 \n.b { c: d }",
+            "a { b: \\31 /**/2; }": "a { b: \\31  2; }",
             ".a\\+/**/.b { c: d }": ".a\\+.b { c: d }",
             ".a\\,12/**/.b { c: d }": ".a\\,12.b { c: d }",
             "a { b: 1/**/%; }": "a { b: 1 %; }",
@@ -340,6 +346,18 @@ class Removal(unittest.TestCase):
         self.assertEqual(lines("yaml", steps.format("python")), [7])
         self.assertEqual(lines("yaml", "defaults:\n  run:\n    shell: pwsh\n" + steps.format("bash")), [6])
         self.assertEqual(lines("yaml", "defaults: { run: { shell: pwsh } }\n" + steps.format("sh")), [4])
+
+    def test_a_default_shell_reaches_only_its_own_job(self):
+        def job(name, default="", runner="ubuntu-latest"):
+            return f"  {name}:\n    runs-on: {runner}\n{default}    steps:\n      - run: |\n          a # b\n"
+        python = "    defaults:\n      run:\n        shell: python\n"
+        bash = python.replace("python", "bash")
+        self.assertEqual(lines("yaml", "jobs:\n" + job("a", python) + job("c")), [14])
+        self.assertEqual(lines("yaml", "jobs:\n" + job("c") + job("a", python)), [6])
+        self.assertEqual(lines("yaml", "defaults:\n  run:\n    shell: pwsh\njobs:\n" + job("a") + job("c", bash)), [17])
+        self.assertEqual(lines("yaml", "jobs:\n" + job("a", runner="windows-latest") + job("c", bash, "windows-latest")), [14])
+        two = "steps:\n  - run: |\n      a # b\n  - shell: python\n    run: |\n      d # e\n"
+        self.assertEqual(lines("yaml", two), [3])
 
     def test_a_program_behind_a_wrapper_with_options_is_read(self):
         for command in ("env -i python3", "/usr/bin/env -u A B=c python3", "sudo -u a -E python3", "time -p python3", "nice -n 5 python3 -"):
