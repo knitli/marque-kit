@@ -11,6 +11,7 @@ import {
 } from '../src/native-proposal.ts';
 import {
   type NativeNotApplicableFacts,
+  type NativeTooLongDeclassifyOnFacts,
   type NativeUnreadAuthorityLineFacts,
   answersFor,
   parseNativeMarkingFindingsJson,
@@ -1012,6 +1013,26 @@ void test('a block with no Declassify On line, and one that holds an old code, a
   assert.throws(() => read(made('retired-code', { archival: null })), /archival/);
   assert.throws(() => read(made('retired-code', { written: { start: '116', end: '116' } })), /written/);
   assert.throws(() => read(edited('retired-code', (w) => delete authorityRow<any>(w.items)!.facts.counted)), /write/);
+});
+
+void test('a plain date more than 25 years out is read with the last date allowed', () => {
+  const tooLong = (name: Fixture, change: Record<string, unknown> = {}) =>
+    edited(name, (w) => {
+      const row = authorityRow<any>(w.items)!;
+      row.template = 'declassify_on_too_long';
+      Object.assign(row.facts, change);
+    });
+  const row = authorityRow(read(tooLong('retired-code')).items)!;
+  assert.equal(row.template, 'declassify_on_too_long');
+  assert.equal(row.lane, 'authority');
+  const facts = row.facts as NativeTooLongDeclassifyOnFacts;
+  assert.equal(facts.write, '20490101');
+  assert.equal(facts.counted.since, '20240101');
+  assert.doesNotThrow(() => read(tooLong('retired-code', { archival: true })));
+  assert.throws(() => read(tooLong('retired-code', { archival: null })), /archival/);
+  assert.throws(() => read(tooLong('retired-code', { write: '20500101' })), /write/);
+  assert.throws(() => read(tooLong('undated-exemption')), /write/, 'an exemption is not a plain date');
+  assert.throws(() => read(tooLong('old-human-source')), /write/);
 });
 
 void test('a row that replaces an old value gives the exact value to write', () => {
