@@ -226,11 +226,26 @@ def _runs_doctests(tree: ast.Module) -> bool:
     )
 
 
+PUBLISHES_DOC = {
+    "command", "group", "callback", "tool", "route", "api_route", "get", "post", "put", "patch", "delete", "head", "options",
+}
+
+
+def _is_published(owner: ast.AST) -> bool:
+    for decorator in owner.decorator_list:
+        made = decorator.func if isinstance(decorator, ast.Call) else decorator
+        name = made.attr if isinstance(made, ast.Attribute) else made.id if isinstance(made, ast.Name) else ""
+        if name in PUBLISHES_DOC:
+            return True
+    return False
+
+
 def _printed_docs(tree: ast.Module) -> set[ast.AST]:
     owners = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
     names = {n.name for n in owners}
     kept = set(tree.body[:1]) if any(_reads_doc(n) == "name" for n in ast.walk(tree)) else set()
     kept.update(o.body[0] for o in owners if isinstance(o, ast.ClassDef) and _reads_own_doc(o))
+    kept.update(o.body[0] for o in owners if _is_published(o))
     if _runs_doctests(tree):
         kept.update(n for o in (tree, *owners) for n in o.body[:1] if _is_text(n) and ">>>" in n.value.value)
     for of in _doc_reads(tree):
@@ -373,7 +388,7 @@ def awk(s: str) -> Found:
             i += 1 if c in " \t" else 2
             continue
         else:
-            operand = c.isdigit() or c in "]$."
+            operand = c.isdigit() or c in "]."
             i += 2 if c == "\\" else 1
         word = ""
     return found
@@ -742,6 +757,7 @@ def toml(s: str) -> Found:
     return found
 
 
+KEEPS_BREAKS = re.compile(r"[|>]\d?\+\d?(?:[ \t]+#.*)?$")
 EXPLICIT_INDENT = re.compile(r"[|>][+-]?([1-9])[+-]?$")
 ITEM_KEY = re.compile(r"[ ]*(?:-[ ]+)*(?=[^ -][^#]*:[ ])")
 INNER_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?(run|exclude_paths):[ \t]")
@@ -906,6 +922,8 @@ def yaml(s: str) -> Found:
                 if lead < indent or indent <= parent:
                     break
             i = stop + 1
+        if KEEPS_BREAKS.search(header) and s[i:_line_end(s, i)].lstrip().startswith("#"):
+            raise LexError("a comment after a block of text that keeps its last line breaks")
         folded = header.rstrip("+-123456789").endswith(">")
         if (key := INNER_KEY.match(s[line:end])) and indent and not folded and not (key[1] == "run" and _other_shell(s, line)):
             found.extend(_dedented(s, start, min(i, n), indent, INNER_LANGUAGE[key[1]]))
@@ -969,6 +987,8 @@ def script(s: str) -> Found:
         between = c.isspace() or s.startswith(("//", "/*"), i)
         if c.isspace():
             i += 1
+        elif s.startswith("<!--", i) or (s.startswith("-->", i) and (not last or LINE_BREAK.search(s, token_end, i))):
+            raise LexError("an HTML-style comment in a script")
         elif s.startswith("#!", i) and i == 0:
             i = SCRIPT_LINE_END.search(s, i).start()
             found.append(Comment(0, i, "line comment", "script"))

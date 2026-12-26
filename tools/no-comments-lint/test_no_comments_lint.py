@@ -594,6 +594,26 @@ class Removal(unittest.TestCase):
         for bad in ("type: ignored", "type: ignore this", "mypy says no"):
             self.assertEqual(lines("python", f"a = 1  # {bad}\n"), [1], bad)
 
+    def test_a_comment_after_yaml_text_that_keeps_its_line_breaks_is_refused(self):
+        for ends in ("|+", ">+", "|2+"):
+            with self.assertRaises(lint.LexError):
+                lines("yaml", f"a: {ends}\n  b\n\n# c\n")
+        self.assertEqual(lines("yaml", "a: |+\n  b\n\nc: d # e\n"), [4])
+
+    def test_an_html_comment_in_a_script_is_refused(self):
+        for source in ('<!-- a\n/[//]/.test("/");\n', "a;\n--> b\n"):
+            with self.assertRaises(lint.LexError):
+                lines("script", source)
+        self.assertEqual(lines("script", "while (a --> 0) {} // b\n"), [1])
+
+    def test_awk_field_sign_takes_a_regex(self):
+        self.assertEqual(lines("shell", "awk 'BEGIN { print $ /#/ }'\n"), [])
+
+    def test_a_docstring_that_becomes_command_help_stays(self):
+        for made in ("@click.command()", "@app.command", "@cli.group(name='b')", "@app.get('/')"):
+            self.assertEqual(lines("python", f"{made}\ndef a():\n    'Say it.'\n    b()\n"), [], made)
+        self.assertEqual(lines("python", "@cache\ndef a():\n    'Say it.'\n    b()\n"), [3])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 
