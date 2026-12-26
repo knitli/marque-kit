@@ -222,6 +222,7 @@ class OtherLanguagesPass(unittest.TestCase):
         ("pkl", 'a = "https://b"\nc = #"//"#\n'),
         ("shell", "python3 -c 'a()' <<'EOF'\n# b\nEOF\npython3 -m a <<'EOF'\n# b\nEOF\npython3 a.py <<'EOF'\n# b\nEOF\n"),
         ("shell", "bash -c 'cat' <<'EOF'\n# b\nEOF\nbash a.sh <<'EOF'\n# b\nEOF\n"),
+        ("shell", "cat <<123\n# b\n123\ncat <<''\n# c\n\ncat <<a'b'\\c\n# d\nabc\n"),
         ("lean", 'def a := s!"-- {b "-- c" s!"{d "-- e"}"}"\ndef f := r#"" -- g"#\n'),
         ("pkl", 'a = "\\(b("// c"))"\n'),
         ("patterns", "\\#a\n #b\n*.log\n"),
@@ -280,6 +281,18 @@ class Removal(unittest.TestCase):
     def test_a_dockerfile_with_a_heredoc_is_not_read(self):
         with self.assertRaises(lint.LexError):
             lines("dockerfile", "FROM a\nCOPY <<EOF /b\n# c\nEOF\n")
+
+    def test_a_script_with_a_character_reference_is_read_only_in_html(self):
+        with self.assertRaises(lint.LexError):
+            lines("markup", "<svg><script>a(&quot;//b&quot;);</script></svg>\n")
+        self.assertEqual(lines("markup", "<!doctype html>\n<script>a('&lt;'); // b\n</script>\n"), [2])
+
+    def test_a_python_comment_after_a_continuation_still_ends_the_statement(self):
+        self.assertEqual(stripped("python", "x = 1 \\\n# b\n+ 2\n"), "x = 1 \\\n\n+ 2\n")
+
+    def test_a_heredoc_delimiter_that_cannot_be_read_is_refused(self):
+        with self.assertRaises(lint.LexError):
+            lines("shell", "cat <<$'a'\n# b\na\n")
 
     def test_an_escaped_space_before_a_comment_stays(self):
         self.assertEqual(stripped("shell", "echo a\\  # b\necho c\\\\  # d\n"), "echo a\\ \necho c\\\\\n")
@@ -348,8 +361,9 @@ class Tree(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "a.py"
             f.write_text("a = 1  # b\n", encoding="utf-8")
-            with mock.patch.object(lint, "without", return_value="a = (\n"):
-                self.assertEqual(lint.main(["--fix", str(f)]), 1)
+            for broken in ("a = (\n", "a = 2\n"):
+                with mock.patch.object(lint, "without", return_value=broken):
+                    self.assertEqual(lint.main(["--fix", str(f)]), 1)
             self.assertEqual(f.read_text(encoding="utf-8"), "a = 1  # b\n")
 
     def test_a_target_directory_is_skipped(self):

@@ -178,6 +178,22 @@ def _printed_docs(tree: ast.Module) -> set[ast.AST]:
     return kept
 
 
+class _WithoutText(ast.NodeTransformer):
+    def visit_Expr(self, node: ast.Expr) -> ast.AST | None:
+        return None if _is_text(node) else self.generic_visit(node)
+
+    def visit_Pass(self, node: ast.Pass) -> None:
+        return None
+
+    def visit_Constant(self, node: ast.Constant) -> ast.Constant:
+        verbose = isinstance(node.value, str) and re.match(r"\(\?[a-wyz]*x[a-z]*\)", node.value)
+        return ast.Constant("(?x)") if verbose else node
+
+
+def same_python(a: str, b: str) -> bool:
+    return ast.dump(_WithoutText().visit(ast.parse(a))) == ast.dump(_WithoutText().visit(ast.parse(b)))
+
+
 SEMICOLON = re.compile(r"[ \t]*;[ \t]*")
 
 
@@ -189,7 +205,8 @@ def python(s: str) -> Found:
         for t in tokenize.generate_tokens(io.StringIO(s).readline):
             if t.type == tokenize.COMMENT:
                 a = starts[t.start[0] - 1] + t.start[1]
-                found.append(Comment(a, a + len(t.string), "line comment", "python"))
+                continues = s[: a - t.start[1]].endswith("\\\n") and not s[a - t.start[1]:a].strip()
+                found.append(Comment(a, a + len(t.string), "line comment", "python", leaves="\n" if continues else ""))
             elif t.type == tokenize.STRING and before in REGEX_CALLS and (m := VERBOSE.match(t.string)):
                 if "r" in m[1].lower() or "\\" not in t.string:
                     a = starts[t.start[0] - 1] + t.start[1]
@@ -216,7 +233,8 @@ def python(s: str) -> Found:
     return sorted(found, key=lambda c: c.start)
 
 
-HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([A-Za-z_][\w.-]*))")
+HEREDOC = re.compile(r"""<<(-?)[ \t]*((?:'[^'\n]*'|"[^"\\$`\n]*"|\\[^\n]|[^\s'"\\;&|()<>$`])+)""")
+QUOTING = re.compile(r"""'([^']*)'|"([^"]*)"|\\(.)""")
 PLAIN_FLAG = "(?:(?![cs])[a-zA-Z])"
 NO_MORE_WORDS = r"\s*(?=$|[<>&|;)]|\d>)"
 RUNS_PYTHON = re.compile(rf"(?:^|[\s/])python[\d.]*(?:\s+-(?:[WX]\s*\S+|[a-bd-ln-zA-Z]+))*(?:\s+-(?=\s|$)|{NO_MORE_WORDS})")
@@ -402,9 +420,12 @@ class _Shell:
                         return i
                 elif s.startswith("<<<", i):
                     i += 3
-                elif s.startswith("<<", i) and (m := HEREDOC.match(s, i)):
+                elif s.startswith("<<", i):
+                    m = HEREDOC.match(s, i)
+                    if not m:
+                        raise LexError("heredoc with a delimiter this reader does not know")
                     rest = re.compile(r"[^;|\n]*").match(s, m.end())[0]
-                    self.heredocs.append((m[2] or m[3] or m[4], bool(m[1]), s[command:i] + rest))
+                    self.heredocs.append((QUOTING.sub(lambda q: q[1] or q[2] or q[3] or "", m[2]), bool(m[1]), s[command:i] + rest))
                     i = m.end()
                 else:
                     i += 1
@@ -704,6 +725,8 @@ TYPE = re.compile(r"(?:^|\s)type\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+))",
 SCRIPT_TYPES = {"", "module", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript", "text/babel"}
 
 
+HTML = re.compile(r"<!doctype html|<html\b", re.I)
+REFERENCE = re.compile(r"&#?\w+;")
 SECTION = re.compile(r"\s*<!\[CDATA\[((?:(?!<!\[CDATA\[|\]\]>).)*)\]\]>\s*", re.S)
 
 
@@ -741,6 +764,8 @@ def markup(s: str) -> Found:
                     if not section:
                         raise LexError(f"CDATA section mixed into a {m[1]} element")
                     body, at = section[1], at + section.start(1)
+                elif REFERENCE.search(body) and (s.startswith("<?xml") or not HTML.search(s)):
+                    raise LexError(f"character reference in a {m[1]} element")
                 found.extend(_shift(READERS[lang](body), at))
             i = close.end()
         elif m := re.compile(r"<[^<>\"']*(?:(?:\"[^\"]*\"|'[^']*')[^<>\"']*)*>").match(s, i):

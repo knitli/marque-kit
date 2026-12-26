@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from languages import LexError
+from languages import LexError, same_python
 from policy import Scope, language, offending, tracked
 from removal import without
 from rust import check_source, lex, rust_files
@@ -76,8 +76,10 @@ def main(argv: list[str]) -> int:
             fixed = without(src, bad)
             try:
                 left = offending(fixed, lang, (scope.markers or {}).get(shown, ()))
+                if lang == "python" and not same_python(src, fixed):
+                    raise LexError("the program would change")
             except LexError as e:
-                print(f"{shown}: left as it was; without its comments it would not read: {e}")
+                print(f"{shown}: left as it was; the deletion would break it: {e}")
                 failures += 1
                 continue
             path.write_bytes(fixed.encode("utf-8"))
