@@ -985,7 +985,9 @@ def script(s: str) -> Found:
             last = "(" if opened else "value"
         elif c == "/":
             operand = last in ("value", "]", "}") or (last == ")" and not after_condition)
-            if last in (">", ";") and asserted == (len(braces), len(parens)):
+            if last == ">":
+                raise LexError("a slash after >, which may end a type")
+            if last == ";" and asserted == (len(braces), len(parens)):
                 raise LexError("a slash after a type assertion")
             if last == "await":
                 raise LexError("a slash after await or yield, which may be names")
@@ -1064,7 +1066,7 @@ def script(s: str) -> Found:
             if asserts and (last in ("value", "]") or (last == ")" and not after_condition)):
                 i += 1
                 continue
-            i, last = i + 1, closed
+            i, last = i + 1, "=>" if c == ">" and s[i - 1] == "=" else closed
     if braces:
         raise LexError("unbalanced brace")
     return found

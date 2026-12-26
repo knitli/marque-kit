@@ -480,8 +480,10 @@ class Removal(unittest.TestCase):
         for held in ("N<string>", "Map<string, N[]>", "{ a: number; b: string }"):
             with self.assertRaises(lint.LexError):
                 lines("script", f'f(x as {held} / /[//]/.test("/"));\n')
-        self.assertEqual(lines("script", "const a = b as N<string>;\nif (a > /[/]/.exec(c)) {} // d\n"), [2])
-        self.assertEqual(lines("script", "const a = f(b as N<string>) > /[//]/.exec(c);\n"), [])
+        self.assertEqual(lines("script", "const a = b as N<string>;\nif (/[/]/.exec(c) < a) {} // d\n"), [2])
+        with self.assertRaises(lint.LexError):
+            lines("script", 'a(f<number> / /[//]/.source.length);\n')
+        self.assertEqual(lines("script", "const a = (b: N<string>) => /[//]/.exec(b); // c\n"), [1])
         self.assertEqual(lines("script", 'import { a as b } from "c";\n/[//]/.test(b);\n'), [])
 
     def test_an_xml_script_may_name_its_closing_tag(self):
