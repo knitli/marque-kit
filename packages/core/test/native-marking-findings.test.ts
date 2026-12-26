@@ -269,7 +269,7 @@ void test('a release marking on a control that is rarely released is an optional
 });
 
 void test('a banner line read across a line break is an optional warning over the lines it joined', () => {
-  const says = 'Marque read these lines as one banner line: `SECRET//REL TO USA, GBR`.';
+  const says = 'This banner line runs over more than one line, and marque read it as one line.';
   const row = read(
     edited('unusual-release', (w) => {
       Object.assign(w.items[0], {
