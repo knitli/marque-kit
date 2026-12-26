@@ -90,8 +90,13 @@ def hash_lines(s: str) -> Found:
 VERBOSE = re.compile(r"(?i:([bru]*)(\"{3}|'{3}|[\"']))\(\?[a-wyz]*x[a-z]*\)")
 
 
+VERBOSE_OFF = re.compile(r"\(\?[a-zA-Z]*-[a-zA-Z]*x")
+
+
 def verbose_regex(s: str, i: int, end: int) -> Found:
     found: Found = []
+    if VERBOSE_OFF.search(s, i, end):
+        return found
     while i < end:
         if s[i] == "\\":
             i += 2
@@ -132,6 +137,18 @@ def _sole_statements(tree: ast.Module) -> set[ast.AST]:
     return sole
 
 
+def _printed_docs(tree: ast.Module) -> set[ast.AST]:
+    owners = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+    names = {n.name for n in owners}
+    kept = set(tree.body[:1]) if any(isinstance(n, ast.Name) and n.id == "__doc__" for n in ast.walk(tree)) else set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "__doc__":
+            of = node.value
+            name = of.id if isinstance(of, ast.Name) else of.attr if isinstance(of, ast.Attribute) else ""
+            kept.update(o.body[0] for o in owners if name not in names or o.name == name)
+    return kept
+
+
 def python(s: str) -> Found:
     starts = _line_starts(s)
     found: Found = []
@@ -152,11 +169,10 @@ def python(s: str) -> Found:
     def offset(line: int, column: int) -> int:
         return starts[line - 1] + len(lines[line - 1].encode()[:column].decode())
 
-    reads_doc = any(isinstance(n, ast.Name) and n.id == "__doc__" for n in ast.walk(tree))
     sole = _sole_statements(tree)
-    printed = tree.body[0] if reads_doc and tree.body else None
+    printed = _printed_docs(tree)
     for node in ast.walk(tree):
-        if _is_text(node) and node is not printed:
+        if _is_text(node) and node not in printed:
             a, b = offset(node.lineno, node.col_offset), offset(node.end_lineno, node.end_col_offset)
             stands = node in sole or s[b:].lstrip(" \t").startswith(";")
             found.append(Comment(a, b, "docstring", "python", leaves="pass" if stands else ""))
@@ -164,7 +180,10 @@ def python(s: str) -> Found:
 
 
 HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([A-Za-z_][\w.-]*))")
-PYTHON_HEREDOC = {"PY", "PYTHON"}
+RUNS_PYTHON = re.compile(r"(?:^|[\s/])python[\d.]*(?=\s|$)")
+RUNS_SHELL = re.compile(r"(?:^|[\s/])(?:ba|da|z|k)?sh(?=\s|$)")
+PRINTS = re.compile(r"\s*(?:cat|echo|printf|tee|read)\b")
+WRITES = re.compile(r"(?<![0-9&])1?>>?(?!&)")
 AWK = re.compile(r"\bawk\b[^|;']*$")
 SHELL_BREAK = " \t\n;&|()<>"
 
@@ -173,11 +192,11 @@ class _Shell:
     def __init__(self, s: str) -> None:
         self.s = s
         self.found: Found = []
-        self.heredocs: list[tuple[str, bool]] = []
+        self.heredocs: list[tuple[str, bool, str]] = []
 
     def heredoc_bodies(self, i: int) -> int:
         s = self.s
-        for word, tabs in self.heredocs:
+        for word, tabs, command in self.heredocs:
             start = i
             while True:
                 if i >= len(s):
@@ -187,21 +206,28 @@ class _Shell:
                 if (line.lstrip("\t") if tabs else line) == word:
                     break
                 i = stop + 1
-            self.embedded(start, i, word, tabs)
+            self.embedded(start, i, command, tabs)
             i = stop
             if i < len(s):
                 i += 1
         self.heredocs = []
         return i
 
-    def embedded(self, start: int, end: int, word: str, tabs: bool) -> None:
+    def embedded(self, start: int, end: int, command: str, tabs: bool) -> None:
         first = self.s[start:end].split("\n", 1)[0]
         first = first.lstrip("\t") if tabs else first
         shebang = first if first.startswith("#!") else ""
-        lang = "python" if word in PYTHON_HEREDOC or "python" in shebang else "shell" if "sh" in shebang else None
+        if PRINTS.match(command):
+            source = shebang if WRITES.search(command) else ""
+            lang = "python" if "python" in source else "shell" if "sh" in source else None
+        else:
+            lang = "python" if RUNS_PYTHON.search(command) else "shell" if RUNS_SHELL.search(command) else None
         if lang:
             indent = end - start if tabs else 0
-            self.found.extend(_dedented(self.s, start, end, indent, lang, "\t"))
+            try:
+                self.found.extend(_dedented(self.s, start, end, indent, lang, "\t"))
+            except LexError:
+                return
 
     def double(self, i: int) -> int:
         s = self.s
@@ -274,7 +300,7 @@ class _Shell:
 
     def commands(self, i: int, closer: str = "") -> int:
         s, n = self.s, len(self.s)
-        depth, cases, word, fresh = 0, [], "", True
+        depth, cases, word, fresh, command = 0, [], "", True, i
         while i < n:
             c = s[i]
             if c == "#" and fresh:
@@ -293,6 +319,8 @@ class _Shell:
                 elif word == "esac" and cases:
                     cases.pop()
                 word, fresh = "", True
+                if c in "\n;|()" or (c == "&" and s[i - 1] not in "<>" and s[i + 1:i + 2] != ">"):
+                    command = i + 1
                 if c == "\n":
                     i = self.heredoc_bodies(i + 1) if self.heredocs else i + 1
                 elif c == "(":
@@ -308,7 +336,8 @@ class _Shell:
                 elif s.startswith("<<<", i):
                     i += 3
                 elif s.startswith("<<", i) and (m := HEREDOC.match(s, i)):
-                    self.heredocs.append((m[2] or m[3] or m[4], bool(m[1])))
+                    rest = re.compile(r"[^;|\n]*").match(s, m.end())[0]
+                    self.heredocs.append((m[2] or m[3] or m[4], bool(m[1]), s[command:i] + rest))
                     i = m.end()
                 else:
                     i += 1
@@ -351,6 +380,29 @@ def shell(s: str) -> Found:
 TOML_RUN = re.compile(r"^[ \t]*run[ \t]*=[ \t]*$")
 
 
+TOML_ESCAPE = re.compile(r'\\(?:u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[ \t]*\n\s*|[^\n])')
+TOML_ESCAPED = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "e": "\x1b"}
+
+
+def _toml_command(s: str, i: int, end: int, escapes: bool) -> Found:
+    text, at = [], []
+    while i < end:
+        at.append(i)
+        if escapes and s[i] == "\\" and (m := TOML_ESCAPE.match(s, i, end)):
+            i = m.end()
+            if not m[0][1:].strip():
+                at.pop()
+            elif len(m[0]) > 2:
+                text.append(chr(int(m[0][2:], 16)))
+            else:
+                text.append(TOML_ESCAPED.get(m[0][1], m[0][1]))
+        else:
+            text.append(s[i])
+            i += 1
+    at.append(end)
+    return [replace(c, start=at[c.start], end=at[c.end], base=at[c.base]) for c in shell("".join(text))]
+
+
 def toml(s: str) -> Found:
     found: Found = []
     i, n = 0, len(s)
@@ -366,7 +418,7 @@ def toml(s: str) -> Found:
             while s[end:end + 1] == c:
                 end += 1
             if TOML_RUN.match(s[s.rfind("\n", 0, i) + 1:i]):
-                found.extend(_shift(shell(s[i + 3:end - 3]), i + 3))
+                found.extend(_toml_command(s, i + 3, end - 3, c == '"'))
             i = end
         elif c == '"':
             i = _quoted(s, i, '"')
@@ -389,6 +441,10 @@ def _yaml_code_end(s: str, i: int, end: int, found: Found) -> tuple[int, int]:
         if c == "#" and (i == code or s[i - 1] in " \t\n"):
             found.append(Comment(i, end, "line comment", "yaml"))
             return i, end
+        if opens and c in "&!":
+            while i < end and s[i] not in " \t":
+                i += 1
+            continue
         if opens and c in "\"'":
             i = _quoted(s, i, '"') if c == '"' else _yaml_single(s, i)
             opens = False
