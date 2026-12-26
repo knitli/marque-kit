@@ -811,6 +811,7 @@ const MARKING_FINDING_TEMPLATES = [
   'joint_without_co_owner',
   'unknown_control',
   'unlisted_compartment',
+  'name_not_allowed',
   'waived_without_program',
   'programs_not_named',
   'control_set_aside',
