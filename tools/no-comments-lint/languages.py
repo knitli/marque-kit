@@ -711,7 +711,7 @@ BLOCK_SCALAR = re.compile(r"(?:^|[ \t])[|>][+-]?[1-9]?[+-]?[ \t]*(?:#[^\n]*)?$")
 EXPLICIT_INDENT = re.compile(r"[|>][+-]?([1-9])[+-]?$")
 ITEM_KEY = re.compile(r"[ ]*(?:-[ ]+)*(?=[^ -][^#]*:[ ])")
 INNER_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?(run|exclude_paths):[ \t]")
-OTHER_SHELL = re.compile(r"""\bshell["']?:\s*(?:[>|][-+\d]*\s+)?["']?(?![>|]|(?:bash|sh)(?![\w.]))[^\s"']""")
+OTHER_SHELL = re.compile(r"""\bshell["']?:\s*(?:[>|][-+\d]*\s+)?["']?(?![>|]|(?:[\w./-]*/)?(?:env\s+)?(?:bash|sh)(?![\w.]))[^\s"']""")
 SHELL_KEY = re.compile(r"""\bshell["']?:""")
 STEP_KEY = re.compile(r"""( *(?:- +)*)["']?([\w-]+)["']?:(?=\s|$)""")
 INNER_LANGUAGE = {"run": "shell", "exclude_paths": "patterns"}
@@ -1003,7 +1003,7 @@ def css(s: str) -> Found:
             i += 2
         elif s[i] in "\"'":
             i = _quoted(s, i, s[i])
-        elif m := re.compile(r"(?i:url)\(\s*(?![\"'\s)])(?:\\[\s\S]|[^)\\])*\)").match(s, i):
+        elif m := re.compile(r"(?i:url)\([ \t\n\r\f]*(?![\"' \t\n\r\f)])(?:\\[\s\S]|[^)\\])*\)").match(s, i):
             i = m.end()
         else:
             i += 1

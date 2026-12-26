@@ -452,6 +452,18 @@ class Removal(unittest.TestCase):
         self.assertEqual(lines("script", "function f() { return /* a */ {} / 2; }\n"), [1])
         self.assertEqual(lines("script", "returned\n/ 2; // a\nb.return\n/ 2;\n"), [2])
 
+    def test_a_css_name_may_hold_a_nonbreaking_space(self):
+        self.assertEqual(stripped("css", ".a\u00a0123/**/.b{}\n"), ".a\u00a0123.b{}\n")
+        self.assertEqual(stripped("css", ".a\u00a0/**/b{}\n"), ".a\u00a0 b{}\n")
+        self.assertEqual(lines("css", "a{b:url(\u00a0/*c*/)}\n"), [])
+
+    def test_a_workflow_shell_may_be_a_path(self):
+        step = "steps:\n  - shell: {}\n    run: |\n      a # b\n"
+        for shell in ("/bin/bash -e {0}", "/usr/bin/env bash {0}", "'/bin/sh {0}'"):
+            self.assertEqual(lines("yaml", step.format(shell)), [4], shell)
+        for shell in ("/usr/bin/python3 {0}", "/bin/bash.py {0}", "/usr/bin/env python3 {0}"):
+            self.assertEqual(lines("yaml", step.format(shell)), [], shell)
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 
