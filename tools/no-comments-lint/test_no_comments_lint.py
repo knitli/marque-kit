@@ -663,6 +663,22 @@ class Removal(unittest.TestCase):
         with self.assertRaises(lint.LexError):
             lines("markup", page.replace("<html>", "<html><svg/>"))
 
+    def test_a_bare_noqa_stays(self):
+        for kept in ("noqa", "NOQA", "noqa:F401", "noqa: F401, E501", "flake8: noqa"):
+            self.assertEqual(stripped("python", f"import a  # {kept}\n"), f"import a  # {kept}\n")
+        for bad in ("noqa: it is old", "noqantity"):
+            self.assertEqual(stripped("python", f"import a  # {bad}\n"), "import a\n")
+
+    def test_a_doc_attribute_in_a_macro_pattern_stays(self):
+        source = "macro_rules! a {\n    (#[doc = $d:expr]) => { 1 };\n    () => { #[doc = \"b\"] 2 };\n}\n"
+        self.assertEqual(lines("rust", source), [3])
+        self.assertEqual(lint.check_source(source), [(3, "doc attribute")])
+        with self.assertRaises(lint.LexError):
+            lines("rust", "macro_rules! a {\n    (\n/// b\n) => { 1 };\n}\n")
+
+    def test_an_xml_processing_instruction_is_not_scanned(self):
+        self.assertEqual(lines("markup", "<a><?b c <!--d--> e?></a>\n<!-- f -->\n"), [2])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

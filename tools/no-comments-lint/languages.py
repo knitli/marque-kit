@@ -1195,6 +1195,8 @@ def markup(s: str) -> Found:
             beside = text or s[after:after + 1] not in ("", "<") or s.startswith("<![CDATA[", after)
             found.append(Comment(i, j, "markup comment", "markup", exact=exact or (xml and beside)))
             i = j
+        elif xml and s.startswith("<?", i):
+            i = _until(s, "?>", i + 2, "processing instruction")
         elif s.startswith("<![CDATA[", i):
             i, text = _until(s, "]]>", i, "CDATA section"), True
         elif (m := ELEMENT.match(s, i)) and not m[2].endswith("/"):

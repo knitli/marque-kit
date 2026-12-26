@@ -52,7 +52,8 @@ TYPES = rf"(?:\([^#\n]*\)(?:[ \t]*->[ \t]*{TYPE})?|{TYPE})(?:[ \t]*[|,][ \t]*{TY
 DIRECTIVES = {
     "dockerfile": re.compile(r"#[ \t]*(?i:syntax|escape|check)[ \t]*=[ \t]*\S+[ \t\r]*$"),
     "python": re.compile(
-        rf"# (?:noqa: [A-Z]+\d+(?:, ?[A-Z]+\d+)*|{SPELLING})"
+        rf"# {SPELLING}"
+        r"|#[ \t]*(?:flake8:[ \t]*)?(?i:noqa)(?::[ \t]*[A-Z]+\d+(?:,?[ \t]*[A-Z]+\d+)*)?(?![\w:-])"
         r"|#[ \t]*(?:(?:type|pyright):[ \t]*ignore(?:\[[^\]\n]*\])?|pyright:[ \t]*(?:basic|strict|\w+=\w+)"
         r"|mypy:[ \t]*[\w-]+(?:=\S+)?|ruff:[ \t]*noqa(?::[ \t]*[A-Z]+\d+(?:, ?[A-Z]+\d+)*)?|pylint:[ \t]*(?:disable|enable)=[\w-]+"
         rf"|type:[ \t]*{TYPES}(?=[ \t\r]*(?:#|$))"

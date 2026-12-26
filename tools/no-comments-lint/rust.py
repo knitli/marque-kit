@@ -112,6 +112,9 @@ def lex(s: str) -> list[tuple[str, int, int]]:
     return toks
 
 
+DOC_COMMENT = re.compile(r"//!|///(?!/)|/\*!|/\*\*(?![*/])")
+
+
 def _doc_parts(s: str, sig: list[tuple[str, int, int]], lo: int, hi: int) -> list[tuple[int, int]]:
     if lo >= hi or sig[lo][0] != "word":
         return []
@@ -155,10 +158,31 @@ def _close_of(s: str, sig: list[tuple[str, int, int]], pos: int) -> int:
     raise LexError("unbalanced delimiter")
 
 
+def _matchers(s: str, sig: list[tuple[str, int, int]]) -> dict[int, int]:
+    found = {}
+    for k in range(len(sig) - 3):
+        if s[sig[k][1]:sig[k][2]] != "macro_rules" or s[sig[k + 1][1]] != "!" or s[sig[k + 3][1]] not in OPEN:
+            continue
+        end, a = _close_of(s, sig, k + 3), k + 4
+        while a < end:
+            if sig[a][0] != "p" or s[sig[a][1]] not in OPEN:
+                a += 1
+                continue
+            b = _close_of(s, sig, a)
+            if s[sig[b + 1][1]] == "=":
+                found[a] = b
+            a = b + 1
+    return found
+
+
 def _doc_attributes(s: str, toks: list[tuple[str, int, int]]) -> list[tuple[int, int]]:
     sig = [t for t in toks if t[0] not in ("lc", "bc")]
+    matchers = _matchers(s, sig)
     found, pos = [], 0
     while pos < len(sig):
+        if pos in matchers:
+            pos = matchers[pos] + 1
+            continue
         t = sig[pos]
         if t[0] == "p" and s[t[1]] == "#":
             q = pos + 1
@@ -197,6 +221,10 @@ def check_source(src: str) -> list[tuple[int, str]]:
 def rust(src: str) -> list[Comment]:
     kinds = {"lc": "line comment", "bc": "block comment"}
     toks = lex(src)
+    sig = [t for t in toks if t[0] not in kinds]
+    spans = [(sig[a][1], sig[b][1]) for a, b in _matchers(src, sig).items()]
+    if any(k in kinds and DOC_COMMENT.match(src, i) and any(a < i < b for a, b in spans) for k, i, _ in toks):
+        raise LexError("a doc comment in a macro pattern")
     found = [Comment(a, b, kinds[k], "rust") for k, a, b in toks if k in kinds]
     for a, b in _doc_attributes(src, toks):
         found.append(Comment(a, b, "doc attribute", "rust"))
