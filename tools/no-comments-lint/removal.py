@@ -14,8 +14,8 @@ CSS_NAME_END = re.compile(r"(?:[\w-]|[^\x00-\x7f]|\\[^\n])$")
 CSS_NUMBER_END = re.compile(r"(?:^|[^\w\\#.\x80-\U0010ffff-])[+-]?(?:\d*\.)?\d+$")
 CSS_LOOK_BACK = 1000
 SPACE = " \t\n\r\f\v"
-CSS_ESCAPE = re.compile(r"\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n])")
-CSS_HEX_END = re.compile(r"(?<!\\)(?:\\\\)*\\[0-9a-fA-F]{1,6}([ \t\n\r\f]?)$")
+CSS_ESCAPE = re.compile(r"\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\n\r\f])?|[^\n])")
+CSS_HEX_END = re.compile(r"(?<!\\)(?:\\\\)*\\[0-9a-fA-F]{1,6}(\r\n|[ \t\n\r\f]|)$")
 CSS_NAME_START = re.compile(r"[\w\\-]|[^\x00-\x7f]")
 CSS_PAIR = re.compile(r"[#@][\w\\-]|[.+]\d|\+\.|/\*|[|~^$*]=|\|\|")
 

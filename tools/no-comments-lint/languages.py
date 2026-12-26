@@ -1091,6 +1091,7 @@ def json(s: str) -> Found:
 BACKTICK_ESCAPE = re.compile(r"(?:#[^\n]*\n)*#[ \t]*escape[ \t]*=[ \t]*`", re.I)
 
 
+DOCKER_CONTINUES = re.compile(r"\\[ \t\r]*\n")
 DOCKER_SHELL = re.compile(r'\s*SHELL\s*\[\s*"(?:[\w./-]*/)?(?:sh|bash|dash|ash|zsh|ksh)"', re.I)
 
 
@@ -1103,12 +1104,12 @@ def dockerfile(s: str) -> Found:
 
     def flush() -> None:
         nonlocal lines
-        if re.match(r"\s*SHELL\b", body, re.I) and not DOCKER_SHELL.match(body):
+        if re.match(r"\s*SHELL\b", body, re.I) and not DOCKER_SHELL.match(DOCKER_CONTINUES.sub("", body)):
             raise LexError("a Dockerfile whose SHELL this reader does not know")
         if re.match(r"\s*(?:RUN|COPY|ADD)\b", body, re.I) and HEREDOC.search(body):
             raise LexError("heredoc in a Dockerfile")
-        m = re.match(r"[ \t]*RUN\b(?:[ \t]+--\S+)*", body, re.I)
-        if m and not body[m.end():].lstrip().startswith("["):
+        m = re.match(r"[ \t]*RUN\b(?:(?:[ \t]|\\[ \t\r]*\n)+--\S+)*", body, re.I)
+        if m and not DOCKER_CONTINUES.sub("", body[m.end():]).lstrip().startswith("["):
             text, at = [], []
             for start, line in lines:
                 text.append(line)

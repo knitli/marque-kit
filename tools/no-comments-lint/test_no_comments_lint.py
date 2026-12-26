@@ -464,6 +464,15 @@ class Removal(unittest.TestCase):
         for shell in ("/usr/bin/python3 {0}", "/bin/bash.py {0}", "/usr/bin/env python3 {0}"):
             self.assertEqual(lines("yaml", step.format(shell)), [], shell)
 
+    def test_a_css_hex_escape_may_end_at_a_windows_line_break(self):
+        self.assertEqual(stripped("css", ".a\\31\r\n123/**/.b{}\n"), ".a\\31\r\n123.b{}\n")
+        self.assertEqual(stripped("css", ".a\\31\r\n/**/.b{}\n"), ".a\\31\r\n.b{}\n")
+
+    def test_a_dockerfile_instruction_may_span_lines(self):
+        self.assertEqual(lines("dockerfile", 'FROM a\nSHELL [\\\n"/bin/sh", "-c"]\nRUN a # b\n'), [4])
+        self.assertEqual(lines("dockerfile", 'FROM a\nRUN \\\n  ["a", " # b"]\n'), [])
+        self.assertEqual(lines("dockerfile", 'FROM a\nRUN --b=c \\\n  --d=e \\\n  ["a", " # b"]\n'), [])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 
