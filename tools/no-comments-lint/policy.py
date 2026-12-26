@@ -44,6 +44,7 @@ NAMES = {
     "Dockerfile": "dockerfile",
 }
 
+WORKFLOW = re.compile(r"(?:.*/)?(?:\.github/workflows/[^/]+|action)\.ya?ml")
 SPDX_LINE = re.compile(r"SPDX-[A-Za-z-]+: \S.*")
 MARKS = re.compile(r"^[ \t]*(?:#+|//+|/\*+|<!--|--(?!>)|/-(?!/)|;+|\*(?!/))?[ \t]*(.*?)[ \t]*(?:\*/|-->|-/)?[ \t]*$")
 SPELLING = r"spellchecker:(?:on|off|disable-line|ignore-next-line)(?=[ \t\r]*$)"
@@ -114,6 +115,8 @@ class Scope:
 
 def language(path: str, head: bytes) -> str | None:
     name = PurePosixPath(path)
+    if WORKFLOW.fullmatch(path):
+        return "workflow"
     found = NAMES.get(name.name) or SUFFIXES.get(name.suffix)
     if found or name.suffix or not head.startswith(b"#!"):
         return found

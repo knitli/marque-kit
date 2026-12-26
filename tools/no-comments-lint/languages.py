@@ -744,7 +744,7 @@ INNER_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?(run|exclude_paths):[ \t]")
 OTHER_SHELL = re.compile(r"""\bshell["']?:\s*(?:[>|][-+\d]*\s+)?["']?(?![>|]|(?:[\w./-]*/)?(?:env\s+)?(?:bash|sh)(?![\w.]))[^\s"']""")
 SHELL_KEY = re.compile(r"""\bshell["']?:""")
 STEP_KEY = re.compile(r"""( *(?:- +)*)["']?([\w-]+)["']?:(?=\s|$)""")
-INNER_LANGUAGE = {"run": "shell", "exclude_paths": "patterns"}
+INNER_LANGUAGE = {"run": ("steps", "shell"), "exclude_paths": ("with", "patterns")}
 
 
 class _Yaml:
@@ -877,7 +877,25 @@ def _other_shell(s: str, run: int) -> bool:
         column = len(key[1])
 
 
+def _owner(s: str, at: int) -> str:
+    lines = s[:_line_end(s, at)].split("\n")
+    column = len(STEP_KEY.match(lines[-1])[1])
+    for line in reversed(lines[:-1]):
+        key = STEP_KEY.match(line)
+        if key and len(key[1]) < column and not line.lstrip().startswith("#"):
+            return key[2]
+    return ""
+
+
 def yaml(s: str) -> Found:
+    return _read_yaml(s, False)
+
+
+def workflow(s: str) -> Found:
+    return _read_yaml(s, True)
+
+
+def _read_yaml(s: str, commands: bool) -> Found:
     found: Found = []
     reader = _Yaml(s, found)
     i, n = 0, len(s)
@@ -905,8 +923,11 @@ def yaml(s: str) -> Found:
         if KEEPS_BREAKS.search(header) and s[i:_line_end(s, i)].lstrip().startswith("#"):
             raise LexError("a comment after a block of text that keeps its last line breaks")
         folded = header.rstrip("+-123456789").endswith(">")
-        if (key := INNER_KEY.match(s[line:end])) and indent and not folded and not (key[1] == "run" and _other_shell(s, line)):
-            found.extend(_dedented(s, start, min(i, n), indent, INNER_LANGUAGE[key[1]], newlines=True))
+        key = INNER_KEY.match(s[line:end]) if commands and indent and not folded else None
+        if key:
+            owner, lang = INNER_LANGUAGE[key[1]]
+            if _owner(s, line) == owner and not (lang == "shell" and _other_shell(s, line)):
+                found.extend(_dedented(s, start, min(i, n), indent, lang, newlines=True))
     return sorted(found, key=lambda c: c.start)
 
 
@@ -1046,6 +1067,8 @@ def script(s: str) -> Found:
             else:
                 last = "value"
             i = j
+        elif s.startswith("...", i):
+            i, last = i + 3, ","
         else:
             closed = c
             if c in ";)}" and asserted == (len(braces), len(parens)):
@@ -1351,5 +1374,6 @@ READERS = {
     "script": script,
     "shell": shell,
     "toml": toml,
+    "workflow": workflow,
     "yaml": yaml,
 }
