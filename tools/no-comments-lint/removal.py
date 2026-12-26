@@ -12,6 +12,7 @@ CLOSERS = ("}", "]", ")")
 NEVER_JOINS = "()[]{},;"
 CSS_NAME_END = re.compile(r"(?:[\w-]|[^\x00-\x7f]|\\[^\n])$")
 CSS_NUMBER_END = re.compile(r"(?:^|[^\w\\#.-])[+-]?(?:\d*\.)?\d+$")
+CSS_ESCAPE = re.compile(r"\\[^\n]")
 CSS_NAME_START = re.compile(r"[\w\\-]|[^\x00-\x7f]")
 CSS_PAIR = re.compile(r"[#@][\w\\-]|[.+]\d|\+\.|/\*|[|~^$*]=|\|\|")
 
@@ -44,6 +45,7 @@ def _token_start(src: str, end: int) -> int:
 
 
 def _joins_css(before: str, after: str) -> bool:
+    before = CSS_ESCAPE.sub("x", before)
     if CSS_NAME_END.search(before) and (CSS_NAME_START.match(after) or after in "%(+"):
         return True
     if after == "." and CSS_NUMBER_END.search(before):
