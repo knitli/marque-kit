@@ -129,7 +129,7 @@ def lines(lang: str, src: str, markers: tuple[str, ...] = ()) -> list[int]:
 
 
 def stripped(lang: str, src: str) -> str:
-    return lint.without(src, lang, lint.offending(src, lang))
+    return lint.without(src, lint.offending(src, lang))
 
 
 class OtherLanguagesFail(unittest.TestCase):
@@ -188,6 +188,7 @@ class OtherLanguagesPass(unittest.TestCase):
         ("script", "if (a) /\\/\\//.test(b)\nconst c = (a) / b / d\n"),
         ("script", 'if (a) {} /[//]/.test("/");\nelse {} /[//]/.test(b);\nconst f = () => {}\n/[//]/.test(c)\n'),
         ("script", "const a = { b: 1 } / 2 / 3; const c = `${{ d }}` / 4;\n"),
+        ("shell", "bits=2; x=1; ((x << bits))\nfor ((i = 1; i < 1 << bits; i++)); do echo; done\n"),
         ("script", '/// <reference types="office-js" />\nimport(/* @vite-ignore */ a)\n'),
         ("css", '.a::before { content: "/* a */"; background: url(//b/c) }\n'),
         ("markup", "<!doctype html>\n<!-- SPDX-" "License-Identifier: X -->\n<p title='<!--'>a</p>\n"),
@@ -227,6 +228,32 @@ class Removal(unittest.TestCase):
 
     def test_words_on_both_sides_stay_apart(self):
         self.assertEqual(stripped("script", "return/* a */b\n"), "return b\n")
+
+    def test_a_docstring_that_is_a_whole_body_inside_a_heredoc_becomes_pass(self):
+        self.assertEqual(
+            stripped("shell", 'python3 - <<\'PY\'\nclass A(B):\n    """doc"""\nPY\n'),
+            "python3 - <<'PY'\nclass A(B):\n    pass\nPY\n",
+        )
+
+    def test_a_docstring_beside_other_code_leaves_a_statement(self):
+        self.assertEqual(stripped("python", 'def f(): """doc"""; return 1\n'), "def f(): pass; return 1\n")
+        self.assertEqual(stripped("python", 'if a:\n    b()\nelse:\n    """c"""\n'), "if a:\n    b()\nelse:\n    pass\n")
+
+    def test_operators_on_both_sides_stay_apart(self):
+        self.assertEqual(stripped("script", "f(a+/* b */++c)\n"), "f(a+ ++c)\n")
+        self.assertEqual(stripped("rust", "f(a &/* b */&c)\n"), "f(a & &c)\n")
+        self.assertEqual(stripped("css", ".a/* b */.c { d: e }\n"), ".a.c { d: e }\n")
+
+    def test_a_comment_after_a_continuation_still_ends_the_command(self):
+        self.assertEqual(stripped("shell", "echo a \\\n  # b\necho c\n"), "echo a \\\n\necho c\n")
+
+    def test_a_nested_subshell_is_still_read(self):
+        self.assertEqual(stripped("shell", "( (a) # b\n)\n((a) # b\n)\n"), "( (a)\n)\n((a)\n)\n")
+
+    def test_a_conditional_attribute_loses_only_its_doc(self):
+        self.assertEqual(stripped("rust", '#[cfg_attr(all(), doc = "a", repr(C))]\nstruct A;\n'), "#[cfg_attr(all(), repr(C))]\nstruct A;\n")
+        self.assertEqual(stripped("rust", '#[cfg_attr(a, cfg_attr(b, inline, doc = "c"))]\nfn f() {}\n'), "#[cfg_attr(a, cfg_attr(b, inline))]\nfn f() {}\n")
+        self.assertEqual(stripped("rust", '#[cfg_attr(a, doc = "b", doc = "c",)]\nfn f() {}\n'), "fn f() {}\n")
 
     def test_a_comment_that_ends_a_statement_leaves_its_line_break(self):
         self.assertEqual(stripped("script", "f() { return /* a\n*/ 42; }\n"), "f() { return\n 42; }\n")

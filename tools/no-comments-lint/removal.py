@@ -3,29 +3,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 from __future__ import annotations
 
-import ast
-
 from languages import Comment
 
 OPENERS = ("{", "[", "(", ":")
 CLOSERS = ("}", "]", ")")
-
-
-def _sole_docstrings(src: str) -> set[int]:
-    lines = src.split("\n")
-    starts, at = [], 0
-    for line in lines:
-        starts.append(at)
-        at += len(line) + 1
-    sole = set()
-    for node in ast.walk(ast.parse(src)):
-        body = getattr(node, "body", None)
-        if isinstance(node, ast.Module) or not isinstance(body, list) or not body:
-            continue
-        if all(isinstance(b, ast.Expr) and isinstance(b.value, ast.Constant) and isinstance(b.value.value, str) for b in body):
-            first = body[0]
-            sole.add(starts[first.lineno - 1] + len(lines[first.lineno - 1].encode()[:first.col_offset].decode()))
-    return sole
+NEVER_JOINS = "()[]{},;"
 
 
 def _blank(line: str) -> bool:
@@ -40,14 +22,21 @@ def _ends_a_statement(src: str, c: Comment) -> bool:
     return not _blank(before) and not _blank(after)
 
 
-def without(src: str, lang: str, bad: list[Comment]) -> str:
-    sole = _sole_docstrings(src) if lang == "python" else set()
+def _joins(before: str, after: str, lang: str) -> bool:
+    if not before.strip() or not after.strip() or lang == "markup":
+        return False
+    if lang == "css":
+        return all(c.isalnum() or c in "_-" for c in (before, after))
+    return before not in NEVER_JOINS and after not in NEVER_JOINS
+
+
+def without(src: str, bad: list[Comment]) -> str:
     gone = "\0"
     out, at = [], 0
     for c in sorted(bad, key=lambda c: c.start):
         out.append(src[at:c.start])
-        if c.start in sole:
-            out.append("pass")
+        if c.leaves:
+            out.append(c.leaves if c.leaves.strip() else gone + c.leaves)
         elif _ends_a_statement(src, c):
             out.append(gone + "\n")
         elif src[c.start - 1:c.start] == " " == src[c.end:c.end + 1]:
@@ -55,8 +44,7 @@ def without(src: str, lang: str, bad: list[Comment]) -> str:
             at = c.end + 1
             continue
         else:
-            before, after = src[c.start - 1:c.start], src[c.end:c.end + 1]
-            joins = (before.isalnum() or before in "_$") and (after.isalnum() or after in "_$") and before and after
+            joins = _joins(src[c.start - 1:c.start], src[c.end:c.end + 1], c.lang)
             out.append(gone + (" " if joins else ""))
         at = c.end
     out.append(src[at:])

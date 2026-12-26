@@ -112,15 +112,15 @@ def lex(s: str) -> list[tuple[str, int, int]]:
     return toks
 
 
-def _is_doc_attr(s: str, sig: list[tuple[str, int, int]], lo: int, hi: int) -> bool:
+def _doc_parts(s: str, sig: list[tuple[str, int, int]], lo: int, hi: int) -> list[tuple[int, int]]:
     if lo >= hi or sig[lo][0] != "word":
-        return False
+        return []
     first = s[sig[lo][1]:sig[lo][2]]
     nxt = s[sig[lo + 1][1]] if lo + 1 < hi else ""
-    if first == "doc":
-        return nxt == "="
+    if first == "doc" and nxt == "=":
+        return [(lo, hi)]
     if first != "cfg_attr" or nxt != "(":
-        return False
+        return []
     args, start, depth = [], lo + 2, 0
     for k in range(lo + 2, hi - 1):
         ch = s[sig[k][1]] if sig[k][0] == "p" else ""
@@ -132,7 +132,15 @@ def _is_doc_attr(s: str, sig: list[tuple[str, int, int]], lo: int, hi: int) -> b
             args.append((start, k))
             start = k + 1
     args.append((start, hi - 1))
-    return any(_is_doc_attr(s, sig, a, b) for a, b in args[1:])
+    applied = [(a, b) for a, b in args[1:] if a < b]
+    parts = [_doc_parts(s, sig, a, b) for a, b in applied]
+    if applied and all(part == [arg] for part, arg in zip(parts, applied)):
+        return [(lo, hi)]
+    return [
+        (a - 1, b) if (a, b) == arg else (a, b)
+        for part, arg in zip(parts, applied)
+        for a, b in part
+    ]
 
 
 def _close_of(s: str, sig: list[tuple[str, int, int]], pos: int) -> int:
@@ -158,8 +166,11 @@ def _doc_attributes(s: str, toks: list[tuple[str, int, int]]) -> list[tuple[int,
                 q += 1
             if q < len(sig) and sig[q][0] == "p" and s[sig[q][1]] == "[":
                 close = _close_of(s, sig, q)
-                if _is_doc_attr(s, sig, q + 1, close):
+                parts = _doc_parts(s, sig, q + 1, close)
+                if parts == [(q + 1, close)]:
                     found.append((t[1], sig[close][2]))
+                else:
+                    found.extend((sig[a][1], sig[b - 1][2]) for a, b in parts)
                 pos = close + 1
                 continue
         pos += 1

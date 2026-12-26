@@ -73,7 +73,7 @@ def main(argv: list[str]) -> int:
             failures += 1
             continue
         if fix and bad:
-            path.write_bytes(without(src, lang, bad).encode("utf-8"))
+            path.write_bytes(without(src, bad).encode("utf-8"))
             removed += len(bad)
             continue
         for c in bad:

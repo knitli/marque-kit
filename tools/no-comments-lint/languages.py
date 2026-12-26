@@ -7,7 +7,7 @@ import ast
 import io
 import re
 import tokenize
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 class LexError(Exception):
@@ -21,6 +21,7 @@ class Comment:
     kind: str
     lang: str
     base: int = 0
+    leaves: str = ""
 
 
 Found = list[Comment]
@@ -64,7 +65,7 @@ def _nested_block(s: str, i: int, opener: str, closer: str) -> int:
 
 
 def _shift(found: Found, by: int) -> Found:
-    return [Comment(c.start + by, c.end + by, c.kind, c.lang, c.base + by) for c in found]
+    return [replace(c, start=c.start + by, end=c.end + by, base=c.base + by) for c in found]
 
 
 def _dedented(s: str, start: int, end: int, indent: int, lang: str) -> Found:
@@ -79,7 +80,7 @@ def _dedented(s: str, start: int, end: int, indent: int, lang: str) -> Found:
         pos = stop
     at.append(end)
     inner = READERS[lang]("".join(text))
-    return [Comment(at[c.start], at[c.end - 1] + 1, c.kind, c.lang, at[c.base]) for c in inner]
+    return [replace(c, start=at[c.start], end=at[c.end - 1] + 1, base=at[c.base]) for c in inner]
 
 
 def hash_lines(s: str) -> Found:
@@ -91,6 +92,22 @@ VERBOSE = re.compile(r"\(\?[a-wyz]*x[a-z]*\)")
 
 def _line_starts(s: str) -> list[int]:
     return [0] + [m.end() for m in re.finditer("\n", s)]
+
+
+def _is_text(node: ast.AST) -> bool:
+    return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+
+
+def _sole_statements(tree: ast.Module) -> set[ast.AST]:
+    sole = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Module):
+            continue
+        for field in ("body", "orelse", "finalbody"):
+            block = getattr(node, field, None)
+            if isinstance(block, list) and block and all(map(_is_text, block)):
+                sole.add(block[0])
+    return sole
 
 
 def python(s: str) -> Found:
@@ -110,19 +127,16 @@ def python(s: str) -> Found:
         return starts[line - 1] + len(lines[line - 1].encode()[:column].decode())
 
     reads_doc = any(isinstance(n, ast.Name) and n.id == "__doc__" for n in ast.walk(tree))
+    sole = _sole_statements(tree)
     printed = tree.body[0] if reads_doc and tree.body else None
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and VERBOSE.match(node.value):
             a, b = offset(node.lineno, node.col_offset), offset(node.end_lineno, node.end_col_offset)
             found.extend(_shift(hash_lines(s[a:b]), a))
-        if (
-            isinstance(node, ast.Expr)
-            and node is not printed
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
-        ):
+        if _is_text(node) and node is not printed:
             a, b = offset(node.lineno, node.col_offset), offset(node.end_lineno, node.end_col_offset)
-            found.append(Comment(a, b, "docstring", "python"))
+            stands = node in sole or s[b:].lstrip(" \t").startswith(";")
+            found.append(Comment(a, b, "docstring", "python", leaves="pass" if stands else ""))
     return sorted(found, key=lambda c: c.start)
 
 
@@ -204,6 +218,17 @@ class _Shell:
             raise LexError("unterminated arithmetic")
         return i
 
+    def arithmetic_command(self, i: int) -> int | None:
+        found = len(self.found)
+        try:
+            end = self.arithmetic(i + 2)
+        except LexError:
+            end = 0
+        if self.s[i:i + 2] == "((" and self.s[end - 2:end] == "))":
+            return end
+        del self.found[found:]
+        return None
+
     def parameter(self, i: int) -> int:
         s = self.s
         while i < len(s):
@@ -229,8 +254,13 @@ class _Shell:
             c = s[i]
             if c == "#" and fresh:
                 j = _line_end(s, i)
-                self.found.append(Comment(i, j, "line comment", "shell"))
+                line = s.rfind("\n", 0, i) + 1
+                continues = s[line - 2:line] == "\\\n" and not s[line:i].strip()
+                self.found.append(Comment(i, j, "line comment", "shell", leaves="\n" if continues else ""))
                 i = j
+                continue
+            if s.startswith("((", i) and not word and (end := self.arithmetic_command(i)):
+                i = end
                 continue
             if c in SHELL_BREAK:
                 if word == "case":
@@ -562,7 +592,7 @@ def dockerfile(s: str) -> Found:
             skip = m.end()
             for c in shell(joined[skip:]):
                 a, b = at[skip + c.start], at[skip + c.end - 1] + 1
-                found.append(Comment(a, b, c.kind, c.lang))
+                found.append(replace(c, start=a, end=b))
         lines = []
 
     while pos < len(s):
