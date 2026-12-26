@@ -962,6 +962,7 @@ const MARKING_FINDING_TEMPLATES = [
   'declassify_on_blank',
   'declassify_on_missing',
   'declassify_on_retired',
+  'declassify_on_too_long',
   'authority_line_unread',
   'authority_line_apart',
   'authority_label_informal',
@@ -977,6 +978,7 @@ const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'declassify_on_blank',
   'declassify_on_missing',
   'declassify_on_retired',
+  'declassify_on_too_long',
   'authority_line_unread',
   'authority_line_apart',
   'authority_label_informal',
@@ -1116,8 +1118,8 @@ export type NativeCurrentDeclassifyOn = {
   counted?: NativeCountedDate;
 };
 /**
- * A date the engine worked out: 25 years after `since` for an old code such as OADR, MR or X1, and 50 years after it
- * for `25X1` to `25X9` with no date. `date` and `since` are `YYYYMMDD`.
+ * A date the engine worked out: 25 years after `since` for an old code such as OADR, MR or X1 and for a plain date
+ * that runs too long, and 50 years after it for `25X1` to `25X9` with no date. `date` and `since` are `YYYYMMDD`.
  * `from` says what `since` is: the date of the source, of the document, or the day of the check (`today`). `standing`
  * says whether `date` lies `ahead` or has `passed`, or that the engine can't tell or has another value to check first
  * (`unknown`). The document's own date can show that `date` has passed. The information is not
@@ -1146,6 +1148,14 @@ export type NativeRetiredDeclassifyOnFacts = {
   written: NativeFindingSpan;
   archival: boolean;
 } & NativeCurrentDeclassifyOn;
+/**
+ * The facts of a `declassify_on_too_long` row: the plain date at `written` is more than 25 years after the date in
+ * `counted.since`, and `write` is the last date allowed. `archival` means what it does on a `declassify_on_retired` row.
+ */
+export type NativeTooLongDeclassifyOnFacts = {
+  written: NativeFindingSpan;
+  archival: boolean;
+} & Required<NativeCurrentDeclassifyOn>;
 /**
  * The facts of an `authority_line_unread` row: the engine could not read the `lines` of an authority block as any of
  * its fields, and the block lacks the lines in `missing`. The row sits on the first of `lines`. The host never quotes
@@ -1502,9 +1512,10 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
     documentPlace(o.longest, `${where}.longest`, bound);
     return;
   }
-  if (template === 'declassify_on_retired') {
+  if (template === 'declassify_on_retired' || template === 'declassify_on_too_long') {
     const o = keys(x, withCurrentValue(['written', 'archival'], x, where), where);
     if (o.write === undefined) fail(`${where}.write`);
+    if (template === 'declassify_on_too_long' && !/^\d{8}$/.test(o.write as string)) fail(`${where}.write`);
     const written = findingSpan(o.written, `${where}.written`);
     if (written.start === written.end) fail(`${where}.written`);
     if (typeof o.archival !== 'boolean') fail(`${where}.archival`);
