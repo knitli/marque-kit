@@ -276,6 +276,20 @@ def same_python(a: str, b: str) -> bool:
     return ast.dump(_WithoutText().visit(ast.parse(a))) == ast.dump(_WithoutText().visit(ast.parse(b)))
 
 
+def _rebinds_re(tree: ast.Module) -> bool:
+    return any(
+        (isinstance(n, ast.Name) and n.id == "re" and not isinstance(n.ctx, ast.Load))
+        or (isinstance(n, ast.arg) and n.arg == "re")
+        or (isinstance(n, ast.alias) and n.asname == "re" and n.name != "re")
+        or (isinstance(n, ast.ImportFrom) and any(a.name == "re" and not a.asname for a in n.names))
+        or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == "re")
+        or (isinstance(n, ast.ExceptHandler) and n.name == "re")
+        or (isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name == "re")
+        or (isinstance(n, ast.MatchMapping) and n.rest == "re")
+        for n in ast.walk(tree)
+    )
+
+
 SEMICOLON = re.compile(r"[ \t]*;[ \t]*")
 
 
@@ -291,6 +305,8 @@ def python(s: str) -> Found:
     before: tuple[str, ...] = ()
     try:
         tokens = list(tokenize.generate_tokens(io.StringIO(s).readline))
+        tree = ast.parse(s)
+        rebound = _rebinds_re(tree)
         code = [t for t in tokens if t.type not in (tokenize.COMMENT, tokenize.NL)]
         whole = {a.start for a, b in zip(code, code[1:]) if b.string in (",", ")")}
         for t in tokens:
@@ -298,13 +314,12 @@ def python(s: str) -> Found:
                 a = starts[t.start[0] - 1] + t.start[1]
                 continues = s[: a - t.start[1]].endswith("\\\n") and not s[a - t.start[1]:a].strip()
                 found.append(Comment(a, a + len(t.string), "line comment", "python", leaves="\n" if continues else ""))
-            elif t.type == tokenize.STRING and before in REGEX_CALLS and t.start in whole and (m := VERBOSE.match(t.string)):
+            elif t.type == tokenize.STRING and before[-4:] in REGEX_CALLS and before[0] != "." and t.start in whole and not rebound and (m := VERBOSE.match(t.string)):
                 if "r" in m[1].lower() or "\\" not in t.string:
                     a = starts[t.start[0] - 1] + t.start[1]
                     found.extend(verbose_regex(s, a + m.end(), a + len(t.string) - len(m[2])))
             if t.type not in (tokenize.COMMENT, tokenize.NL):
-                before = (*before[-3:], t.string)
-        tree = ast.parse(s)
+                before = (*before[-4:], t.string)
         compile(tree, "<source>", "exec", dont_inherit=True)
     except (tokenize.TokenError, SyntaxError) as e:
         raise LexError(f"not valid Python: {e}") from e
@@ -473,16 +488,21 @@ class _Shell:
         if s.startswith("${{", i):
             return _until(s, "}}", i, "expression")
         if s.startswith("$((", i):
-            return self.arithmetic(i + 3)
+            return self.arithmetic(i + 3, quoted)
         if s.startswith("$(", i):
             return self.commands(i + 2, ")")
         if s.startswith("${", i):
             return self.parameter(i + 2, quoted)
         return i + 1
 
-    def arithmetic(self, i: int) -> int:
+    def arithmetic(self, i: int, quoted: bool = False) -> int:
         s, depth = self.s, 2
         while i < len(s) and depth:
+            if s.startswith("$'", i):
+                if quoted:
+                    raise LexError("a $'...' string in quoted arithmetic")
+                i = _quoted(s, i + 1, "'")
+                continue
             if s[i] == "$":
                 i = self.dollar(i)
                 continue
@@ -985,6 +1005,8 @@ LINE_BREAK = re.compile("[\\n\\r\\u2028\\u2029]")
 NUMBER = re.compile(r"[0-9][\w.]*")
 NAME = re.compile(r"#?(?:[\w$]|\\u(?:[0-9A-Fa-f]{4}|\{[0-9A-Fa-f]+\})|[^\x00-\x7f\s\ufeff])+")
 LABEL = re.compile(NAME.pattern + r"\s*:(?!:)")
+GAP = r"(?:\s|//[^\n]*|/\*(?:(?!\*/)[\s\S])*\*/)*"
+PROPERTY_NAME = re.compile(rf"""{GAP}(?:[:?,}}=]|as{GAP}[\w$"'][^{{(<,}}]*[,}}])""")
 QUESTION = re.compile(r"(?<!\?)\?(?!\?|\.(?!\d))")
 JUMP = re.compile(r"debugger(?![\w$])|(?:break|continue)(?![\w$])(?:[ \t]+" + NAME.pattern + ")?")
 ENDS_AT_LINE = re.compile(
@@ -1057,7 +1079,7 @@ def script(s: str) -> Found:
                 continue
             if word in ("as", "satisfies") and last in ("value", ")", "]", "}"):
                 asserted = len(braces), len(parens)
-            if (last in OBJECT_AFTER or last == "=>") and word in ("function", "class"):
+            if (last in OBJECT_AFTER or last == "=>") and word in ("function", "class") and not PROPERTY_NAME.match(s, j):
                 values.append(len(parens))
             in_block = not braces or braces[-1] == "block"
             if in_block and last in ("", ";", "{", "block") and word != "case" and (m := LABEL.match(s, i)):

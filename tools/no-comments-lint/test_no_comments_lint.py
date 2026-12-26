@@ -737,6 +737,25 @@ class Removal(unittest.TestCase):
             source = f'for (const{gap}of of /[//]/.exec("/")) {{}}\n'
             self.assertEqual(lines("script", source), [1] if "*" in gap else [])
 
+    def test_only_the_regex_module_takes_a_verbose_pattern(self):
+        call = '.sub(r"(?x)#literal", "TOKEN")\n'
+        for kept in (f"import re\nobj.re{call}", f"re = compiled\nre{call}", f"from a import re\nre{call}", f"import regex as re\nre{call}"):
+            self.assertEqual(stripped("python", kept), kept)
+        self.assertEqual(stripped("python", f"import re\nx = re{call}"), 'import re\nx = re.sub(r"(?x)", "TOKEN")\n')
+
+    def test_a_property_named_function_or_class_opens_no_body(self):
+        after = 'function f() {} /[//]/.test("/"); // go\n'
+        for start in ("const o = {a: 1, function: 2}; ", "const o = {a: 1, class /* c */ : 2}; ", 'export {a, class} from "b"; ', 'import {a, class as b} from "c"; '):
+            out = stripped("script", start + after)
+            self.assertTrue(out.endswith('/[//]/.test("/");\n'), out)
+        self.assertEqual(stripped("script", "x = [a, class {} / 2]; // go\n"), "x = [a, class {} / 2];\n")
+
+    def test_an_escaped_quote_in_arithmetic_ends_no_string(self):
+        kept = "printf '%s\\n' $((a[$'a\\') ) #literal']))\n"
+        self.assertEqual(stripped("shell", kept + "# go\n"), kept)
+        with self.assertRaises(lint.LexError):
+            stripped("shell", f'echo "$((a[$\'a\\\') #b\']))"\n')
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 
