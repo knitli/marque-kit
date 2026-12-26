@@ -68,12 +68,12 @@ def _shift(found: Found, by: int) -> Found:
     return [replace(c, start=c.start + by, end=c.end + by, base=c.base + by) for c in found]
 
 
-def _dedented(s: str, start: int, end: int, indent: int, lang: str) -> Found:
+def _dedented(s: str, start: int, end: int, indent: int, lang: str, blanks: str = " \t") -> Found:
     text, at, pos = [], [], start
     while pos < end:
         stop = min(_line_end(s, pos) + 1, end)
         lead = pos
-        while lead < stop and lead - pos < indent and s[lead] in " \t":
+        while lead < stop and lead - pos < indent and s[lead] in blanks:
             lead += 1
         text.append(s[lead:stop])
         at.extend(range(lead, stop))
@@ -87,7 +87,29 @@ def hash_lines(s: str) -> Found:
     return [Comment(m.start(1), m.end(1), "line comment", "hash-lines") for m in re.finditer(r"^[ \t]*(#[^\n]*)", s, re.M)]
 
 
-VERBOSE = re.compile(r"\(\?[a-wyz]*x[a-z]*\)")
+VERBOSE = re.compile(r"(?i:([bru]*)(\"{3}|'{3}|[\"']))\(\?[a-wyz]*x[a-z]*\)")
+
+
+def verbose_regex(s: str, i: int, end: int) -> Found:
+    found: Found = []
+    while i < end:
+        if s[i] == "\\":
+            i += 2
+        elif s[i] == "[":
+            i += 2 if s[i + 1] == "^" else 1
+            i += s[i] == "]"
+            while i < end and s[i] != "]":
+                i += 2 if s[i] == "\\" else 1
+            i += 1
+        elif s.startswith("(?#", i):
+            i = _until(s, ")", i, "regular expression comment")
+        elif s[i] == "#":
+            j = min(_line_end(s, i), end)
+            found.append(Comment(i, j, "line comment", "hash-lines"))
+            i = j
+        else:
+            i += 1
+    return found
 
 
 def _line_starts(s: str) -> list[int]:
@@ -118,6 +140,10 @@ def python(s: str) -> Found:
             if t.type == tokenize.COMMENT:
                 a = starts[t.start[0] - 1] + t.start[1]
                 found.append(Comment(a, a + len(t.string), "line comment", "python"))
+            elif t.type == tokenize.STRING and (m := VERBOSE.match(t.string)):
+                if "r" in m[1].lower() or "\\" not in t.string:
+                    a = starts[t.start[0] - 1] + t.start[1]
+                    found.extend(verbose_regex(s, a + m.end(), a + len(t.string) - len(m[2])))
         tree = ast.parse(s)
     except (tokenize.TokenError, SyntaxError) as e:
         raise LexError(f"not valid Python: {e}") from e
@@ -130,9 +156,6 @@ def python(s: str) -> Found:
     sole = _sole_statements(tree)
     printed = tree.body[0] if reads_doc and tree.body else None
     for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and VERBOSE.match(node.value):
-            a, b = offset(node.lineno, node.col_offset), offset(node.end_lineno, node.end_col_offset)
-            found.extend(_shift(hash_lines(s[a:b]), a))
         if _is_text(node) and node is not printed:
             a, b = offset(node.lineno, node.col_offset), offset(node.end_lineno, node.end_col_offset)
             stands = node in sole or s[b:].lstrip(" \t").startswith(";")
@@ -164,19 +187,21 @@ class _Shell:
                 if (line.lstrip("\t") if tabs else line) == word:
                     break
                 i = stop + 1
-            self.embedded(start, i, word)
+            self.embedded(start, i, word, tabs)
             i = stop
             if i < len(s):
                 i += 1
         self.heredocs = []
         return i
 
-    def embedded(self, start: int, end: int, word: str) -> None:
-        body = self.s[start:end]
-        shebang = body.split("\n", 1)[0] if body.startswith("#!") else ""
+    def embedded(self, start: int, end: int, word: str, tabs: bool) -> None:
+        first = self.s[start:end].split("\n", 1)[0]
+        first = first.lstrip("\t") if tabs else first
+        shebang = first if first.startswith("#!") else ""
         lang = "python" if word in PYTHON_HEREDOC or "python" in shebang else "shell" if "sh" in shebang else None
         if lang:
-            self.found.extend(_shift(READERS[lang](body), start))
+            indent = end - start if tabs else 0
+            self.found.extend(_dedented(self.s, start, end, indent, lang, "\t"))
 
     def double(self, i: int) -> int:
         s = self.s
@@ -408,6 +433,7 @@ def yaml(s: str) -> Found:
     return sorted(found, key=lambda c: c.start)
 
 
+ASYNC_FUNCTION = re.compile(r"async\s+function\b")
 OBJECT_AFTER = {*"([,=?:&|+-*%!~^<", "/", "keyword"}
 REGEX_AFTER_WORD = {
     "return", "typeof", "case", "in", "of", "void", "delete", "throw", "new", "instanceof", "await", "yield",
@@ -433,6 +459,7 @@ def script(s: str) -> Found:
     found: Found = []
     braces: list[str] = []
     parens: list[bool] = []
+    values: list[int] = []
     i, n, last = 0, len(s), ""
     after_condition = False
     while i < n:
@@ -467,6 +494,11 @@ def script(s: str) -> Found:
             while j < n and (s[j].isalnum() or s[j] in "_$"):
                 j += 1
             word = s[i:j]
+            if last != "." and word == "async" and ASYNC_FUNCTION.match(s, i):
+                i = j
+                continue
+            if last in OBJECT_AFTER and word in ("function", "class"):
+                values.append(len(parens))
             if last != "." and word in REGEX_AFTER_WORD:
                 last = "keyword"
             elif last != "." and word in ("do", "else"):
@@ -479,7 +511,11 @@ def script(s: str) -> Found:
         else:
             closed = c
             if c == "{":
-                braces.append("object" if last in OBJECT_AFTER else "block")
+                value = last in OBJECT_AFTER
+                if values and values[-1] == len(parens):
+                    values.pop()
+                    value = True
+                braces.append("object" if value else "block")
             elif c == "}":
                 if not braces:
                     raise LexError("unbalanced brace")

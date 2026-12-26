@@ -33,7 +33,9 @@ def _joins(before: str, after: str, lang: str) -> bool:
 def without(src: str, bad: list[Comment]) -> str:
     gone = "\0"
     out, at = [], 0
-    for c in sorted(bad, key=lambda c: c.start):
+    for c in sorted(bad, key=lambda c: (c.start, -c.end)):
+        if c.start < at:
+            continue
         out.append(src[at:c.start])
         if c.leaves:
             out.append(c.leaves if c.leaves.strip() else gone + c.leaves)

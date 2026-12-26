@@ -138,6 +138,7 @@ class OtherLanguagesFail(unittest.TestCase):
         ("shell", "x=$(\n  # inside\n  echo a)\n", [2]),
         ("shell", "x=$(case a in a) echo;; esac) # after\n", [1]),
         ("shell", "python3 - <<'PY'\n# inner\nx = 1\nPY\n", [2]),
+        ("shell", "python3 - <<-'PY'\n\tif a:\n\t    b()  # inner\n\tPY\n", [3]),
         ("shell", "awk '\n  # inner\n  { print }\n' f\n", [2]),
         ("python", "x = 1  # note\n", [1]),
         ("python", 'def f():\n    """doc"""\n    return 1\n', [2]),
@@ -179,6 +180,9 @@ class OtherLanguagesPass(unittest.TestCase):
         ("python", '"""usage: a"""\nprint(__doc__)\n'),
         ("python", "#!/usr/bin/env python3\n# /// script\n# dependencies = []\n# ///\nx = 1\n"),
         ("python", 'x = "# a"\ny = f"{x}#b"\n'),
+        ("python", 'P = re.compile(r"""(?x)\n[\n#\n]\n[]#] \\# (?#a)\n""")\n'),
+        ("shell", "python3 - <<-'PY'\n\tprint('a')\n\tPY\n"),
+        ("script", "const n = function ({ a }) { b() } / 2;\nconst m = async function () {} / 3 / 4;\nconst k = class {} / 2;\n"),
         ("python", "open(u)  # noqa: S310\n"),
         ("toml", LICENSE_HASH + '#:schema https://a/b.json\na = "#"\nb = \'#\'\n'),
         ("yaml", f"- uses: a/b@{SHA} # v1.2.3\n"),
@@ -249,6 +253,12 @@ class Removal(unittest.TestCase):
 
     def test_a_nested_subshell_is_still_read(self):
         self.assertEqual(stripped("shell", "( (a) # b\n)\n((a) # b\n)\n"), "( (a)\n)\n((a)\n)\n")
+
+    def test_a_comment_inside_a_doc_attribute_goes_with_it(self):
+        self.assertEqual(stripped("rust", '#[doc = /* a */ "b"]\nfn f() {}\n'), "fn f() {}\n")
+
+    def test_a_verbose_regex_keeps_its_closing_quotes(self):
+        self.assertEqual(stripped("python", 'P = re.compile(r"""(?x) a  # b\n  # c\n  d # e""")\n'), 'P = re.compile(r"""(?x) a\n  d """)\n')
 
     def test_a_conditional_attribute_loses_only_its_doc(self):
         self.assertEqual(stripped("rust", '#[cfg_attr(all(), doc = "a", repr(C))]\nstruct A;\n'), "#[cfg_attr(all(), repr(C))]\nstruct A;\n")
