@@ -371,6 +371,14 @@ class Removal(unittest.TestCase):
         stripped("css", ".a/**/.b{c:d}" * 20000)
         self.assertLess(time.monotonic() - start, 10)
 
+    def test_a_quoted_sign_after_a_heredoc_is_not_a_redirection(self):
+        body = "\n# a\nEOF\n"
+        for rest in ("'a<b'", '"a<b"', "a\\<b", "'a;b' 'c<d'", '"a\\"<b"'):
+            self.assertEqual(lines("shell", "python3 - <<'EOF' " + rest + body), [2], rest)
+        for rest in ("'a' < b", "'a;b' < c", "'a'<b", "\\\n < b"):
+            found = lines("shell", "python3 - <<'EOF' " + rest + body)
+            self.assertEqual(found, [], rest)
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

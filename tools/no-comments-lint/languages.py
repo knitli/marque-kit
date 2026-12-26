@@ -296,6 +296,8 @@ AWK = re.compile(rf"{STARTS}[gmn]?awk(?:\s+-[Fv]\s*{SHELL_WORD})*\s+$")
 GLOB = re.compile(r"[@?*+!]\([^()\s'\"`$\\]*\)")
 REGEX_OPERAND = re.compile(r"=~[ \t]+(?:(?!&&)\S)*$")
 OTHER_INPUT = re.compile(r"(?<![^\s;|&()])(?:0*[1-9]\d*|\{\w+\})$")
+COMMAND_REST = re.compile(r"""(?:\\.|'[^'\n]*'|"(?:\\.|[^"\\\n])*"|[^;|\n])*""", re.S)
+QUOTED_PART = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", re.S)
 LATER_INPUT = re.compile(r"(?<![\d<}])0?<(?!\()")
 SHELL_BREAK = " \t\n;&|()<>"
 
@@ -341,6 +343,10 @@ def awk(s: str) -> Found:
             i += 2 if c == "\\" else 1
         word = ""
     return found
+
+
+def _quoted_word(part: re.Match[str]) -> str:
+    return "" if part[0] == "\\\n" else "q"
 
 
 class _Shell:
@@ -531,8 +537,9 @@ class _Shell:
                     m = HEREDOC.match(s, i)
                     if not m:
                         raise LexError("heredoc with a delimiter this reader does not know")
-                    rest = re.compile(r"[^;|\n]*").match(s, m.end())[0]
-                    is_input = not OTHER_INPUT.search(s[command:i]) and not LATER_INPUT.search(rest)
+                    rest = COMMAND_REST.match(s, m.end())[0]
+                    before, after = (QUOTED_PART.sub(_quoted_word, part) for part in (s[command:i], rest))
+                    is_input = not OTHER_INPUT.search(before) and not LATER_INPUT.search(after)
                     reader = (s[command:i] + rest).replace("\\\n", "") if is_input else ""
                     delimiter = QUOTING.sub(lambda q: q[1] or q[2] or q[3] or "", m[2])
                     self.heredocs.append((delimiter, bool(m[1]), reader, not QUOTING.search(m[2])))
