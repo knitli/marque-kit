@@ -258,7 +258,8 @@ WRAPPERS = "|".join(
         "env": "uC", "sudo": "ughpCT", "exec": "a", "command": "_", "time": "of", "nohup": "_", "nice": "n",
     }.items()
 )
-STARTS = rf"\s*(?:(?:if|then|else|elif|do|while|until|!|{{|(?:[\w./~-]*/)?(?:{WRAPPERS})|\w+={SHELL_WORD})\s+)*(?:[\w./~-]*/)?"
+REDIRECT = rf"(?:\d*|&)(?:>>|>\||[<>]&|<>|>|<(?!<))\s*{SHELL_WORD}"
+STARTS = rf"\s*(?:(?:{REDIRECT}|if|then|else|elif|do|while|until|!|{{|(?:[\w./~-]*/)?(?:{WRAPPERS})|\w+={SHELL_WORD})\s+)*(?:[\w./~-]*/)?"
 RUNS_PYTHON = re.compile(rf"{STARTS}python[\d.]*(?:\s+-(?:[WX]\s*\S+|[a-bd-ln-zA-Z]+))*(?:\s+-(?=\s|$)|{NO_MORE_WORDS})")
 RUNS_SHELL = re.compile(
     rf"{STARTS}(?:sh|bash|dash|zsh|ksh)(?:\s+(?:-{PLAIN_FLAG}*o\s+\w+|-{PLAIN_FLAG}+|--[\w-]+))*"

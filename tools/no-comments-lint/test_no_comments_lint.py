@@ -309,6 +309,12 @@ class Removal(unittest.TestCase):
             "awk 'BEGIN { x = 1 \\\n\n +2; print x }'\n",
         )
 
+    def test_a_program_after_a_redirection_is_read(self):
+        for before in (">/dev/null", "2>&1", "&> a", "< a >>b", "A=1 2>a"):
+            self.assertEqual(lines("shell", f"{before} python3 <<'EOF'\n# a\nEOF\n"), [2])
+            self.assertEqual(lines("shell", f"{before} awk '\n# a\n{{ print }}'\n"), [2])
+        self.assertEqual(lines("shell", "> python3 cat <<'EOF'\n# a\nEOF\n"), [])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 
