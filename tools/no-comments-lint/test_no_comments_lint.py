@@ -189,7 +189,7 @@ class OtherLanguagesPass(unittest.TestCase):
         ("script", '/// <reference types="office-js" />\nimport(/* @vite-ignore */ a)\n'),
         ("css", '.a::before { content: "/* a */"; background: url(//b/c) }\n'),
         ("markup", "<!doctype html>\n<!-- SPDX-" "License-Identifier: X -->\n<p title='<!--'>a</p>\n"),
-        ("markup", '<?xml version="1.0"?>\n<!--\nSPDX-' "License-Identifier: X\\n-->\\n<a/>\\n"),
+        ("markup", '<?xml version="1.0"?>\n<!--\nSPDX-' "License-Identifier: X\n-->\n<a/>\n"),
         ("json", '{"a": "https://b"}\n'),
         ("dockerfile", "# syntax=docker/dockerfile:1\n" + LICENSE_HASH + "FROM a\nRUN echo '# a'\n"),
         ("lean", "def a := \"-- b\"\ndef c := 'd'\ndef x' := 1\n"),
