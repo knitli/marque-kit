@@ -1026,6 +1026,8 @@ def script(s: str) -> Found:
             last = "(" if opened else "value"
         elif c == "/":
             operand = last in ("value", "]", "}") or (last == ")" and not after_condition)
+            if operand and LINE_BREAK.search(s, token_end, i):
+                raise LexError("a slash that starts a line, which may divide or start a pattern")
             if last == ">":
                 raise LexError("a slash after >, which may end a type")
             if last == ";" and asserted == (len(braces), len(parens)):

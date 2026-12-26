@@ -450,7 +450,9 @@ class Removal(unittest.TestCase):
             self.assertEqual(len(lines("script", code)), 1 + gap.count("/*") + gap.count("//"), gap)
         self.assertEqual(lines("script", "function f() { return {} / 2; // a\n}\n"), [1])
         self.assertEqual(lines("script", "function f() { return /* a */ {} / 2; }\n"), [1])
-        self.assertEqual(lines("script", "returned\n/ 2; // a\nb.return\n/ 2;\n"), [2])
+        for source in ("returned\n/ 2;\n", "b.return\n/ 2;\n"):
+            with self.assertRaises(lint.LexError):
+                lines("script", source)
 
     def test_a_css_name_may_hold_a_nonbreaking_space(self):
         self.assertEqual(stripped("css", ".a\u00a0123/**/.b{}\n"), ".a\u00a0123.b{}\n")
@@ -693,6 +695,12 @@ class Removal(unittest.TestCase):
     def test_a_heredoc_whose_backslashes_the_outer_shell_reads_is_left_alone(self):
         self.assertEqual(lines("shell", "bash <<EOF\necho a\\\\ #b\nEOF\n"), [])
         self.assertEqual(lines("shell", "bash <<'EOF'\necho a\\\\ #b\nEOF\n"), [2])
+
+    def test_a_slash_that_starts_a_line_after_a_value_is_refused(self):
+        for before in ("type T = {}", "type T = A[]", "let x: number"):
+            with self.assertRaises(lint.LexError):
+                lines("script", f'{before}\n/[//]/.test("/");\n')
+        self.assertEqual(lines("script", 'type T = {};\n/[//]/.test("/"); // a\n'), [2])
 
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
