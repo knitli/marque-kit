@@ -321,8 +321,6 @@ AWK = re.compile(rf"{STARTS}[gmn]?awk(?:\s+-[Fv]\s*{SHELL_WORD})*\s+$")
 GLOB = re.compile(r"[@?*+!]\([^()\s'\"`$\\]*\)")
 REGEX_OPERAND = re.compile(r"=~[ \t]+(?:(?!&&)\S)*$")
 OTHER_INPUT = re.compile(r"(?<![^\s;|&()])(?:0*[1-9]\d*|\{\w+\})$")
-COMMAND_REST = re.compile(r"""(?:\\.|'[^'\n]*'|"(?:\\.|[^"\\\n])*"|[^;|\n])*""", re.S)
-QUOTED_PART = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", re.S)
 LATER_INPUT = re.compile(r"(?<![\d<}])0?<(?!\()")
 SHELL_BREAK = " \t\n;&|()<>"
 
@@ -368,10 +366,6 @@ def awk(s: str) -> Found:
             i += 2 if c == "\\" else 1
         word = ""
     return found
-
-
-def _quoted_word(part: re.Match[str]) -> str:
-    return "" if part[0] == "\\\n" else "q"
 
 
 class _Shell:
@@ -499,6 +493,34 @@ class _Shell:
             or (before == "|" and not self.in_regex(i))
         )
 
+    def outline(self, i: int, end: int) -> tuple[str, int]:
+        s, found, heredocs = self.s, self.found[:], self.heredocs[:]
+        text = ""
+        while i < end and s[i] not in ";|\n":
+            start = i
+            if s[i] == "#" and (not text or text[-1] in SHELL_BREAK):
+                break
+            if s[i] == "\\":
+                i += 2
+            elif s[i] == "'":
+                i = _until(s, "'", i + 1, "string")
+            elif s.startswith("$'", i):
+                i = _quoted(s, i + 1, "'")
+            elif s[i] == '"':
+                i = self.double(i + 1)
+            elif s[i] == "$":
+                i = self.dollar(i)
+            elif s[i] == "`":
+                i = _quoted(s, i, "`")
+            elif s.startswith(("<(", ">("), i):
+                i = self.commands(i + 2, ")")
+            else:
+                text, i = text + s[i], i + 1
+                continue
+            text += "" if s[start:i] == "\\\n" else "q"
+        self.found, self.heredocs = found, heredocs
+        return text, i
+
     def commands(self, i: int, closer: str = "") -> int:
         outer, self.heredocs = self.heredocs, []
         try:
@@ -562,10 +584,9 @@ class _Shell:
                     m = HEREDOC.match(s, i)
                     if not m:
                         raise LexError("heredoc with a delimiter this reader does not know")
-                    rest = COMMAND_REST.match(s, m.end())[0]
-                    before, after = (QUOTED_PART.sub(_quoted_word, part) for part in (s[command:i], rest))
-                    is_input = not OTHER_INPUT.search(before) and not LATER_INPUT.search(after)
-                    reader = (s[command:i] + rest).replace("\\\n", "") if is_input else ""
+                    after, stop = self.outline(m.end(), n)
+                    is_input = not OTHER_INPUT.search(self.outline(command, i)[0]) and not LATER_INPUT.search(after)
+                    reader = (s[command:i] + s[m.end():stop]).replace("\\\n", "") if is_input else ""
                     delimiter = QUOTING.sub(lambda q: q[1] or q[2] or q[3] or "", m[2])
                     self.heredocs.append((delimiter, bool(m[1]), reader, not QUOTING.search(m[2])))
                     i = m.end()

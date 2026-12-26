@@ -373,9 +373,9 @@ class Removal(unittest.TestCase):
 
     def test_a_quoted_sign_after_a_heredoc_is_not_a_redirection(self):
         body = "\n# a\nEOF\n"
-        for rest in ("'a<b'", '"a<b"', "a\\<b", "'a;b' 'c<d'", '"a\\"<b"'):
+        for rest in ("'a<b'", '"a<b"', "a\\<b", "'a;b' 'c<d'", '"a\\"<b"', "$(cat </dev/null)", '"$(cat < a)"', "`cat < a`", "<(cat < a)", "$'a\\'<b'"):
             self.assertEqual(lines("shell", "python3 - <<'EOF' " + rest + body), [2], rest)
-        for rest in ("'a' < b", "'a;b' < c", "'a'<b", "\\\n < b"):
+        for rest in ("'a' < b", "'a;b' < c", "'a'<b", "\\\n < b", "$(cat < a) < b"):
             found = lines("shell", "python3 - <<'EOF' " + rest + body)
             self.assertEqual(found, [], rest)
 
@@ -395,6 +395,9 @@ class Removal(unittest.TestCase):
             self.assertEqual(lines("python", "'m'\n" + code + read + "\n"), [], read)
         for other in ("setattr(f, '__doc__', 'a')", "hasattr(f, '__doc__')", "getattr(f, 'a')"):
             self.assertEqual(lines("python", code + other + "\n"), [2, 4], other)
+
+    def test_a_comment_after_a_heredoc_is_not_a_redirection(self):
+        self.assertEqual(lines("shell", "python3 - <<'EOF' # don't < a\n# b\nEOF\n"), [1, 2])
 
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
