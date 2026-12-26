@@ -268,6 +268,25 @@ void test('a release marking on a control that is rarely released is an optional
   assert.match(row.says.text, /is cleared for release\./);
 });
 
+void test('a banner line read across a line break is an optional warning over the lines it joined', () => {
+  const says = 'This banner line runs over more than one line, and marque read it as one line.';
+  const row = read(
+    edited('unusual-release', (w) => {
+      Object.assign(w.items[0], {
+        template: 'banner_line_wrapped',
+        facts: { written: w.items[0].anchor.span },
+        says: { text: says },
+      });
+    }),
+  ).items[0]!;
+  assert.equal(row.template, 'banner_line_wrapped');
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'warning');
+  assert.deepEqual(row.attention, { outcome: 'withheld', needs_person: 'optional', blocks: 'never' });
+  assert.deepEqual(row.facts.written, row.anchor.span);
+  assert.equal(row.says.text, says);
+});
+
 void test('a portion below the level its control requires is an error that names both levels', () => {
   const row = read(raw('level-below-control')).items.find((f) => f.template === 'level_below_control')!;
   assert.equal(row.lane, 'portion');

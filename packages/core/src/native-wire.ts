@@ -778,6 +778,7 @@ const MARKING_FINDING_TEMPLATES = [
   'missing_portion_mark',
   'country_name',
   'house_list_name',
+  'banner_line_wrapped',
   'likely_recipient',
   'likely_owner',
   'unusual_release',
