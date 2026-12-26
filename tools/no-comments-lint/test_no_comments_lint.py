@@ -500,6 +500,10 @@ class Removal(unittest.TestCase):
         self.assertEqual(lines("python", block + "a = 1\r\n"), [])
         self.assertEqual(lines("python", block + "a = 1  # b\r\n"), [5])
 
+    def test_awk_getline_may_be_divided(self):
+        self.assertEqual(lines("shell", "awk 'BEGIN { print (getline / /#/) }'\n"), [])
+        self.assertEqual(lines("shell", "awk 'BEGIN { print (getline / 2) # b\n}'\n"), [1])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

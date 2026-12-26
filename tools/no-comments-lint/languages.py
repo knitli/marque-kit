@@ -360,7 +360,7 @@ def awk(s: str) -> Found:
             i, operand = m.end(), True
         elif m := AWK_WORD.match(s, i):
             i, word = m.end(), m[0]
-            operand = word not in ("return", "print", "printf", "in", "getline", "case", "else", "do", "exit")
+            operand = word not in ("return", "print", "printf", "in", "case", "else", "do", "exit")
             continue
         elif s.startswith(("++", "--"), i):
             i += 2
