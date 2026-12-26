@@ -577,6 +577,23 @@ class Removal(unittest.TestCase):
             with self.assertRaises(lint.LexError):
                 lines("script", f'a({word} / /[//]/.test("/"));\n')
 
+    def test_an_increment_on_a_new_line_is_a_prefix(self):
+        self.assertEqual(lines("script", "let a = 0;\na\n++/[//]/.lastIndex;\n"), [])
+        self.assertEqual(lines("script", "a /* b\n */ ++/[//]/.lastIndex;\n"), [1])
+        self.assertEqual(lines("script", "a++ / 2 / 1; // b\n"), [1])
+
+    def test_quotes_inside_a_parameter_expansion(self):
+        self.assertEqual(lines("shell", "a ${b:-$'c\\'} #d'} # e\n"), [1])
+        self.assertEqual(stripped("shell", "a ${b:-$'c\\'} #d'} # e\n"), "a ${b:-$'c\\'} #d'}\n")
+        self.assertEqual(stripped("shell", "a \"${b:-it's}\" # c\n"), "a \"${b:-it's}\"\n")
+        self.assertEqual(stripped("shell", "a \"${b%'}'}\" # c\n"), "a \"${b%'}'}\"\n")
+
+    def test_python_tool_directives_stay(self):
+        for held in ("type: ignore", "type: ignore[a, b]", "pyright: ignore[a]", "fmt: off", "pragma: no cover", "mypy: strict"):
+            self.assertEqual(lines("python", f"a = 1  # {held}\n"), [], held)
+        for bad in ("type: ignored", "type: ignore this", "mypy says no"):
+            self.assertEqual(lines("python", f"a = 1  # {bad}\n"), [1], bad)
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

@@ -383,6 +383,9 @@ COMMAND_START = re.compile(r"(?:\s|\\\n|(?:if|then|elif|else|while|until|do|time
 CASE_END = re.compile(COMMAND_START.pattern + r"(?:case\s[\s\S]*\sin\s+)?")
 
 
+DEFAULT_VALUE = re.compile(r"!?(?:\w+|[@*#?$!-])(?:\[[^\]\n]*\])?:?[-=+?]")
+
+
 class _Shell:
     def __init__(self, s: str) -> None:
         self.s = s
@@ -435,14 +438,14 @@ class _Shell:
             elif c == '"':
                 return i + 1
             elif c == "$":
-                i = self.dollar(i)
+                i = self.dollar(i, True)
             elif c == "`":
                 i = _quoted(s, i, "`")
             else:
                 i += 1
         raise LexError("unterminated string")
 
-    def dollar(self, i: int) -> int:
+    def dollar(self, i: int, quoted: bool = False) -> int:
         s = self.s
         if s.startswith("${{", i):
             return _until(s, "}}", i, "expression")
@@ -451,7 +454,7 @@ class _Shell:
         if s.startswith("$(", i):
             return self.commands(i + 2, ")")
         if s.startswith("${", i):
-            return self.parameter(i + 2)
+            return self.parameter(i + 2, quoted)
         return i + 1
 
     def arithmetic(self, i: int) -> int:
@@ -477,8 +480,9 @@ class _Shell:
         del self.found[found:]
         return None
 
-    def parameter(self, i: int) -> int:
+    def parameter(self, i: int, quoted: bool) -> int:
         s = self.s
+        plain = quoted and DEFAULT_VALUE.match(s, i)
         while i < len(s):
             c = s[i]
             if c == "\\":
@@ -487,10 +491,12 @@ class _Shell:
                 return i + 1
             elif c == '"':
                 i = self.double(i + 1)
-            elif c == "'":
+            elif c == "'" and not plain:
                 i = _until(s, "'", i + 1, "string")
+            elif s.startswith("$'", i) and not plain:
+                i = _quoted(s, i + 1, "'")
             elif c == "$":
-                i = self.dollar(i)
+                i = self.dollar(i, quoted)
             else:
                 i += 1
         raise LexError("unterminated parameter expansion")
@@ -1059,10 +1065,11 @@ def script(s: str) -> Found:
                 parens.append(last == "condition")
             elif c == ")":
                 after_condition = parens.pop() if parens else False
-            if s.startswith(("++", "--"), i) and last in ("value", ")", "]"):
+            same_line = not LINE_BREAK.search(s, token_end, i)
+            if s.startswith(("++", "--"), i) and same_line and last in ("value", ")", "]"):
                 i += 2
                 continue
-            asserts = c == "!" and s[i + 1:i + 2] != "=" and not LINE_BREAK.search(s, token_end, i)
+            asserts = c == "!" and s[i + 1:i + 2] != "=" and same_line
             if asserts and (last in ("value", "]") or (last == ")" and not after_condition)):
                 i += 1
                 continue
