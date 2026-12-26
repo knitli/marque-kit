@@ -217,11 +217,12 @@ def python(s: str) -> Found:
 
 
 HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([A-Za-z_][\w.-]*))")
+PLAIN_FLAG = "(?:(?![cs])[a-zA-Z])"
 NO_MORE_WORDS = r"\s*(?=$|[<>&|;)]|\d>)"
 RUNS_PYTHON = re.compile(rf"(?:^|[\s/])python[\d.]*(?:\s+-(?:[WX]\s*\S+|[a-bd-ln-zA-Z]+))*(?:\s+-(?=\s|$)|{NO_MORE_WORDS})")
 RUNS_SHELL = re.compile(
-    r"(?:^|[\s/])(?:sh|bash|dash|zsh|ksh)(?:\s+(?:-[abd-z]*o\s+\w+|-[abd-rt-zA-Z]+|--[\w-]+))*"
-    rf"(?:\s+-(?:[abd-rt-z]*s[abd-rt-z]*)?(?=\s|$)|{NO_MORE_WORDS})"
+    rf"(?:^|[\s/])(?:sh|bash|dash|zsh|ksh)(?:\s+(?:-{PLAIN_FLAG}*o\s+\w+|-{PLAIN_FLAG}+|--[\w-]+))*"
+    rf"(?:\s+-(?:{PLAIN_FLAG}*s{PLAIN_FLAG}*)?(?=\s|$)|{NO_MORE_WORDS})"
 )
 PRINTS = re.compile(r"\s*(?:cat|echo|printf|tee|read)\b")
 WRITES = re.compile(r"(?<![0-9&])1?>>?(?!&)")
