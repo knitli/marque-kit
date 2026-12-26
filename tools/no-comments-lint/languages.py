@@ -153,6 +153,9 @@ def _printed_docs(tree: ast.Module) -> set[ast.AST]:
     return kept
 
 
+SEMICOLON = re.compile(r"[ \t]*;[ \t]*")
+
+
 def python(s: str) -> Found:
     starts = _line_starts(s)
     found: Found = []
@@ -169,6 +172,7 @@ def python(s: str) -> Found:
             if t.type not in (tokenize.COMMENT, tokenize.NL):
                 before = (*before[-3:], t.string)
         tree = ast.parse(s)
+        compile(tree, "<source>", "exec", dont_inherit=True)
     except (tokenize.TokenError, SyntaxError) as e:
         raise LexError(f"not valid Python: {e}") from e
     lines = s.split("\n")
@@ -181,8 +185,9 @@ def python(s: str) -> Found:
     for node in ast.walk(tree):
         if _is_text(node) and node not in printed:
             a, b = offset(node.lineno, node.col_offset), offset(node.end_lineno, node.end_col_offset)
-            stands = node in sole or s[b:].lstrip(" \t").startswith(";")
-            found.append(Comment(a, b, "docstring", "python", leaves="pass" if stands else ""))
+            if node not in sole and (m := SEMICOLON.match(s, b)):
+                b = m.end()
+            found.append(Comment(a, b, "docstring", "python", leaves="pass" if node in sole else ""))
     return sorted(found, key=lambda c: c.start)
 
 
@@ -668,6 +673,9 @@ TYPE = re.compile(r"(?:^|\s)type\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+))",
 SCRIPT_TYPES = {"", "module", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript", "text/babel"}
 
 
+SECTION = re.compile(r"\s*<!\[CDATA\[((?:(?!<!\[CDATA\[|\]\]>).)*)\]\]>\s*", re.S)
+
+
 def _element_language(name: str, attributes: str) -> str:
     m = TYPE.search(attributes)
     kind = (m[1] or m[2] or m[3] or "").strip().lower() if m else ""
@@ -695,7 +703,14 @@ def markup(s: str) -> Found:
             if not close:
                 raise LexError(f"unterminated {m[1]} element")
             if lang := _element_language(m[1].lower(), m[2]):
-                found.extend(_shift(READERS[lang](s[m.end():close.start()]), m.end()))
+                body = s[m.end():close.start()]
+                at = m.end()
+                if "<![CDATA[" in body:
+                    section = SECTION.fullmatch(body)
+                    if not section:
+                        raise LexError(f"CDATA section mixed into a {m[1]} element")
+                    body, at = section[1], at + section.start(1)
+                found.extend(_shift(READERS[lang](body), at))
             i = close.end()
         elif m := re.compile(r"<[^<>\"']*(?:(?:\"[^\"]*\"|'[^']*')[^<>\"']*)*>").match(s, i):
             i = m.end()

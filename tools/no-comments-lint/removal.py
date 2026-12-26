@@ -30,6 +30,12 @@ def _joins(before: str, after: str, lang: str) -> bool:
     return before not in NEVER_JOINS and after not in NEVER_JOINS
 
 
+def _trimmed(text: str) -> str:
+    kept = text.rstrip()
+    slashes = len(kept) - len(kept.rstrip("\\"))
+    return text[: len(kept) + slashes % 2]
+
+
 def without(src: str, bad: list[Comment]) -> str:
     gone = "\0"
     out, at = [], 0
@@ -60,7 +66,7 @@ def without(src: str, bad: list[Comment]) -> str:
                 dropped = True
                 continue
             head, _, tail = line.rpartition(gone)
-            line = head.replace(gone, "") + tail if tail.strip() else head.replace(gone, "").rstrip()
+            line = head.replace(gone, "") + tail if tail.strip() else _trimmed(head.replace(gone, ""))
         elif dropped and _blank(line):
             if not kept or _blank(kept[-1]) or kept[-1].rstrip().endswith(OPENERS):
                 continue

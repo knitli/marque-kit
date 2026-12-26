@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("no_comments_lint", HERE / "no-comments-lint.py")
@@ -255,8 +256,20 @@ class Removal(unittest.TestCase):
         )
 
     def test_a_docstring_beside_other_code_leaves_a_statement(self):
-        self.assertEqual(stripped("python", 'def f(): """doc"""; return 1\n'), "def f(): pass; return 1\n")
+        self.assertEqual(stripped("python", 'def f(): """doc"""; return 1\n'), "def f(): return 1\n")
         self.assertEqual(stripped("python", 'if a:\n    b()\nelse:\n    """c"""\n'), "if a:\n    b()\nelse:\n    pass\n")
+
+    def test_a_docstring_before_a_future_import_goes_with_its_semicolon(self):
+        self.assertEqual(stripped("python", '"docs" ; from __future__ import annotations\n'), "from __future__ import annotations\n")
+        self.assertEqual(stripped("python", 'a = 1; "b"; "c"; d = 2\n'), "a = 1; d = 2\n")
+
+    def test_a_script_in_a_cdata_section_keeps_the_section(self):
+        self.assertEqual(stripped("markup", "<svg><script><![CDATA[a(); // b]]></script></svg>\n"), "<svg><script><![CDATA[a(); ]]></script></svg>\n")
+        with self.assertRaises(lint.LexError):
+            lines("markup", "<script>//<![CDATA[\na();\n//]]></script>\n")
+
+    def test_an_escaped_space_before_a_comment_stays(self):
+        self.assertEqual(stripped("shell", "echo a\\  # b\necho c\\\\  # d\n"), "echo a\\ \necho c\\\\\n")
 
     def test_a_script_comment_ends_at_every_line_end(self):
         for end in "\r\u2028\u2029":
@@ -317,6 +330,14 @@ class Tree(unittest.TestCase):
             f = Path(d) / "a.rs"
             f.write_text("fn f() {} // x\n", encoding="utf-8")
             self.assertEqual(lint.main([str(f)]), 1)
+
+    def test_a_file_the_removal_would_break_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.py"
+            f.write_text("a = 1  # b\n", encoding="utf-8")
+            with mock.patch.object(lint, "without", return_value="a = (\n"):
+                self.assertEqual(lint.main(["--fix", str(f)]), 1)
+            self.assertEqual(f.read_text(encoding="utf-8"), "a = 1  # b\n")
 
     def test_a_target_directory_is_skipped(self):
         with tempfile.TemporaryDirectory() as d:

@@ -73,9 +73,16 @@ def main(argv: list[str]) -> int:
             failures += 1
             continue
         if fix and bad:
-            path.write_bytes(without(src, bad).encode("utf-8"))
+            fixed = without(src, bad)
+            try:
+                left = offending(fixed, lang, (scope.markers or {}).get(shown, ()))
+            except LexError as e:
+                print(f"{shown}: left as it was; without its comments it would not read: {e}")
+                failures += 1
+                continue
+            path.write_bytes(fixed.encode("utf-8"))
             removed += len(bad)
-            continue
+            bad, src = left, fixed
         for c in bad:
             line = src.count("\n", 0, c.start) + 1
             print(f"{shown}:{line}: no-comments-lint: {c.kind} is not allowed; {ADVICE}")
