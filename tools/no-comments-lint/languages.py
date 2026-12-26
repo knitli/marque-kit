@@ -218,11 +218,21 @@ def _doc_reads(tree: ast.Module) -> list[ast.AST]:
     return reads + [n for n in ast.walk(tree) if _is_doc_name(n) and n not in named]
 
 
+def _runs_doctests(tree: ast.Module) -> bool:
+    return any(
+        (isinstance(n, ast.Import) and any(a.name == "doctest" for a in n.names))
+        or (isinstance(n, ast.ImportFrom) and n.module == "doctest")
+        for n in ast.walk(tree)
+    )
+
+
 def _printed_docs(tree: ast.Module) -> set[ast.AST]:
     owners = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
     names = {n.name for n in owners}
     kept = set(tree.body[:1]) if any(_reads_doc(n) == "name" for n in ast.walk(tree)) else set()
     kept.update(o.body[0] for o in owners if isinstance(o, ast.ClassDef) and _reads_own_doc(o))
+    if _runs_doctests(tree):
+        kept.update(n for o in (tree, *owners) for n in o.body[:1] if _is_text(n) and ">>>" in n.value.value)
     for of in _doc_reads(tree):
         name = of.id if isinstance(of, ast.Name) else of.attr if isinstance(of, ast.Attribute) else ""
         kept.update(o.body[0] for o in owners if name not in names or o.name == name)
@@ -555,6 +565,9 @@ class _Shell:
             if m := GLOB.match(s, i):
                 i, word, fresh = m.end(), word + "(", False
                 continue
+            if c in "<>" and s[i + 1:i + 2] == "(":
+                i, word, fresh = self.commands(i + 2, ")"), word + "<", False
+                continue
             if c in SHELL_BREAK:
                 test = word == "[[" or (test and word != "]]")
                 if test and c == "(":
@@ -839,9 +852,10 @@ def _regex_end(s: str, i: int) -> int:
 
 LINE_BREAK = re.compile("[\\n\\r\\u2028\\u2029]")
 NUMBER = re.compile(r"[0-9][\w.]*")
-LABEL = re.compile(r"[A-Za-z_$][\w$]*\s*:(?!:)")
+NAME = re.compile(r"#?(?:[\w$]|\\u(?:[0-9A-Fa-f]{4}|\{[0-9A-Fa-f]+\})|[^\x00-\x7f\s\ufeff])+")
+LABEL = re.compile(NAME.pattern + r"\s*:(?!:)")
 QUESTION = re.compile(r"(?<!\?)\?(?!\?|\.(?!\d))")
-JUMP = re.compile(r"debugger(?![\w$])|(?:break|continue)(?![\w$])(?:[ \t]+[A-Za-z_$][\w$]*)?")
+JUMP = re.compile(r"debugger(?![\w$])|(?:break|continue)(?![\w$])(?:[ \t]+" + NAME.pattern + ")?")
 SCRIPT_LINE_END = re.compile("[\\n\\r\\u2028\\u2029]|$(?![\\s\\S])")
 
 
@@ -886,11 +900,8 @@ def script(s: str) -> Found:
             i, last = (i + 1, "/") if operand else (_regex_end(s, i), "value")
         elif m := NUMBER.match(s, i):
             i, last = m.end(), "value"
-        elif c.isalnum() or c in "_$#":
-            j = i + 1
-            while j < n and (s[j].isalnum() or s[j] in "_$"):
-                j += 1
-            word = s[i:j]
+        elif m := NAME.match(s, i):
+            j, word = m.end(), m[0]
             if last != "." and word == "async" and ASYNC_FUNCTION.match(s, i):
                 i = j
                 continue
@@ -982,7 +993,7 @@ def css(s: str) -> Found:
             i += 2
         elif s[i] in "\"'":
             i = _quoted(s, i, s[i])
-        elif m := re.compile(r"(?i:url)\(\s*[^\"'\s)][^)]*\)").match(s, i):
+        elif m := re.compile(r"(?i:url)\(\s*(?![\"'\s)])(?:\\[\s\S]|[^)\\])*\)").match(s, i):
             i = m.end()
         else:
             i += 1
@@ -1070,6 +1081,9 @@ def json(s: str) -> Found:
 BACKTICK_ESCAPE = re.compile(r"(?:#[^\n]*\n)*#[ \t]*escape[ \t]*=[ \t]*`", re.I)
 
 
+DOCKER_SHELL = re.compile(r'\s*SHELL\s*\[\s*"(?:[\w./-]*/)?(?:sh|bash|dash|ash|zsh|ksh)"', re.I)
+
+
 def dockerfile(s: str) -> Found:
     if BACKTICK_ESCAPE.match(s):
         raise LexError("a Dockerfile whose escape character is a backtick")
@@ -1079,9 +1093,11 @@ def dockerfile(s: str) -> Found:
 
     def flush() -> None:
         nonlocal lines
-        if re.match(r"\s*(?:RUN|COPY|ADD)\b", body) and HEREDOC.search(body):
+        if re.match(r"\s*SHELL\b", body, re.I) and not DOCKER_SHELL.match(body):
+            raise LexError("a Dockerfile whose SHELL this reader does not know")
+        if re.match(r"\s*(?:RUN|COPY|ADD)\b", body, re.I) and HEREDOC.search(body):
             raise LexError("heredoc in a Dockerfile")
-        m = re.match(r"[ \t]*RUN\b(?:[ \t]+--\S+)*", body)
+        m = re.match(r"[ \t]*RUN\b(?:[ \t]+--\S+)*", body, re.I)
         if m and not body[m.end():].lstrip().startswith("["):
             text, at = [], []
             for start, line in lines:

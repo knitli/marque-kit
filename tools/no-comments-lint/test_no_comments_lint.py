@@ -411,6 +411,27 @@ class Removal(unittest.TestCase):
         self.assertEqual(lines("shell", "awk '/[a\\\n#]/ # a\n'\n"), [2])
         self.assertEqual(lines("shell", "awk '{ a = b \\\n / c; d = \"/\" } # a\n'\n"), [2])
 
+    def test_a_dockerfile_shell_decides_how_run_is_read(self):
+        with self.assertRaises(lint.LexError):
+            lines("dockerfile", "FROM a\nSHELL [\"python3\", \"-c\"]\nRUN print('it\\'s # a')\n")
+        self.assertEqual(lines("dockerfile", 'FROM a\nSHELL ["/bin/bash", "-c"]\nrun a # b\n'), [3])
+
+    def test_docstrings_that_doctest_runs_stay(self):
+        code = "def f():\n    'a >>> 1'\ndef g():\n    'b'\n"
+        self.assertEqual(lines("python", "import doctest\n" + code), [5])
+        self.assertEqual(lines("python", "from doctest import testmod\n" + code), [5])
+        self.assertEqual(lines("python", code), [2, 4])
+
+    def test_a_css_url_may_escape_a_parenthesis(self):
+        self.assertEqual(lines("css", "a { background: url(b\\)/*c*/); }\n/* d */\n"), [2])
+
+    def test_a_script_name_may_hold_any_letter(self):
+        for name in ("a\u0301", "\\u0061", "\\u{61}b", "\u2118", "a\u200d"):
+            self.assertEqual(lines("script", f'a({name} / /[//]/.test("/"));\n{name}: /[//]/;\n// b\n'), [3], name)
+
+    def test_a_word_goes_on_after_a_process_substitution(self):
+        self.assertEqual(lines("shell", "a <(b)#c\na >(b # c\n)#d\na < <(b) # c\n"), [2, 4])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 
