@@ -315,6 +315,20 @@ class Removal(unittest.TestCase):
             self.assertEqual(lines("shell", f"{before} awk '\n# a\n{{ print }}'\n"), [2])
         self.assertEqual(lines("shell", "> python3 cat <<'EOF'\n# a\nEOF\n"), [])
 
+    def test_a_block_after_a_label_is_not_an_object(self):
+        for before in ("case 1: {}", "case a ? b : {c: 1}: {}", "case a?.b ?? c: {}", "default: {}", "again: {}", "{ again: {} }"):
+            self.assertEqual(lines("script", f"switch (1) {{ {before} /[//]/.test(a); // b\n}}\n"), [1])
+        self.assertEqual(lines("script", "a = { case: {} / 2, default: {} / 2 }; // b\n"), [1])
+
+    def test_a_class_that_reads_its_own_docstring_keeps_it(self):
+        self.assertEqual(lines("python", "class A:\n    'a'\n    print(__doc__)\n"), [])
+        self.assertEqual(lines("python", "class A:\n    'a'\n    def b(self, c=__doc__): return c\n"), [])
+        self.assertEqual(lines("python", "class A:\n    'a'\n    def b(self): return __doc__\n"), [2])
+
+    def test_a_substitution_leaves_the_outer_heredoc_alone(self):
+        self.assertEqual(lines("shell", "cat <<'EOF' \"$(printf '%s' -\n)\"\n# a\nEOF\n# b\n"), [5])
+        self.assertEqual(lines("shell", "cat <<'A' \"$(cat <<'B'\n# c\nB\n)\"\n# a\nA\n# b\n"), [7])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

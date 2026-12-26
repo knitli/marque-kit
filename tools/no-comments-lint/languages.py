@@ -169,10 +169,26 @@ def _sole_statements(tree: ast.Module) -> set[ast.AST]:
     return sole
 
 
+def _reads_own_doc(owner: ast.ClassDef) -> bool:
+    todo: list[ast.AST] = list(owner.body)
+    while todo:
+        node = todo.pop()
+        if isinstance(node, ast.Name) and node.id == "__doc__":
+            return True
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            todo.extend(filter(None, (*getattr(node, "decorator_list", ()), *node.args.defaults, *node.args.kw_defaults)))
+        elif isinstance(node, ast.ClassDef):
+            todo.extend((*node.decorator_list, *node.bases, *node.keywords))
+        else:
+            todo.extend(ast.iter_child_nodes(node))
+    return False
+
+
 def _printed_docs(tree: ast.Module) -> set[ast.AST]:
     owners = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
     names = {n.name for n in owners}
     kept = set(tree.body[:1]) if any(isinstance(n, ast.Name) and n.id == "__doc__" for n in ast.walk(tree)) else set()
+    kept.update(o.body[0] for o in owners if isinstance(o, ast.ClassDef) and _reads_own_doc(o))
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and node.attr == "__doc__":
             of = node.value
@@ -442,6 +458,16 @@ class _Shell:
         )
 
     def commands(self, i: int, closer: str = "") -> int:
+        outer, self.heredocs = self.heredocs, []
+        try:
+            end = self.read_commands(i, closer)
+        except LexError:
+            self.heredocs = outer
+            raise
+        self.heredocs = outer + self.heredocs
+        return end
+
+    def read_commands(self, i: int, closer: str) -> int:
         s, n = self.s, len(self.s)
         depth, cases, word, fresh, command, test = 0, [], "", True, i, False
         groups: list[bool] = []
@@ -739,6 +765,8 @@ def _regex_end(s: str, i: int) -> int:
 
 LINE_BREAK = re.compile("[\\n\\r\\u2028\\u2029]")
 NUMBER = re.compile(r"[0-9][\w.]*")
+LABEL = re.compile(r"[A-Za-z_$][\w$]*\s*:(?!:)")
+QUESTION = re.compile(r"(?<!\?)\?(?!\?|\.(?!\d))")
 JUMP = re.compile(r"debugger(?![\w$])|(?:break|continue)(?![\w$])(?:[ \t]+[A-Za-z_$][\w$]*)?")
 SCRIPT_LINE_END = re.compile("[\\n\\r\\u2028\\u2029]|$(?![\\s\\S])")
 
@@ -748,6 +776,7 @@ def script(s: str) -> Found:
     braces: list[str] = []
     parens: list[bool] = []
     values: list[int] = []
+    cases: list[list[int]] = []
     i, n, last = 0, len(s), ""
     after_condition = False
     token_end, between = 0, False
@@ -793,6 +822,12 @@ def script(s: str) -> Found:
                 continue
             if last in OBJECT_AFTER and word in ("function", "class"):
                 values.append(len(parens))
+            in_block = not braces or braces[-1] == "block"
+            if in_block and last in ("", ";", "{", "block") and word != "case" and (m := LABEL.match(s, i)):
+                i, last = m.end(), ";"
+                continue
+            if in_block and last != "." and word == "case":
+                cases.append([len(braces), len(parens), 0])
             if last != "." and word in REGEX_AFTER_WORD:
                 last = "keyword"
             elif last != "." and word in ("do", "else"):
@@ -806,6 +841,14 @@ def script(s: str) -> Found:
             i = j
         else:
             closed = c
+            if cases and cases[-1][:2] == [len(braces), len(parens)]:
+                if QUESTION.match(s, i):
+                    cases[-1][2] += 1
+                elif c == ":" and cases[-1][2]:
+                    cases[-1][2] -= 1
+                elif c == ":":
+                    cases.pop()
+                    closed = ";"
             if c == "{":
                 value = last in OBJECT_AFTER
                 if values and values[-1] == len(parens):
