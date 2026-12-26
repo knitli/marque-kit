@@ -90,15 +90,19 @@ def _shift(found: Found, by: int) -> Found:
     return [replace(c, start=c.start + by, end=c.end + by, base=c.base + by) for c in found]
 
 
-def _dedented(s: str, start: int, end: int, indent: int, lang: str, blanks: str = " \t") -> Found:
+def _dedented(s: str, start: int, end: int, indent: int, lang: str, blanks: str = " \t", newlines: bool = False) -> Found:
     text, at, pos = [], [], start
     while pos < end:
         stop = min(_line_end(s, pos) + 1, end)
         lead = pos
         while lead < stop and lead - pos < indent and s[lead] in blanks:
             lead += 1
-        text.append(s[lead:stop])
-        at.extend(range(lead, stop))
+        if newlines and s[lead:stop].endswith("\r\n"):
+            text.append(s[lead:stop - 2] + "\n")
+            at.extend([*range(lead, stop - 2), stop - 1])
+        else:
+            text.append(s[lead:stop])
+            at.extend(range(lead, stop))
         pos = stop
     at.append(end)
     inner = READERS[lang]("".join(text))
@@ -939,7 +943,7 @@ def yaml(s: str) -> Found:
             raise LexError("a comment after a block of text that keeps its last line breaks")
         folded = header.rstrip("+-123456789").endswith(">")
         if (key := INNER_KEY.match(s[line:end])) and indent and not folded and not (key[1] == "run" and _other_shell(s, line)):
-            found.extend(_dedented(s, start, min(i, n), indent, INNER_LANGUAGE[key[1]]))
+            found.extend(_dedented(s, start, min(i, n), indent, INNER_LANGUAGE[key[1]], newlines=True))
     return sorted(found, key=lambda c: c.start)
 
 

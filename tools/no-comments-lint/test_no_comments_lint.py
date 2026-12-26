@@ -702,6 +702,18 @@ class Removal(unittest.TestCase):
                 lines("script", f'{before}\n/[//]/.test("/");\n')
         self.assertEqual(lines("script", 'type T = {};\n/[//]/.test("/"); // a\n'), [2])
 
+    def test_a_doc_comment_in_a_macro_call_is_refused(self):
+        for doc in ('#[doc = "b"]', "/// b\n", "/** b */"):
+            with self.assertRaises(lint.LexError):
+                lines("rust", f"fn c() {{ show!({doc}); }}\n")
+        self.assertEqual(lines("rust", "fn c() { show!(a, // b\n); if !(d) { /* e */ } }\n"), [1, 2])
+
+    def test_windows_line_ends_in_a_yaml_command(self):
+        self.assertEqual(lines("yaml", "- run: |\r\n    echo a\\\r\n    #b\r\n"), [])
+        self.assertEqual(
+            stripped("yaml", "- run: |\r\n    a\r\n    # b\r\n    c # d\r\n"), "- run: |\r\n    a\r\n    c\r\n"
+        )
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

@@ -175,6 +175,20 @@ def _matchers(s: str, sig: list[tuple[str, int, int]]) -> dict[int, int]:
     return found
 
 
+NOT_A_MACRO = {
+    "macro_rules", "as", "break", "else", "for", "if", "in", "let", "loop", "match", "move", "mut", "return", "unsafe", "while",
+}
+
+
+def _calls(s: str, sig: list[tuple[str, int, int]]) -> dict[int, int]:
+    found = {}
+    for k in range(len(sig) - 2):
+        kind, a, b = sig[k]
+        if kind == "word" and s[a:b] not in NOT_A_MACRO and s[sig[k + 1][1]] == "!" and s[sig[k + 2][1]] in OPEN:
+            found[k + 2] = _close_of(s, sig, k + 2)
+    return found
+
+
 def _doc_attributes(s: str, toks: list[tuple[str, int, int]]) -> list[tuple[int, int]]:
     sig = [t for t in toks if t[0] not in ("lc", "bc")]
     matchers = _matchers(s, sig)
@@ -222,11 +236,15 @@ def rust(src: str) -> list[Comment]:
     kinds = {"lc": "line comment", "bc": "block comment"}
     toks = lex(src)
     sig = [t for t in toks if t[0] not in kinds]
-    spans = [(sig[a][1], sig[b][1]) for a, b in _matchers(src, sig).items()]
+    calls = [(sig[a][1], sig[b][1]) for a, b in _calls(src, sig).items()]
+    spans = calls + [(sig[a][1], sig[b][1]) for a, b in _matchers(src, sig).items()]
+    attributes = _doc_attributes(src, toks)
     if any(k in kinds and DOC_COMMENT.match(src, i) and any(a < i < b for a, b in spans) for k, i, _ in toks):
-        raise LexError("a doc comment in a macro pattern")
+        raise LexError("a doc comment that a macro may read: take it out by hand")
+    if any(a < i < b for i, _ in attributes for a, b in calls):
+        raise LexError("a doc attribute that a macro may read: take it out by hand")
     found = [Comment(a, b, kinds[k], "rust") for k, a, b in toks if k in kinds]
-    for a, b in _doc_attributes(src, toks):
+    for a, b in attributes:
         found.append(Comment(a, b, "doc attribute", "rust"))
     return sorted(found, key=lambda c: c.start)
 
