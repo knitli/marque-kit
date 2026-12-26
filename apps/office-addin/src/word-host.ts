@@ -4,14 +4,10 @@
 
 /// <reference types="office-js" />
 
-/** Reads and writes the open Word document. What to write is decided in document.ts; this only does it. */
-
 import type { WrittenEdit } from '@knitli/marque-kit-core/engine';
 import { made, same, textOf, type Line, type Part, type Planned } from './document.ts';
 
-/** Word's search takes at most 255 characters. */
 const LONGEST = 255;
-/** In Word's search, "^" starts a code. */
 const literal = (s: string): string => s.replaceAll('^', '^^');
 
 interface Opened {
@@ -35,7 +31,6 @@ async function open(ctx: Word.RequestContext): Promise<Opened> {
     kind,
     paragraphs: lists[i]!.items.map((p) => p.text),
   }));
-  // A new section's header and footer are the ones before it until the person unlinks them. Word calls those equal.
   const linked = found.flatMap(({ section, kind, body }, i) =>
     section > 0 && kind !== 'body' && same([{ ...parts[i]!, section: 0 }], [{ ...parts[i - 3]!, section: 0 }])
       ? [{ i, is: body.getRange('Whole').compareLocationWith(found[i - 3]!.body.getRange('Whole')) }]
@@ -52,16 +47,11 @@ async function open(ctx: Word.RequestContext): Promise<Opened> {
 
 export const readWord = (): Promise<Part[]> => Word.run(async (ctx) => (await open(ctx)).parts);
 
-/**
- * Make the changes, if the document still says what they were planned on. Gives back what went in: nothing when the
- * document has changed, or when it does not say afterwards what it should.
- */
 export const writeWord = (was: readonly Part[], planned: readonly Planned[]): Promise<WrittenEdit[]> =>
   Word.run(async (ctx) => {
     const now = await open(ctx);
     if (!same(now.parts, was)) return [];
     const at = (l: Line): Word.Paragraph => now.paragraphs[l.part]![l.paragraph]!;
-    // Every place is found before anything is written, because Word keeps a found place right while the text moves.
     const ready = planned.map(({ change: c }) => {
       const text = c.do === 'replace' ? c.find : c.do === 'insert' ? c.after : '';
       return text && text.length <= LONGEST
@@ -70,7 +60,6 @@ export const writeWord = (was: readonly Part[], planned: readonly Planned[]): Pr
     });
     await ctx.sync();
     const did = planned.filter(({ change: c }, i) => {
-      // Written once, in the section that has it. The plan holds the same change for each section that shares it.
       if (now.parts[c.part]!.shared !== undefined) return c.do !== 'replace' || !!ready[i]?.items[c.nth];
       const place = ready[i]?.items[c.do === 'replace' ? c.nth : 0];
       switch (c.do) {
@@ -99,7 +88,6 @@ export const writeWord = (was: readonly Part[], planned: readonly Planned[]): Pr
         case 'remove':
           for (let k = 0; k < c.count; k++) {
             const p = at({ part: c.part, paragraph: c.paragraph + k });
-            // Word won't take out a header's only paragraph, but it will empty it.
             if (now.paragraphs[c.part]!.length === 1) p.insertText('', 'Replace');
             else p.delete();
           }
@@ -111,7 +99,6 @@ export const writeWord = (was: readonly Part[], planned: readonly Planned[]): Pr
     return textOf((await open(ctx)).parts) === textOf(want.parts) ? want.written : [];
   });
 
-/** Select a place, or put the cursor at the start of its paragraph when nothing is written there. */
 export const selectWord = (was: readonly Part[], place: Line & { text: string; nth: number }): Promise<void> =>
   Word.run(async (ctx) => {
     const now = await open(ctx);
@@ -127,12 +114,10 @@ export const selectWord = (was: readonly Part[], place: Line & { text: string; n
     await ctx.sync();
   });
 
-/** The document, and the body paragraph the cursor is in. */
 export const cursorWord = (): Promise<{ parts: Part[]; line: Line | null }> =>
   Word.run(async (ctx) => {
     const { parts, paragraphs } = await open(ctx);
     const selection = ctx.document.getSelection();
-    // shortcut: one comparison a paragraph. Word can't compare places in different parts, so only the body follows.
     const where = parts.flatMap((p, part) =>
       p.kind === 'body'
         ? paragraphs[part]!.map((x, paragraph) => ({
@@ -145,13 +130,10 @@ export const cursorWord = (): Promise<{ parts: Part[]; line: Line | null }> =>
     try {
       await ctx.sync();
       line = where.find(({ is }) => ['Contains', 'Equal', 'ContainsStart'].includes(is.value))?.line ?? null;
-    } catch {
-      // The cursor is in a header or a footer.
-    }
+    } catch {}
     return { parts, line };
   });
 
-/** What the text Marque reads leaves out or may double, for the person to know. */
 export const unreadWord = (): Promise<{ ownPages: boolean; tracked: boolean }> =>
   Word.run(async (ctx) => {
     const sections = ctx.document.sections.load('items');

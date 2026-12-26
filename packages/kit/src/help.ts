@@ -2,26 +2,6 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/**
- * Help in three tiers, and the vocabulary lookup (docs/COMPONENTS.md, C5 and
- * C13; docs/MODEL.md, "Help in three tiers").
- *
- *   tip(code, vocab)            tier 1 · what a token means, two sentences at most
- *   explain(code, vocab, host)  tier 2 · a token: Marque's words, then the manual's, quoted
- *   why(f, host, rung)          tier 2 · a finding: the rule in plain words, the quote, the citation
- *   passage(c, manual, host)    tier 3 · the section itself, landing on the quoted sentence
- *   lookup(vocab, host)         C13 · look up a code; answer(q, vocab) is its pure half
- *   tips(root, vocab, host)     tier-1 behavior on every .mq-tok under root
- *   float(content, anchor, o)   a popover or window: never modal; Escape closes the
- *                               innermost and returns focus to where it came from
- *
- * The kit writes no help text of its own. `vocab` is the engine's vocab JSON:
- * { version, trigraphs, tetragraphs, help }. `manual` is the cited sections, sliced at build:
- * { sections: [{ section, title, pages, text }] }. A token with no entry gets
- * no tooltip; a citation with no section says so rather than showing nothing.
- * Authored words and the manual's words are set apart everywhere (.mq-quote).
- */
-
 import { render as mark, el, say, button } from './marking.ts';
 import { answered } from '@knitli/marque-kit-core/state';
 import type {
@@ -36,19 +16,16 @@ import type {
   Vocab,
 } from '@knitli/marque-kit-core/types';
 
-/** What the vocabulary knows about a code. */
 export type Entry =
   | { kind: 'marking'; code: string; help: HelpEntry }
   | ({ kind: 'tetragraph' } & Tetragraph)
   | ({ kind: 'trigraph' } & Trigraph);
 
-/** A code and, where the vocabulary has one, its name. */
 export interface Named {
   code: string;
   name?: string | undefined;
 }
 
-/** What a lookup returns. A miss is an answer: it points at a real code. */
 export type Answer =
   | { kind: 'marking'; code: string; help: HelpEntry }
   | ({ kind: 'tetragraph' } & Omit<Tetragraph, 'members'> & { members: Named[] })
@@ -61,27 +38,23 @@ const byCode =
     x.code === code;
 const alpha = (a: string, b: string): number => a.localeCompare(b);
 
-/* ── data ────────────────────────────────────────────────────────────── */
-/** What the vocabulary knows about a code, or null. */
 export function entry(vocab: Vocab | null | undefined, code: string | null | undefined): Entry | null {
   if (!vocab || !code) return null;
   const c = code.trim().toUpperCase();
   if (vocab.help?.[c]) return { kind: 'marking', code: c, help: vocab.help[c] };
   const t = vocab.tetragraphs?.find(byCode(c));
-  if (t) return { kind: 'tetragraph', ...t }; // its code is c
+  if (t) return { kind: 'tetragraph', ...t };
   const g = vocab.trigraphs?.find(byCode(c));
   if (g) return { kind: 'trigraph', ...g };
   return null;
 }
 
-/** "§H.8 p145" (the engine's help citation) → the typed citation the chip reads. */
 export function citation(c: string | Citation | null | undefined, short?: string | null): Citation | null {
   if (typeof c !== 'string') return c ?? null;
   const m = c.match(/§(\S+)\s+p\.?\s*(\d+)/);
   return m ? { source: 'capco_2016', section: m[1] ?? '', page: Number(m[2]), short: short ?? undefined } : null;
 }
 
-/* ── C13 · citation chip ─────────────────────────────────────────────── */
 export function cite(c: Citation | null | undefined, host: Host = {}): HTMLAnchorElement | null {
   if (!c) return null;
   const a = el('a', 'mq-cite', `${c.source === 'capco_2016' ? 'CAPCO' : c.source} §${c.section} p${c.page}`);
@@ -99,20 +72,15 @@ function quote(c: Citation, host: Host): HTMLDivElement {
   const src = el('div', 'mq-src');
   src.append('The manual says · ', cite(c, host) ?? '');
   q.append(src);
-  // A citation without the manual's words still cites; it never quotes nothing.
   if (c.short) q.append(el('blockquote', 'mq-quote', `“${c.short}”`));
   return q;
 }
 
-/* ── tier 1 ──────────────────────────────────────────────────────────── */
-/** Whether a code has a tier-1 tooltip: a group or country, or a marking with authored text. */
 export const hasTip = (vocab: Vocab | null | undefined, code: string): boolean => {
   const e = entry(vocab, code);
   return !!e && (e.kind !== 'marking' || !!e.help.plain);
 };
 
-/** Tier 1: the authored plain line and how it's written, or a group's members.
- *  Never a quote. Null when the vocabulary has nothing authored to say. */
 export function tip(code: string | undefined, vocab: Vocab): HTMLDivElement | null {
   const e = entry(vocab, code);
   if (!e) return null;
@@ -137,11 +105,9 @@ export function tip(code: string | undefined, vocab: Vocab): HTMLDivElement | nu
   return t;
 }
 
-/* ── tier 2 ──────────────────────────────────────────────────────────── */
-/** Tier 2 for a token: plain first, then tips, then the manual's one line, quoted and cited. */
 export function explain(code: string, vocab: Vocab, host: Host = {}): HTMLDivElement | null {
   const e = entry(vocab, code);
-  if (e?.kind !== 'marking') return null; // countries and groups are tier 1 only
+  if (e?.kind !== 'marking') return null;
   const h = e.help,
     c = citation(h.citation, h.short);
   const p = el('div', 'mq-pop');
@@ -169,8 +135,6 @@ export function explain(code: string, vocab: Vocab, host: Host = {}): HTMLDivEle
   return p;
 }
 
-/** Tier 2 for a finding: the rule in plain words, the manual's sentence, the
- *  citation with a way in, and only then what overriding costs, if it can be. */
 export function why(f: FindingView, host: Host = {}, rung: Rung | null = null): HTMLDivElement {
   const p = el('div', 'mq-pop');
   p.setAttribute('role', 'dialog');
@@ -184,7 +148,6 @@ export function why(f: FindingView, host: Host = {}, rung: Rung | null = null): 
     p.append(quote(c, host));
     p.append(button('ghost', 'Read the section', () => host.onHelp?.({ kind: 'section', citation: c })));
   }
-  // The ISM caveat, when present, must show.
   if (f.says.caveat) p.append(el('p', 'mq-p', f.says.caveat));
   if (rung === 'advisory' && f.outcome?.kind === 'chosen_over' && f.outcome.readings?.length) {
     p.append(
@@ -201,10 +164,7 @@ export function why(f: FindingView, host: Host = {}, rung: Rung | null = null): 
     !answered(f) &&
     !f.overridden
   ) {
-    // Only Marque's own fix can be overridden: never a person's answer, and never a mark nobody wrote.
     const k = el('div', 'mq-keep');
-    // Recorded once: the popover closes first, so the button can't record it again
-    // and focus is back in the pane before it redraws.
     k.append(
       button('ghost', 'Keep it as written', () => {
         p.dispatchEvent(new Event('mq-close', { bubbles: true }));
@@ -217,18 +177,13 @@ export function why(f: FindingView, host: Host = {}, rung: Rung | null = null): 
   return p;
 }
 
-/* ── tier 3 ──────────────────────────────────────────────────────────── */
 const flat = (t: string): string => t.replace(/\s+/g, ' ').trim();
 
-/** The manual's markdown, rendered without a library: headings, lists,
- *  paragraphs, **bold** and *italic*, and page labels kept so a printed
- *  manual and this view agree. */
 function manualBlocks(text: string): HTMLElement[] {
   const out: HTMLElement[] = [];
   let para: HTMLParagraphElement | null = null,
     list: HTMLUListElement | null = null;
   const inline = (node: HTMLElement, s: string): void => {
-    // The manual's tables carry <b> and <br>; built as nodes, never parsed as HTML.
     for (const part of flat(s).split(/(<b>.*?<\/b>|<br\s*\/?>|\*\*[^*]+\*\*|\*[^*]+\*)/)) {
       if (!part) continue;
       if (part.startsWith('<br')) node.append(el('br'));
@@ -267,7 +222,7 @@ function manualBlocks(text: string): HTMLElement[] {
         .replace(/^\||\|$/g, '')
         .split('|')
         .map((c) => c.trim());
-      if (cells.every((c) => /^[-:]*$/.test(c))) continue; // the rule under the header, or an empty header
+      if (cells.every((c) => /^[-:]*$/.test(c))) continue;
       if (!table) {
         table = el('table');
         out.push(table);
@@ -310,14 +265,13 @@ function manualBlocks(text: string): HTMLElement[] {
   return out;
 }
 
-/** Wrap [start, end) of a block's text in <mark>, across its inline nodes. */
 function highlight(block: Node, start: number, end: number): void {
   const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
   const texts: Text[] = [];
   for (let n; (n = walk.nextNode());) texts.push(n as Text);
   let at = 0;
   for (const t of texts) {
-    const len = t.length; // splitText shortens t
+    const len = t.length;
     const a = Math.max(start, at),
       b = Math.min(end, at + len);
     if (a < b) {
@@ -331,8 +285,6 @@ function highlight(block: Node, start: number, end: number): void {
   }
 }
 
-/** Tier 3: the cited section, landing on the quoted sentence, highlighted.
- *  `plain` is Marque's reading, shown first so nobody starts from the manual. */
 export function passage(
   c: Citation,
   manual: Manual | null | undefined,
@@ -345,10 +297,10 @@ export function passage(
   w.setAttribute('aria-label', `CAPCO-2016 §${c.section}`);
   const head = el('div', 'mq-window-head');
   const pages = s ? (s.pages[0] === s.pages[1] ? `p${s.pages[0]}` : `p${s.pages[0]}–${s.pages[1]}`) : `p${c.page}`;
-  head.append(el('h3', 'mq-src', `CAPCO-2016 · §${c.section}${s ? ` · ${s.title}` : ''} · ${pages}`)); // the manual's own headings follow as h4
+  head.append(el('h3', 'mq-src', `CAPCO-2016 · §${c.section}${s ? ` · ${s.title}` : ''} · ${pages}`));
   head.append(button('ghost', 'Close', () => host.onClose?.()));
   const body = el('div', 'mq-window-body');
-  body.tabIndex = 0; // it scrolls; a keyboard has to be able to scroll it
+  body.tabIndex = 0;
   w.append(head, body);
   if (plain) {
     const r = el('div', 'mq-txt');
@@ -362,8 +314,6 @@ export function passage(
   const doc = el('div', 'mq-manual');
   doc.append(...manualBlocks(s.text));
   body.append(doc);
-  // Land on the quote: each fragment between ellipses, wherever it sits.
-  // Matched against the rendered text, so the quote loses the same markup the manual does.
   const bare = (t: string): string =>
     flat(t.replace(/<br\s*\/?>|<\/?b>/g, '').replace(/\*\*([^*]+)\*\*|\*([^*]+)\*/g, '$1$2'));
   const frags = (c.short || '').split('…').map(bare).filter(Boolean);
@@ -376,7 +326,6 @@ export function passage(
         highlight(b, i, i + fr.length);
         break;
       }
-      // A fragment that runs across list items: mark each item it covers whole.
       if (t.length > 20 && fr.includes(flat(t))) highlight(b, 0, t.length);
     }
   }
@@ -384,22 +333,20 @@ export function passage(
   return w;
 }
 
-/* ── C13 · vocabulary lookup ─────────────────────────────────────────── */
 function distance(a: string, b: string): number {
-  if (Math.abs(a.length - b.length) > 2) return 3; // only 2 or less is used: a long paste never builds the matrix
+  if (Math.abs(a.length - b.length) > 2) return 3;
   const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
-  const at = (i: number, j: number): number => d[i]![j]!; // inside the matrix by construction
+  const at = (i: number, j: number): number => d[i]![j]!;
   for (let j = 1; j <= b.length; j++) d[0]![j] = j;
   for (let i = 1; i <= a.length; i++)
     for (let j = 1; j <= b.length; j++) {
       d[i]![j] = Math.min(at(i - 1, j) + 1, at(i, j - 1) + 1, at(i - 1, j - 1) + (a[i - 1] === b[j - 1] ? 0 : 1));
       if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
-        d[i]![j] = Math.min(at(i, j), at(i - 2, j - 2) + 1); // a swap is one slip
+        d[i]![j] = Math.min(at(i, j), at(i - 2, j - 2) + 1);
     }
   return at(a.length, b.length);
 }
 
-/** What a lookup returns. A miss is an answer: it points at a real code. */
 export function answer(q: string | null | undefined, vocab: Vocab): Answer | null {
   const query = (q || '').trim();
   if (!query) return null;
@@ -455,7 +402,6 @@ function chips(list: Named[], host: Host): HTMLDivElement {
   return c;
 }
 
-/** Render one answer as the lookup's result card. */
 export function result(a: Answer, vocab: Vocab, host: Host = {}): HTMLDivElement {
   const r = el('div', 'mq-result');
   const row = (k: string, v: Node | string): void => {
@@ -514,7 +460,6 @@ export function result(a: Answer, vocab: Vocab, host: Host = {}): HTMLDivElement
   return r;
 }
 
-/** The lookup: a field and its answer. Read-only; nothing here changes the document. */
 export function lookup(vocab: Vocab, host: Host = {}, initial = ''): HTMLDivElement {
   const v = el('div', 'mq-vocab');
   const f = el('div', 'mq-field');
@@ -551,8 +496,6 @@ export function lookup(vocab: Vocab, host: Host = {}, initial = ''): HTMLDivElem
   return v;
 }
 
-/* ── float · popover and window behavior ────────────────────────────── */
-/** An open overlay: how to close it, what it shows, and which kind it is. */
 interface Open {
   close: () => void;
   content: HTMLElement;
@@ -567,13 +510,6 @@ function onEsc(e: KeyboardEvent): void {
   stack[stack.length - 1]?.close();
 }
 
-/**
- * Show `content` beside `anchor`. kind 'pop' sits below its anchor and
- * closes on a click outside; kind 'window' sits beside the pane and stays
- * open while the person works. Neither is modal. Returns close().
- */
-/** Put a fixed overlay at viewport `x`, `y`. A `.mq` root is a container, and a
- *  container holds its fixed children, so their origin is measured, not assumed. */
 function place(n: HTMLElement, x: number, y: number): void {
   n.style.left = n.style.top = '0px';
   const o = n.getBoundingClientRect();
@@ -581,9 +517,7 @@ function place(n: HTMLElement, x: number, y: number): void {
   n.style.top = `${y - o.top}px`;
 }
 
-/** Close every overlay inside `node`, through its own close path: a mount being destroyed takes its overlays with it. */
 export function closeWithin(node: Node, { windows = true }: { windows?: boolean } = {}): void {
-  // A window (the manual, a lookup) isn't tied to a finding: a redraw leaves it open with `windows: false`.
   for (const e of [...stack].reverse()) if (node.contains(e.content) && (windows || e.kind !== 'window')) e.close();
 }
 
@@ -592,10 +526,9 @@ export function float(
   anchor: Element | null | undefined,
   { kind = 'pop', onClose }: { kind?: FloatKind; onClose?: () => void } = {},
 ): () => void {
-  // The pane's own mount first, so its overlays go when it does; then the kit root.
   const root = anchor?.closest('.mq-mount, .mq') || document.querySelector('.mq') || document.body;
   content.classList.add('mq-float', kind);
-  if (!content.hasAttribute('role')) content.setAttribute('role', 'dialog'); // non-modal: no aria-modal
+  if (!content.hasAttribute('role')) content.setAttribute('role', 'dialog');
   root.append(content);
   const r = anchor?.getBoundingClientRect();
   const vw = document.documentElement.clientWidth;
@@ -606,7 +539,6 @@ export function float(
       Math.min(r.bottom + 6, innerHeight - content.offsetHeight - 8),
     );
   } else {
-    // Beside the pane where there's room; over the page where there isn't. Never over the pane.
     const pane = (anchor?.closest('.mq-pane') || root.querySelector('.mq-pane'))?.getBoundingClientRect();
     const need = content.offsetWidth + 32;
     const x =
@@ -622,7 +554,7 @@ export function float(
     if (!content.contains(e.target as Node | null) && e.target !== anchor) close();
   };
   const entry: Open = { close, content, kind };
-  content.addEventListener('mq-close', close); // content asks to close itself after an act
+  content.addEventListener('mq-close', close);
   function close(): void {
     const i = stack.indexOf(entry);
     if (i < 0) return;
@@ -638,7 +570,6 @@ export function float(
     document.addEventListener('keydown', onEsc, true);
     escBound = true;
   }
-  // Not if it closed before the timer ran: the listener would outlive it.
   if (kind === 'pop')
     setTimeout(() => {
       if (stack.includes(entry)) document.addEventListener('pointerdown', outside, true);
@@ -649,19 +580,10 @@ export function float(
   return close;
 }
 
-/* ── tier-1 behavior ────────────────────────────────────────────────── */
-/**
- * Tooltips on every help token (.mq-tok) under `root`: hover opens after
- * 300ms, focus opens at once, below the token and never over the marking.
- * Escape or moving away closes it. Enter asks the host for tier 2
- * (host.onHelp({ kind: 'token', code, anchor })). Delegated, so it survives
- * redraws. Returns a function that detaches it.
- */
 export function tips(root: HTMLElement, vocab: Vocab, host: Host = {}): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined,
     shown: { tok: HTMLElement; t: HTMLElement } | null = null;
   const id = `mq-tip-${Math.random().toString(36).slice(2, 8)}`;
-  // Hoverable (WCAG 1.4.13): leaving the token gives the pointer a moment to reach the tip, and the tip keeps itself open.
   let leaving: ReturnType<typeof setTimeout> | undefined;
   const stay = () => clearTimeout(leaving);
   const leave = () => {
@@ -679,16 +601,14 @@ export function tips(root: HTMLElement, vocab: Vocab, host: Host = {}): () => vo
   };
   const show = (tok: HTMLElement): void => {
     hide();
-    if (!root.contains(tok)) return; // redrawn while the tip waited: nothing to point at
+    if (!root.contains(tok)) return;
     const t = tip(tok.dataset.help, vocab);
     if (!t) return;
     t.id = id;
     t.classList.add('mq-float');
-    // Inside the token's landmark, so a screen reader finds it where the token is.
     (tok.closest('[role=dialog], main, aside, section') || tok.closest('.mq') || document.body).append(t);
     const r = tok.closest('.mq-mark')?.getBoundingClientRect() || tok.getBoundingClientRect();
     const vw = document.documentElement.clientWidth;
-    // Below the marking, or above it when there's no room below.
     const vh = document.documentElement.clientHeight;
     place(
       t,
@@ -700,7 +620,6 @@ export function tips(root: HTMLElement, vocab: Vocab, host: Host = {}): () => vo
     tok.setAttribute('aria-describedby', id);
     shown = { tok, t };
   };
-  // Only a marking's code opens a dialog; a country or group keeps to its tooltip. Said before it's reached.
   const popup = (t: HTMLElement | null): HTMLElement | null => {
     if (t && entry(vocab, t.dataset.help)?.kind === 'marking') t.setAttribute('aria-haspopup', 'dialog');
     return t;
@@ -736,15 +655,13 @@ export function tips(root: HTMLElement, vocab: Vocab, host: Host = {}): () => vo
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       deeper(t);
-    } // a button takes both
+    }
   };
-  // Countries and groups are tier 1 only: activating one keeps its tooltip rather than asking for nothing.
   const deeper = (t: HTMLElement): void => {
     if (entry(vocab, t.dataset.help)?.kind !== 'marking') return show(t);
     hide();
     host.onHelp?.({ kind: 'token', code: t.dataset.help ?? '', anchor: t });
   };
-  // A token inside a reading's label opens help, never picks the reading.
   const click = (e: Event): void => {
     const t = tokOf(e);
     if (t) {

@@ -1,11 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Knitli Inc.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/**
- * As much of Word as the pane uses, over plain strings. It checks our half: what is asked of Word, in what order.
- * It says nothing about how Word itself behaves.
- */
-
 interface Para {
   text: string;
 }
@@ -14,7 +9,6 @@ export type FakeSection = Partial<Record<Kind, string[]>> & { firstPage?: string
 
 export class FakeWord {
   sections: Record<Kind, Para[]>[];
-  /** The body paragraph the cursor is in. */
   cursor = 0;
   selected: string | null = null;
   writes = 0;
@@ -43,7 +37,6 @@ export class FakeWord {
     this.listeners.forEach((l) => l());
   }
 
-  /** Put this in place of Word and Office. */
   install(to: Record<string, unknown>): void {
     to.Word = { run: <T>(f: (ctx: unknown) => Promise<T>): Promise<T> => f(this.context()) };
     to.Office = {
@@ -80,7 +73,6 @@ export class FakeWord {
         if (what.length > 255) throw new Error('Word: the search text is too long');
         const items = [];
         for (let k = p.text.indexOf(what); k >= 0; k = p.text.indexOf(what, k + what.length)) {
-          // Word keeps a found place right while the text before it changes.
           const fromEnd = p.text.length - k;
           items.push(range(p, () => p.text.length - fromEnd, what.length));
         }
@@ -126,7 +118,6 @@ export class FakeWord {
     return {
       sync: () => Promise.resolve(),
       document: {
-        // Asked for again, a document says what it says now.
         get sections() {
           return load({ items: sections() });
         },

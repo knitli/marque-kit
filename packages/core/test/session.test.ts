@@ -10,7 +10,6 @@ import { tape } from './engine-tape.ts';
 const CAB = 'Classified By: J. Doe, Analyst\nDerived From: Example Guide, dated 20200101\nDeclassify On: 20450101';
 const PAGE = `SECRET//NOFORN\n\n(S//NF) One.\n\n(S//NF/REL TO USA, GBR) Two.\n\n${CAB}\n\nSECRET//NOFORN\n`;
 
-/** A document a person goes on typing in: `during` runs while the engine is working. */
 async function open(name: string, text = PAGE) {
   const said = await tape(name);
   const h = {
@@ -102,7 +101,6 @@ void test('an act taken back while the host is still writing it is written next'
   h.writing = () => session.append({ requestId: newActRequestId(), id, act: 'changed', value: null });
   await session.check();
   assert.match(h.text, /\(S\/\/NF\) Two\./);
-  // The correction is in, and taking it back is not: nothing says it is written, and the document waits for it.
   assert.deepEqual(view().document.pending, [id]);
   assert.equal(ready(), false);
   const [applied, back] = session.state.log.map(writeToken);

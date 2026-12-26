@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: 2026 Knitli Inc.
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+from __future__ import annotations
+
+from languages import Comment
+
+OPENERS = ("{", "[", "(", ":")
+CLOSERS = ("}", "]", ")")
+NEVER_JOINS = "()[]{},;"
+
+
+def _blank(line: str) -> bool:
+    return not line.strip()
+
+
+def _ends_a_statement(src: str, c: Comment) -> bool:
+    if c.lang != "script" or not set("\n\r\u2028\u2029") & set(src[c.start:c.end]):
+        return False
+    before = src[src.rfind("\n", 0, c.start) + 1:c.start]
+    after = src[c.end:].split("\n", 1)[0]
+    return not _blank(before) and not _blank(after)
+
+
+def _joins(before: str, after: str, lang: str) -> bool:
+    if not before.strip() or not after.strip() or lang == "markup":
+        return False
+    if lang == "css":
+        return all(c.isalnum() or c in "_-" for c in (before, after))
+    return before not in NEVER_JOINS and after not in NEVER_JOINS
+
+
+def _trimmed(text: str) -> str:
+    kept = text.rstrip()
+    slashes = len(kept) - len(kept.rstrip("\\"))
+    return text[: len(kept) + slashes % 2]
+
+
+def without(src: str, bad: list[Comment]) -> str:
+    gone = "\0"
+    out, at = [], 0
+    for c in sorted(bad, key=lambda c: (c.start, -c.end)):
+        if c.start < at:
+            continue
+        out.append(src[at:c.start])
+        if c.leaves:
+            out.append(c.leaves if c.leaves.strip() else gone + c.leaves)
+        elif _ends_a_statement(src, c):
+            out.append(gone + "\n")
+        elif src[c.start - 1:c.start] == " " == src[c.end:c.end + 1]:
+            out.append(gone)
+            at = c.end + 1
+            continue
+        else:
+            joins = _joins(src[c.start - 1:c.start], src[c.end:c.end + 1], c.lang)
+            out.append(gone + (" " if joins else ""))
+        at = c.end
+    out.append(src[at:])
+    lines = "".join(out).split("\n")
+    kept: list[str] = []
+    dropped = False
+    for line in lines:
+        if gone in line:
+            text = line.replace(gone, "")
+            if _blank(text):
+                dropped = True
+                continue
+            head, _, tail = line.rpartition(gone)
+            line = head.replace(gone, "") + tail if tail.strip() else _trimmed(head.replace(gone, ""))
+        elif dropped and _blank(line):
+            if not kept or _blank(kept[-1]) or kept[-1].rstrip().endswith(OPENERS):
+                continue
+        elif dropped:
+            if line.lstrip().startswith(CLOSERS):
+                while kept and _blank(kept[-1]):
+                    kept.pop()
+            dropped = False
+        kept.append(line)
+    if dropped:
+        while kept and _blank(kept[-1]):
+            kept.pop()
+        kept.append("")
+    return "\n".join(kept)

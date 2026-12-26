@@ -4,11 +4,6 @@
 
 /// <reference types="office-js" />
 
-/**
- * The pane on the open Word document: Marque reads it, the person decides, and only what they agreed to is written.
- * The pane follows the cursor (MD-0008). Nothing leaves Word, and the person's answers last as long as the pane does.
- */
-
 import type { EngineCalls } from '@knitli/marque-kit-core/engine';
 import { button, el } from '@knitli/marque-kit/marking';
 import { mountReview, type MountedReview } from '@knitli/marque-kit/review';
@@ -73,7 +68,6 @@ export function mountLive(root: HTMLElement, calls: EngineCalls, openSample: () 
     ];
     const empty = !textOf(parts).trim();
     body.hidden = empty;
-    // Said again only when it changes, so a screen reader isn't told the same thing after every check.
     const key = JSON.stringify([said, empty]);
     if (notes.dataset.said === key) return;
     notes.dataset.said = key;
@@ -89,7 +83,6 @@ export function mountLive(root: HTMLElement, calls: EngineCalls, openSample: () 
       );
   }
 
-  // Word says when the cursor moves, which it does as a person types. Wait for a pause, then look.
   let soon: ReturnType<typeof setTimeout> | undefined;
   const moved = (): void => {
     clearTimeout(soon);

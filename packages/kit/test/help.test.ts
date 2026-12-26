@@ -2,9 +2,6 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The pure half of src/help.js against the vocabulary fixture, and every
-// citation the memo uses against the manual slices.
-// `node test/help.test.js`
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { entry, answer, citation, hasTip, type Answer } from '../src/help.ts';
@@ -15,13 +12,11 @@ const load = <T>(f: string): T =>
 const vocab = load<Vocab>('memo.vocab.json'),
   manual = load<Manual>('memo.manual.json'),
   memo = load<Doc>('memo.findings.json');
-/** The answer, as the kind the test expects: anything else fails here. */
 const as = <K extends Answer['kind']>(a: Answer | null, kind: K): Extract<Answer, { kind: K }> => {
   assert.equal(a?.kind, kind);
   return a as Extract<Answer, { kind: K }>;
 };
 
-// Tier 1 exists only where there is something authored or registered to say.
 assert.ok(hasTip(vocab, 'NF'));
 assert.ok(hasTip(vocab, 'FVEY'));
 assert.ok(hasTip(vocab, 'GBR'));
@@ -31,7 +26,6 @@ assert.ok(!hasTip(vocab, 'REL TO'), 'no help entry for REL TO yet');
 assert.deepEqual(citation('§H.8 p145', 'q'), { source: 'capco_2016', section: 'H.8', page: 145, short: 'q' });
 assert.equal(entry(vocab, 'nf')?.kind, 'marking');
 
-// Lookup: a group, a country, a marking, and misses that point somewhere.
 const fvey = as(answer('FVEY', vocab), 'tetragraph');
 assert.deepEqual(fvey.members.map((m) => m.code).sort(), ['AUS', 'CAN', 'GBR', 'NZL', 'USA']);
 assert.ok(
@@ -46,7 +40,6 @@ const far = as(answer('Switzerland', vocab), 'miss');
 assert.ok(Array.isArray(far.nearest), 'a miss always says where to go, even if only to examples');
 assert.equal(answer('  ', vocab), null);
 
-// Every quote the memo shows lands in the section the manual view will open.
 const flat = (t: string): string =>
   t
     .replace(/(^|\n)\s*-\s+/g, '$1')

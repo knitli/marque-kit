@@ -1,24 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Knitli Inc.
 #
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Extract the help and vocabulary fixtures from an engine checkout.
-
-    python3 fixtures/extract.py <engine-checkout> <ism-ismcat data/ISMCAT dir>
-
-Writes fixtures/memo.vocab.json (shaped like the engine's vocab JSON, the
-engine's vocabulary source) and fixtures/memo.manual.json (the CAPCO-2016
-sections the memo cites, sliced by page). Every citation quote the memo
-and the help entries use is checked against its slice; a quote that can't
-be found fails the run. Not a build step: run it by hand when the engine's
-data moves, and review the diff.
-"""
 import csv, json, re, sys, tomllib, xml.etree.ElementTree as ET
 from pathlib import Path
 
 dev, ismcat = Path(sys.argv[1]), Path(sys.argv[2])
 here = Path(__file__).parent
 
-# ── vocabulary ──────────────────────────────────────────────────────────
 def read_csv(name):
     with open(ismcat / 'CVE/ISMCAT' / name, encoding='utf-8-sig') as f:
         return [r for r in csv.DictReader(f) if not r['DeprecationDate']]
@@ -26,7 +14,6 @@ def read_csv(name):
 tetra_codes = {r['Value'] for r in read_csv('CVEnumISMCATTetragraph.csv')}
 relto = read_csv('CVEnumISMCATRelTo.csv')
 names = {r['Value']: r['Description'] for r in relto}
-# A three-letter group (NSG) is a tetragraph-list value, not a country.
 trigraphs = [{'code': r['Value'], 'name': r['Description']} for r in relto if re.fullmatch(r'[A-Z]{3}', r['Value']) and r['Value'] not in tetra_codes]
 
 ns = {'ism': 'urn:us:gov:ic:ism'}
@@ -40,7 +27,6 @@ for t in ET.parse(ismcat / 'Taxonomy/ISMCAT/TetragraphTaxonomyDenormalized.xml')
     members = [c.text for c in t.iter() if c.tag.endswith('Country')]
     tetragraphs.append({'code': tok, 'name': names.get(tok), 'decomposable': t.get('decomposable') == 'Yes', 'members': members})
 
-# ── help, in the engine's HelpJson shape ────────────────────────────────
 anchors = tomllib.loads((dev / 'crates/capco/data/help_anchors.toml').read_text())
 help_ = {}
 for e in anchors['entry']:
@@ -53,13 +39,10 @@ for e in anchors['entry']:
         'sponsor': sponsor or None, 'policy_basis': basis or None,
     }
 
-# ── the manual, sliced by page ──────────────────────────────────────────
 lines = (dev / 'crates/capco/docs/CAPCO-2016.md').read_text().split('\n')
 begin = {int(m.group(1)): i for i, l in enumerate(lines) if (m := re.match(r'\s*begin page (\d+)\b', l))}
 end = {int(m.group(1)): i for i, l in enumerate(lines) if (m := re.match(r'\s*end page (\d+)\b', l))}
 
-# Section, title and page range, from CAPCO-2016_citation_index.yml; the NOFORN
-# node there runs to p168, past PROPIN, so its range is the pages it occupies.
 SLICES = [
     ('C', 'Portion marks', 25, 26),
     ('E.2', 'Derivative classification authority', 32, 32),
@@ -69,8 +52,7 @@ SLICES = [
 ]
 sections = [{'section': s, 'title': t, 'pages': [a, b], 'text': '\n'.join(lines[begin[a]:end[b] + 1])} for s, t, a, b in SLICES]
 
-# ── verify: every quote lands in its slice ─────────────────────────────
-flat = lambda t: re.sub(r'\s+', ' ', re.sub(r'[*_#]', '', re.sub(r'(?m)^\s*-\s+', '', t))).strip()  # list bullets and emphasis aren't words
+flat = lambda t: re.sub(r'\s+', ' ', re.sub(r'[*_#]', '', re.sub(r'(?m)^\s*-\s+', '', t))).strip()
 def lands(section, page, short):
     s = next((x for x in sections if x['section'] == section and x['pages'][0] <= page <= x['pages'][1]), None)
     if not s:
@@ -81,7 +63,7 @@ findings = json.loads((here / 'memo.findings.json').read_text())
 cites = [c for f in findings['findings'] + findings['document']['artifacts'] for c in
          [f['says'].get('citation')] + [d.get('citation') for d in f.get('derivation', [])] if c]
 bad = [c for c in cites if not lands(c['section'], c['page'], c['short'])]
-for code in ('NF',):  # the memo's help tokens that have an entry
+for code in ('NF',):
     m = re.match(r'§(\S+) p(\d+)', help_[code]['citation'])
     if not lands(m.group(1), int(m.group(2)), help_[code]['short']):
         bad.append(help_[code])

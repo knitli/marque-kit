@@ -2,15 +2,6 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/**
- * From the engine's spans to Word's paragraphs. The engine reads the document as
- * its paragraphs joined by "\n" and answers in UTF-8 byte offsets into that text.
- * Word can't make a range from an offset; it finds text by search. So a span is
- * given back as its paragraph, the text it covers, and which occurrence of that
- * text in the paragraph it is.
- */
-
-/** A span in Word's terms. `text` is '' for a place with nothing written, such as a missing portion mark. */
 export interface Place {
   paragraph: number;
   text: string;
@@ -19,8 +10,6 @@ export interface Place {
 
 const bytes = (s: string): number => new TextEncoder().encode(s).length;
 
-/** The place a byte span [start, end) of `paragraphs.join('\n')` covers, or null when
- *  it isn't inside one paragraph or doesn't fall on a character boundary. */
 export function locate(paragraphs: string[], [start, end]: [number, number]): Place | null {
   let at = 0;
   for (const [i, p] of paragraphs.entries()) {
@@ -35,15 +24,14 @@ export function locate(paragraphs: string[], [start, end]: [number, number]): Pl
         for (let k = p.indexOf(text); text && k !== -1 && k < from; k = p.indexOf(text, k + 1)) nth++;
         return { paragraph: i, text, nth };
       } catch {
-        return null; // a span that splits a character is not one the engine sent
+        return null;
       }
     }
-    at += n + 1; // the "\n" between paragraphs
+    at += n + 1;
   }
   return null;
 }
 
-/** The paragraph a byte offset falls in, or -1. */
 export function paragraphAt(paragraphs: string[], offset: number): number {
   let at = 0;
   for (const [i, p] of paragraphs.entries()) {
@@ -54,9 +42,6 @@ export function paragraphAt(paragraphs: string[], offset: number): number {
   return -1;
 }
 
-/** What a host does with the fixes Marque wrote (applied, or the safe reading chosen over the
- *  author's): it writes them. The text after, and each span of the text before moved to where it
- *  now falls. A span that was rewritten covers what was written in its place. */
 export function written(
   text: string,
   fixes: { span: [number, number]; result: string }[],

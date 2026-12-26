@@ -2,8 +2,6 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The decided rules (docs/maintainer-decisions/) as they reach the DOM, on the memo.
-// `pnpm test` (vp test, happy-dom)
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vite-plus/test';
@@ -34,7 +32,6 @@ import type {
   State,
 } from '@knitli/marque-kit-core/types';
 
-// By path: under happy-dom, URL is the page's, and won't open a file.
 const memo = withChoices(
   JSON.parse(readFileSync(join(import.meta.dirname, '../../../../fixtures/memo.findings.json'), 'utf8')) as Doc,
 );
@@ -269,7 +266,6 @@ describe('ordinary lint transformation receipts', () => {
 
 describe('the pane follows the cursor (MD-0008)', () => {
   test('update({ open }) opens that card and leaves focus in the document; null closes it', async () => {
-    // happy-dom lays nothing out: give the pane and its parent room for a card (the kit's floor is 240px).
     const box = document.createElement('div'),
       root = document.createElement('div');
     for (const n of [box, root]) Object.defineProperty(n, 'clientWidth', { value: 360 });
@@ -301,7 +297,6 @@ describe('a free answer and "Not my call" are always there', () => {
       const c = card(x, { moment, onAct: () => {} });
       expect(c.querySelector('form.mq-ask input[type=text]')).toBeTruthy();
       expect(buttons(c)).toContain('Not my call');
-      // Blocking is the same card with defer removed.
       expect(buttons(c).includes('Ask me at finalize')).toBe(rung(x, moment) !== 'blocking');
     });
 });
@@ -629,7 +624,6 @@ describe('no internal id reaches a person', () => {
       'Not my call',
     ]);
 
-    // A question always takes a typed answer and "Not my call"; a card with one required text asks nothing.
     const question = cards(writing)[3]!;
     const press = (label: string) =>
       [...question.querySelectorAll('button')].find((b) => b.textContent === label)!.click();
@@ -839,7 +833,6 @@ describe('the undo window (MD-0023)', () => {
     await answer();
     expect(strip(root)?.textContent).toContain('Answered');
     expect(buttons(strip(root)!)).toEqual(['Undo']);
-    // ¶3 was all Action required held while editing: its section went with it, so the strip stands where it was.
     const top = () => strip(root)!.parentElement!.nextElementSibling;
     expect(top()?.matches('.mq-section.can')).toBe(true);
     p.update({ moment: 'editing' });
@@ -1006,7 +999,6 @@ describe('the undo window (MD-0023)', () => {
     p.host.onAct?.(art('a-banner'), 'answered', { apply: true });
     await flushAppend();
     expect(root.querySelector('.mq-undo[data-undo="a-banner"]')?.textContent).toContain('Will be applied');
-    // A simulated host re-lint after apply removes the temporary strip.
     p.update({ doc: memo });
     expect(root.querySelector('.mq-undo[data-undo="a-banner"]')).toBeNull();
     p.host.onAct?.(art('a-cab'), 'answered', { fields: { derived_from: 'Memo 12' } });
@@ -1163,9 +1155,6 @@ describe('host-acknowledged append', () => {
       },
     });
 
-    // Drive the same mounted action route as the visible controls with the
-    // raw14 subject/action/binding. The fixture's raw sequence is null; the
-    // host, not the pane, owns checked allocation.
     p.host.onAct?.({ ...f(P3), id: rawId(rawAct) }, 'answered', null);
     await flushAppend();
 
@@ -1635,8 +1624,7 @@ describe('History (MD-0028)', () => {
     const [cab, p3, p2] = rows();
     expect(buttons(cab!)).toEqual([]);
     expect(buttons(p3!)).toEqual(['Take back']);
-    expect(p3!.querySelector('.mq-mark')).toBeNull(); // No current historical disclosure for the answer.
-    // An override stays listed, and can be taken back: Marque's fix goes in after all.
+    expect(p3!.querySelector('.mq-mark')).toBeNull();
     expect(p2!.textContent).toContain('Kept as written');
     expect(buttons(p2!)).toEqual(['Take back']);
     done();
@@ -1661,7 +1649,6 @@ describe('History (MD-0028)', () => {
   test('a routing act has nothing to take back; a host-confirmed answer still does', async () => {
     const { p, act, answer, tab, rows, done } = setup();
     await answer();
-    // A simulated host re-lint settles ¶3 on the reading chosen.
     const result = f(P3).outcome!.readings![0]!.result!;
     const settled = {
       ...f(P3),

@@ -56,6 +56,8 @@ A manual run (`workflow_dispatch`) is a dry run of every package: it checks, tes
 3. **Let Actions open PRs**: repo → Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests". Release-please needs it.
 4. Confirm there is **no `NPM_TOKEN` secret**. Trusted publishing exchanges the job's OIDC token (`id-token: write`); a static token defeats the point.
 
+Trusted publishing is bound to three names: the workflow file `publish.yml`, this repository, and the `npm-publish` environment. Renaming any of them breaks publishing until the trusted publisher on npmjs.com is updated to match. Keep release-please in `publish.yml` too: a tag or release made with `GITHUB_TOKEN` starts no other workflow, so a separate release workflow could never start the publish.
+
 The release PR is opened with `GITHUB_TOKEN`, so CI does not run on it by itself. The publish run checks, tests and builds again before anything is published. To get CI on the release PR, give release-please a GitHub App token instead.
 
 ## Adding a package

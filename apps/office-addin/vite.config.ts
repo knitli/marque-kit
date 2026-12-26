@@ -10,15 +10,11 @@ import { defaultClientConditions } from 'vite';
 import { defineConfig } from 'vite-plus';
 import { engine } from '../../tools/engine/vite.ts';
 
-// Office loads a task pane over HTTPS only. office-addin-dev-certs puts a trusted localhost
-// certificate here; installing it is the developer's step (README), since it changes the keychain.
 const certs = join(homedir(), '.office-addin-dev-certs');
 const https = existsSync(join(certs, 'localhost.crt'))
   ? { cert: readFileSync(join(certs, 'localhost.crt')), key: readFileSync(join(certs, 'localhost.key')) }
   : undefined;
 
-// The pane runs inside Word, where its console is out of reach. In dev it posts what it logs to
-// /__log, and this appends it to .dev.log beside the config, one JSON line per call.
 const devLog: Plugin = {
   name: 'kit-dev-log',
   apply: 'serve',
@@ -36,9 +32,7 @@ const devLog: Plugin = {
 
 const config: UserConfig = defineConfig({
   plugins: [devLog, engine()],
-  // The kit and core resolve to their source, as in the demo and the tests.
   resolve: { conditions: ['source', ...defaultClientConditions] },
-  // manifest.xml names this origin; Word won't load the pane from another.
   server: { port: 3000, strictPort: true, ...(https && { https }) },
   build: { rollupOptions: { input: 'taskpane.html' } },
 });

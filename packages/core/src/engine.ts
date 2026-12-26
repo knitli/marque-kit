@@ -2,16 +2,6 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/**
- * The engine's answers as the kit's document. `review()` asks Marque's browser build about one text and turns what
- * it says into cards, questions, corrections and the finalize verdict. `write()` puts what the person agreed to into
- * the text. A host loops the two: review, show, act, write, review again.
- *
- * Nothing here judges a marking. Every sentence, correction, question and verdict is the engine's; this module joins
- * them into one card a marking, gives each card an id that survives an edit, and sends the person's answers back.
- * No DOM. Every offset is in UTF-8 bytes, as the engine's are.
- */
-
 import { hasUnpairedSurrogate } from './marking.ts';
 import {
   answersFor,
@@ -52,13 +42,11 @@ import type {
   State,
 } from './types.ts';
 
-/** Marque's browser build, or anything that answers the same two calls, such as a worker (`callOver`). */
 export interface EngineCalls {
   check(text: string, request: string): string | Promise<string>;
   proposals(text: string, request: string): string | Promise<string>;
 }
 
-/** The names the engine repeats in its verdict. Give a new `revision_id` whenever the text or the settings change. */
 export interface EngineDocument {
   chain_id: string;
   source_id: string;
@@ -67,7 +55,6 @@ export interface EngineDocument {
   viewer_id: string;
 }
 
-/** The settings the engine takes. The kit reads three of them; the rest go through as given. */
 export interface EngineSettings {
   icd710?: boolean;
   archival?: boolean;
@@ -76,7 +63,6 @@ export interface EngineSettings {
   [name: string]: unknown;
 }
 
-/** A text to write over `[start, end)` of the reviewed text, for the finding or artifact `id`. */
 export interface TextEdit {
   id: string;
   start: number;
@@ -84,7 +70,6 @@ export interface TextEdit {
   text: string;
 }
 
-/** An edit once it is in: where its text stands now, and what stood there before, so it can be taken back. */
 export interface WrittenEdit extends TextEdit {
   was: string;
 }
@@ -94,22 +79,15 @@ export interface ReviewRequest {
   document: EngineDocument;
   settings?: EngineSettings;
   state: State;
-  /** The last review of this document, so a card keeps its id and an answer its question. */
   previous?: Review | null;
-  /** What `write()` put in since that review. */
   written?: readonly WrittenEdit[];
-  /** The ids of which only a part went in. */
   partly?: readonly string[];
-  /** How many log lines the text takes in; the rest are still to be written. All of them when left out. */
   taken?: number;
 }
 
-/** `[start, end)` in UTF-8 bytes. */
 export type Span = { start: number; end: number };
-/** The foot of the first page: above its banner line when it has one there, else after its last words. */
 export type CabPlace = { at: number; above: boolean };
 
-/** One marking or place a card is about, kept so the next review can find it again. */
 interface Mark {
   id: string;
   key: string;
@@ -121,25 +99,16 @@ interface Mark {
 export interface Review {
   text: string;
   doc: Doc;
-  /** What the host is about to send, for `host.currentBasis`. Null when the text has since changed. */
   currentBasis: EvaluationBasis | null;
-  /** The tokens of the acts this review took in, for `host.confirmedWrites`. */
   confirmedWrites: string[];
-  /** How many log lines this review took in, for `update({ linted })`. */
   linted: number;
-  /** What applying each finding or artifact writes, by id. */
   edits: Record<string, TextEdit[]>;
-  /** Where a marking the person types for a question goes, by the question's id. An empty span is a place to insert. */
   places: Record<string, Span[]>;
-  /** Where an authority block goes when the person fills one in. */
   cab: CabPlace;
-  /** The ids whose edits Marque is sure of: a host may offer to put them all in at once. */
   sure: string[];
-  /** Kept for the next review. */
   marks: Mark[];
   next: number;
   written: WrittenEdit[];
-  /** The acts whose text is in the document, each with how many edits it made. */
   done: { id: string; token: string; edits: number }[];
 }
 
@@ -147,7 +116,6 @@ const MAX_BYTES = 64 * 1024 * 1024;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
-/** A text addressed by UTF-8 byte offsets. */
 class Bytes {
   readonly all: Uint8Array;
   constructor(text: string) {
@@ -162,13 +130,10 @@ const spanOf = (s: { start: string; end: string }): Span => ({ start: Number(s.s
 const within = (inner: Span, outer: Span): boolean => inner.start >= outer.start && inner.end <= outer.end;
 const overlaps = (a: Span, b: Span): boolean => a.start < b.end && b.start < a.end;
 
-/** At one place, a whole line goes in above, then what goes into the line there, then a change to that text. */
 const rank = (e: Span & { text: string }): number => (e.start < e.end ? 2 : e.text.endsWith('\n') ? 0 : 1);
-/** The order given is kept between two alike. */
 const inOrder = <T extends Span & { text: string }>(edits: readonly T[]): T[] =>
   edits.toSorted((a, b) => a.start - b.start || rank(a) - rank(b));
 
-/** Put edits into a text. One that overlaps an earlier one is left out, so `written` says what went in. */
 export function applyEdits(text: string, edits: readonly TextEdit[]): { text: string; written: WrittenEdit[] } {
   const bytes = new Bytes(text);
   const written: WrittenEdit[] = [];
@@ -191,11 +156,6 @@ export function applyEdits(text: string, edits: readonly TextEdit[]): { text: st
   return { text: out, written };
 }
 
-/**
- * Where a span of the last text stands in this one, or null when it was edited or can't be told. With the edits
- * that made the change the answer is exact; otherwise only what stands before the first difference or after the
- * last one is sure, and where whole lines came or went, only a place whose own line is still there.
- */
 function moves(from: Bytes, to: Bytes, written: readonly WrittenEdit[]): (s: Span) => Span | null {
   const edits = written
     .map((w) => ({ ...w, length: encoder.encode(w.was).length }))
@@ -224,7 +184,6 @@ function moves(from: Bytes, to: Bytes, written: readonly WrittenEdit[]): (s: Spa
   return (s) => {
     const later = s.start >= a.length - tail ? { start: s.start + shift, end: s.end + shift } : null;
     if (inLine) return s.end <= head ? s : later;
-    // Lines came or went, and two can start alike. A place holds only with the whole line after it.
     const rest = a.subarray(s.end).findIndex(breaks);
     const same = (rest < 0 ? a.length : s.end + rest) <= head ? s : null;
     return same && later && shift ? null : (same ?? later);
@@ -237,7 +196,6 @@ const BLOCKS: readonly Blocks[] = ['never', 'finalize', 'now'];
 const most = <T>(order: readonly T[], values: readonly T[]): T =>
   values.reduce((a, b) => (order.indexOf(b) > order.indexOf(a) ? b : a), order[0]!);
 
-/** What a row asks for once it joins a card. A row the engine gives no attention is still open until it is fixed. */
 const attention = (rows: readonly NativeMarkingFinding[]): { needs_person: NeedsPerson; blocks: Blocks } => ({
   needs_person: most(NEEDS, ['optional', ...rows.map((r) => r.attention?.needs_person ?? 'optional')]),
   blocks: most(BLOCKS, ['never', ...rows.map((r) => r.attention?.blocks ?? 'never')]),
@@ -245,7 +203,6 @@ const attention = (rows: readonly NativeMarkingFinding[]): { needs_person: Needs
 
 const sentences = (rows: readonly NativeMarkingFinding[]): string =>
   [...new Set(rows.map((r) => r.says.text))].join(' ');
-/** What a card made from these rows says, with the first passage of the manual that any of them rests on. */
 const said = (rows: readonly NativeMarkingFinding[], text = sentences(rows)): Says => {
   const citation = rows.find((r) => r.citation)?.citation;
   return { text, ...(citation ? { citation } : {}) };
@@ -256,17 +213,14 @@ const held = (rows: NativeMarkingFinding['asks']): string => {
   return items.every((i) => i.kind === 'owner') ? `information from ${list}` : `${list} information`;
 };
 
-/** What an answer means to the engine, carried on the reading the person picks. */
 type Asserts =
   | { says: 'holds' | 'drops'; at: string }
   | { says: 'present' | 'absent' }
   | { says: 'sign_off' }
   | { says: 'not_marking' };
 
-/** A question on its way to a card: the readings, and the row each one answers. */
 interface Question {
   finding: FindingView;
-  /** Where a typed marking goes. */
   places: Span[];
   rows: Map<string, NativeMarkingFinding>;
 }
@@ -297,10 +251,6 @@ const WITHHELD: Record<NonNullable<NativeProposals['withheld']>, string> = {
 };
 
 type AnyAnswer = NativeHoldAnswer | NativeUsInformationAnswer;
-/**
- * Whether the engine took exactly the answers it was sent, or with `some`, none but those. `placed` compares the
- * marking each is about too.
- */
 function sameAnswers(took: readonly AnyAnswer[], sent: readonly AnyAnswer[], placed: boolean, some = false): boolean {
   const left = [...sent];
   const same = (a: AnyAnswer, b: AnyAnswer): boolean =>
@@ -315,7 +265,6 @@ function sameAnswers(took: readonly AnyAnswer[], sent: readonly AnyAnswer[], pla
   return some || left.length === 0;
 }
 
-/** Whether a marking as the engine quotes it is this text. A hidden part has no letters, and stands for any. */
 function reads(quoted: NativeProposals['portions'][number]['marking']['marking'], text: string): boolean {
   const parts = quoted.layers.flatMap((l) => l.tokens.map((t) => (t.mask && !t.t ? null : t.t)));
   if (!parts.includes(null)) return parts.join('') === text;
@@ -323,18 +272,6 @@ function reads(quoted: NativeProposals['portions'][number]['marking']['marking']
   return new RegExp(`^${known.join('')}$`).test(text);
 }
 
-/**
- * Refuse a pair of replies unless both are about this request: this document and revision, these settings, these
- * answers and these bytes. A reply made for something else can look sound on its own, and its corrections would then be
- * written over the wrong text, or its verdict stand for an answer the engine never took.
- *
- * Four of the reply's lists (`repairs`, `authority`, `banner_edges` and a banner's `lines`) say nothing about what they
- * were made for. The portions and banners that came with them speak for the whole reply, so with none of those the
- * lists are refused too.
- *
- * Last, both must repeat the name this one request was given (`ask`). That covers what a reply does not say it was
- * made for, such as the system's highest level.
- */
 function answersThis(
   request: ReviewRequest,
   { sent, ask }: Sent,
@@ -369,8 +306,6 @@ function answersThis(
   )
     refuse('other settings');
 
-  // Text that is not a marking, and a repair, each change the numbers the engine gives its markings. Then only what
-  // was answered can be compared, not where.
   const placed = sent.not_markings.length === 0;
   const repaired = offered.repairs.length > 0;
   const took = findings.answers;
@@ -382,7 +317,6 @@ function answersThis(
   )
     refuse('other answers');
   for (const { answers = [] } of views)
-    // The corrections leave out an answer about a marking that has to be put right first.
     if (!sameAnswers(answers, sent.answers, placed && !repaired, repaired)) refuse('other answers');
   for (const { marking } of offered.portions) {
     const given = us.filter((a) => !placed || repaired || a.scope_id === marking.binding.scope_id);
@@ -402,7 +336,6 @@ function answersThis(
   if (checked.ask !== ask || offered.ask !== ask) refuse('another check');
 }
 
-/** Read one answer from the engine into places, ids and cards. */
 class Reader {
   readonly request: ReviewRequest;
   readonly checked: NativeCheck;
@@ -428,7 +361,6 @@ class Reader {
     offered: NativeProposals,
     earlier: readonly Mark[],
   ) {
-    // Here, so that no card and no edit can come from a reply that wasn't held to its request.
     answersThis(request, sent, checked, offered);
     this.request = request;
     this.checked = checked;
@@ -440,7 +372,6 @@ class Reader {
     this.moved = request.previous ? moves(new Bytes(request.previous.text), this.bytes, request.written ?? []) : null;
   }
 
-  /** The page a place is on, counted from 1. */
   page(at: number): number {
     return this.pages.filter((p) => p < at).length + 1;
   }
@@ -448,14 +379,11 @@ class Reader {
     return { start: page === 1 ? 0 : this.pages[page - 2]! + 1, end: this.pages[page - 1] ?? this.bytes.all.length };
   }
 
-  /** The id of the card at a place: the one it had, or a new one. */
   id(key: string, s: Span): string {
     const words = this.bytes.slice(s.start, s.end);
-    // An earlier ask of this same text already gave the place its id.
     const here = this.earlier.find((m) => m.key === key && m.start === s.start && m.end === s.end);
     const free = (this.request.previous?.marks ?? []).filter((m) => m.key === key && !this.taken.has(m.id));
     const same = free.find((m) => this.moved?.(m)?.start === s.start);
-    // Lost in an edit: only words that stand once on both sides are known to be the same ones.
     const lost = free.filter((m) => m.words === words && !this.moved?.(m));
     const mark = same ?? (words && lost.length === 1 && this.once(words) ? lost[0] : undefined);
     const id = here?.id ?? mark?.id ?? `${key.split(' ')[0]}-${this.next++}`;
@@ -468,7 +396,6 @@ class Reader {
     return text.indexOf(words) === text.lastIndexOf(words);
   }
 
-  /** The whole marking a finding is in: its portion or banner line, else the parentheses or line around it. */
   whole(s: Span): Span {
     const known = [
       ...this.offered.portions.map((p) => spanOf(p.span)),
@@ -491,7 +418,6 @@ class Reader {
     return n < 0 ? { kind: 'page', page: this.page(s.start), span } : { kind: 'span', portion: n + 1, span };
   }
 
-  /** The marking as written: the engine's own reading of it, or the bare text where it gave none. */
   written(s: Span): MarkingInput {
     const portion = this.offered.portions.find((p) => spanOf(p.span).start === s.start && spanOf(p.span).end === s.end);
     return portion?.marking.marking ?? { text: this.bytes.slice(s.start, s.end) };
@@ -518,7 +444,6 @@ class Reader {
       got.forEach((r) => left.delete(r));
       return got;
     };
-    // A page that must have a banner line and has none is the banner's own card.
     const bare = this.checked.readiness.missing_pieces.flatMap((m) =>
       m.piece === 'page_banner' ? [this.page(Number(m.start ?? 0))] : [],
     );
@@ -544,7 +469,6 @@ class Reader {
     ))
       this.typed(r);
     this.corrections(take);
-    // The card the person answered already says what this text is.
     const settled = (this.checked.readiness.not_markings ?? []).map(spanOf);
     for (const r of left) if (!settled.some((s) => overlaps(s, spanOf(r.anchor.span)))) this.plain(r);
     this.notes();
@@ -575,10 +499,6 @@ class Reader {
     return made;
   }
 
-  /**
-   * One question a page for what its banner carries and no portion does. The engine asks it of every banner line and
-   * every portion, and one answer settles them all, so the person sees it once, with every answer there is.
-   */
   private pageQuestions(take: (test: (r: NativeMarkingFinding) => boolean) => NativeMarkingFinding[]): void {
     for (;;) {
       const first = this.checked.findings.items.find(
@@ -646,7 +566,6 @@ class Reader {
 
   private critical(r: NativeMarkingFinding): void {
     const s = this.whole(spanOf(r.anchor.span));
-    // In Sentry mode nobody is there to say so, and the engine refuses it.
     const options =
       this.request.settings?.mode === 'sentry'
         ? []
@@ -659,7 +578,6 @@ class Reader {
     ).rows.set('row', r);
   }
 
-  /** A marking Marque could not read holds the document (MD-0012) until someone looks at it or rewrites it. */
   private unread(r: NativeMarkingFinding): void {
     const s = spanOf(r.anchor.span);
     const whole = this.whole(s);
@@ -680,10 +598,6 @@ class Reader {
     return { needs_person: 'required', blocks: this.checked.readiness.status === 'ready' ? 'never' : 'finalize' };
   }
 
-  /**
-   * A marking Marque can only guess at, even when it has one guess: the person picks one, or types it. Where the engine
-   * could not read the marking as it stands, it holds the document like any other unread one, and can be left as it is.
-   */
   private damaged(s: Span, choices: readonly string[], rows: readonly NativeMarkingFinding[]): void {
     const unread = rows.filter((r) => r.template === 'unread');
     const made = this.question(
@@ -704,11 +618,9 @@ class Reader {
       },
       unread.length ? this.unreadAttention() : { ...attention(rows), needs_person: 'required' },
     );
-    // Leaving it signs off every part of it the engine could not read.
     unread.forEach((r, i) => made.rows.set(i ? `row ${i}` : 'row', r));
   }
 
-  /** A banner line has its line to itself and no parentheses around it; a portion marking starts a paragraph. */
   private fillsLine(s: Span): boolean {
     const { all } = this.bytes;
     const edge = (b: number | undefined): boolean => b === undefined || b === 0x0a || b === 0x0d || b === 0x0c;
@@ -718,11 +630,9 @@ class Reader {
     return this.fillsLine(s) ? BANNER : PORTION;
   }
 
-  /** Only the author knows the answer: they type the marking. */
   private typed(r: NativeMarkingFinding): void {
     const span = spanOf(r.anchor.span);
     if (r.template === 'missing_portion_mark') {
-      // The mark goes after a list number or a bullet, as `4. (S) …` does.
       const lead = LIST_LEAD.exec(this.bytes.slice(span.start, span.end))?.[0] ?? '';
       const at = span.start + encoder.encode(lead).length;
       const place = { start: at, end: at };
@@ -767,7 +677,6 @@ class Reader {
     const asked = [...this.questions.values()].filter((q) => q.finding.asks?.kind !== 'us_information');
     const busy = (s: Span): boolean => asked.some((q) => q.places.some((p) => overlaps(p, s)));
     const add = (key: string, s: Span, becomes: MarkingInput, sure: boolean, fallback: string): void => {
-      // An offer of what is already written would never be done.
       if (busy(s) || becomes.text === this.bytes.slice(s.start, s.end)) return;
       const rows = take((r) => {
         const at = spanOf(r.anchor.span);
@@ -820,7 +729,6 @@ class Reader {
           'This is how this portion marking should be written.',
         );
     }
-    // The lines to add come first: a line and its missing copy each keep their own sentence.
     for (const e of this.offered.banner_edges)
       add(
         'edge',
@@ -849,11 +757,9 @@ class Reader {
       );
   }
 
-  /** A finding with nothing to press: the person reads it and edits the document. */
   private plain(r: NativeMarkingFinding): void {
     const span = spanOf(r.anchor.span);
     const s = this.whole(span);
-    // A banner finding that stands on no banner line is about its page, not the portion it starts at.
     const quoted =
       r.lane === 'portion' ||
       (r.lane === 'banner' && this.offered.banners.some((b) => b.lines.some((l) => within(s, spanOf(l.span)))));
@@ -869,7 +775,6 @@ class Reader {
     });
   }
 
-  /** What is true of the whole document. */
   private notes(): void {
     const { items, limits, turned_off } = this.checked.findings;
     const note = (id: string, text: string, blocks: Blocks = 'never', at?: Span): void => {
@@ -886,7 +791,6 @@ class Reader {
     };
     limits?.forEach((l, i) => note(`limit-${i + 1}`, l.says.text, 'finalize', l.span ? spanOf(l.span) : undefined));
     const { withheld } = this.offered;
-    // A person is told that the corrections ran out only when there is something to correct.
     const { implied_not_written, missing_pieces } = this.checked.readiness;
     const nothingFound = !items.length && !limits && !turned_off;
     const unneeded =
@@ -955,7 +859,6 @@ class Reader {
       { id, start: this.foot(at), end: this.foot(at), text: `\n\n${text}` },
     ];
   }
-  /** Where a page's text ends, before the blank lines that close it. */
   private foot({ start, end }: Span): number {
     while (end > start && this.bytes.all[end - 1]! <= 0x20) end--;
     return end;
@@ -994,7 +897,6 @@ class Reader {
     };
   }
 
-  /** Where an authority block goes. */
   cab(): CabPlace {
     const page = this.pageSpan(1);
     const foot = this.foot(page);
@@ -1005,10 +907,6 @@ class Reader {
   }
 }
 
-/**
- * The block the person filled in, once every line has a value. A line changed after the block went in replaces that
- * block. A block Marque didn't write, or that someone has edited since, is left alone.
- */
 function cabEdit(reviewed: Review, state: State): TextEdit[] {
   const fields = typedFields(state);
   const lines = Object.entries(CAB_LABEL).map(([line, label]) => [
@@ -1025,7 +923,6 @@ function cabEdit(reviewed: Review, state: State): TextEdit[] {
   return [{ id: CAB, start, end, text: above ? `${text}\n\n` : `\n\n${text}` }];
 }
 
-/** The authority block fields the person has typed and not taken back. */
 function typedFields(state: State): Record<string, string> {
   const typed: Record<string, string> = {};
   for (const e of state.log)
@@ -1041,17 +938,11 @@ interface Answers {
   sign_offs: Place[];
   not_markings: Place[];
 }
-/** One request: the answers it sent, and the name made up for it. */
 interface Sent {
   sent: Answers;
   ask: string;
 }
 
-/**
- * Ask the engine about a text and answer for the person whatever they have already answered. Each answer is built
- * from the question as it is asked of this text, never sent back from an older one, so an answer whose marking has
- * changed is asked again.
- */
 export async function review(calls: EngineCalls, request: ReviewRequest): Promise<Review> {
   const { text, document, settings, state } = request;
   if (hasUnpairedSurrogate(text)) throw new Error('This text is not valid Unicode, so it was not checked.');
@@ -1083,9 +974,7 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
   let next = 0;
   let reader = await ask();
   const taken = request.taken ?? state.log.length;
-  // Each answer the engine took in this review. One it no longer asks for is not confirmed again.
   const took = new Set<string>();
-  // Settling one question can raise or settle another, so ask again until every answer the person gave is in.
   for (;;) {
     let more = false;
     for (const [id, q] of reader.questions) {
@@ -1120,7 +1009,6 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
               mode: settings?.mode,
               bannerBasis: settings?.banner_style,
             },
-            // The engine lists the answers it took under this text's own numbers.
             answers: checked.answers,
             signedOffUnread: sent.sign_offs,
             notMarkings: left,
@@ -1138,7 +1026,6 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
     }),
     ...(request.written ?? []),
   ];
-  // An act is confirmed while everything it wrote still stands. Once some of that is gone, only a new write confirms it.
   const stands = (id: string, edits: number): boolean => {
     const own = written.filter((w) => w.id === id);
     return own.length === edits && own.every((w) => reader.bytes.slice(w.start, w.end) === w.text);
@@ -1156,7 +1043,6 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
       ...acts.filter((d) => !done.includes(d)).map((d) => d.token),
     ]),
   ];
-  // A block line changed since the block went in: there is no card left to say that it waits.
   const block =
     written.some((w) => w.id === CAB) &&
     !artifacts.some((a) => a.id === CAB) &&
@@ -1168,7 +1054,6 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
       document: {
         blocking: open.map((x) => x.id),
         ...(block ? { pending: [CAB] } : {}),
-        // A banner line or authority block Marque added is the document's own once it is in: only a correction goes back.
         written: [...new Set(written.map((w) => w.id))].filter(
           (id) =>
             id !== CAB &&
@@ -1198,7 +1083,6 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
   };
 }
 
-/** Add one answer to what is sent. False when the question no longer offers it. */
 function answer(sent: Answers, q: Question, asserts: Asserts | undefined, document: EngineDocument): boolean {
   if (!asserts) return false;
   const row = q.rows.get('at' in asserts ? asserts.at : 'row');
@@ -1230,11 +1114,6 @@ function answer(sent: Answers, q: Question, asserts: Asserts | undefined, docume
   }
 }
 
-/**
- * What the person's acts since this review ask the host to write, as edits to the reviewed text: a correction they
- * applied, a marking they typed, a block they filled in, or one of those taken back. An answer that changes no text
- * gives no edit; the next review sends it to the engine.
- */
 export function editsFor(reviewed: Review, state: State): TextEdit[] {
   const out: TextEdit[] = [];
   const since = state.log.slice(reviewed.linted);
@@ -1245,7 +1124,6 @@ export function editsFor(reviewed: Review, state: State): TextEdit[] {
     if (e.value === null) {
       const back = reviewed.written.filter((w) => w.id === id);
       const bytes = new Bytes(reviewed.text);
-      // Taken back only where the text still says what was written.
       if (back.every((w) => bytes.slice(w.start, w.end) === w.text))
         out.push(...back.map((w) => ({ id, start: w.start, end: w.end, text: w.was })));
       continue;
@@ -1273,7 +1151,6 @@ export function editsFor(reviewed: Review, state: State): TextEdit[] {
   return out;
 }
 
-/** The part of a `Worker` or a `MessagePort` the two sides use. */
 export interface CallPort {
   postMessage(message: unknown): void;
   addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
@@ -1281,7 +1158,6 @@ export interface CallPort {
 type Call = { id: number; name: 'check' | 'proposals'; text: string; request: string };
 type Reply = { id: number; value: string } | { id: number; error: string };
 
-/** The engine's side, inside a worker: `serveCalls(self, engine)`. A slow text then never holds up the page. */
 export function serveCalls(port: CallPort, calls: EngineCalls): void {
   port.addEventListener('message', async ({ data }) => {
     const { id, name, text, request } = data as Call;
@@ -1296,7 +1172,6 @@ export function serveCalls(port: CallPort, calls: EngineCalls): void {
   });
 }
 
-/** The page's side: the same two calls, answered by the worker. `fail` ends every open call when the worker dies. */
 export function callOver(port: CallPort): EngineCalls & { fail(reason: string): void } {
   const open = new Map<number, { resolve: (value: string) => void; reject: (reason: Error) => void }>();
   let last = 0;

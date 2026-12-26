@@ -205,9 +205,6 @@ class ImpactContractTests(unittest.TestCase):
 
 
 class PrRefResolutionTests(unittest.TestCase):
-    """`--pr` must resolve the same base/head SHAs CI's webhook payload uses,
-    not a hand-picked local ref that can drift after another PR merges."""
-
     def _completed(self, returncode: int, stdout: str = "", stderr: str = ""):
         return subprocess.CompletedProcess([], returncode, stdout=stdout, stderr=stderr)
 

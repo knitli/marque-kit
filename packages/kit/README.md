@@ -79,6 +79,10 @@ The trusted workspace must keep committed history, pending refusals, and the wri
 
 The repo's demo uses the same checked append helper over an in-memory variable so a normal answer can be demonstrated. Its state resets on reload and is not a trusted durable workspace. `@knitli/marque-kit/help` has what a host needs to answer `onHelp` and `onLookup`. The contract's types and state log are `@knitli/marque-kit-core/types` and `@knitli/marque-kit-core/state`. At mount the kit measures the host's `--mq-*` tokens against the contrast and size floors (`@knitli/marque-kit/theme`); a failing token falls back to the shipped value, and the report is `p.theme` and `onTheme(report)`. Under forced colors the system palette stands and only sizes and the mark font are measured. When the room the host gives the pane is under 240px, the report says `narrow: true` and the kit shows rows only: opening one calls `onOpen(f)` for the host to show it its own way.
 
+### The host object
+
+`host` is everything the kit never decides: `moment`, `engine`, `readOnly`, `vocab`, and the callbacks `onAct`, `onHelp`, `onJump`, `onGate`, `onLookup`, `onReceipt`, `onNotice`, `onRetry` and `onReport`. Every callback is optional. A missing one leaves its control in place but inert, so the layout is the same in every host and the person can still see what is possible. Leaving a callback out never removes the control, so it can't be used to hide the free answer or "Not my call".
+
 ## Check a live document
 
 With Marque's browser build, `mountReview()` runs the whole loop. Here the document is a string:
@@ -101,6 +105,42 @@ await live.finalize();            // checks once more, then shows the gate
 ```
 
 For example, `(S//REL TO USA FVEY)` comes back as a card marked "Correction". Nothing is written until the person presses Apply; then `write` gets one edit, `(S//REL TO USA, FVEY)`, and the document is checked again. History is in memory only: a host that has to keep it uses `mount()` and its own workspace. `demo/live.html` in the repo is a working example.
+
+`mountReview()` returns `{ pane, session, check(), finalize(), sure(), applySure(), destroy() }`. `sure()` lists the ids of corrections Marque is sure of that nobody has settled; `applySure()` applies them as pressing Apply on each would. `onReview(review, error?)` runs after each review is on screen, or after one failed.
+
+## Reference
+
+### `@knitli/marque-kit/marking`
+
+| Export | Behavior |
+|---|---|
+| `render(marking, options)` | The marking as DOM, from core's `tree()`. Options are listed in core's README, "Marking options". |
+| `settle(el)` | Call after the marking is in the page. If it had to wrap, it adds `.stacked`, so it always wraps one layer per line. Call it again when the container resizes; `resettle(root)` measures again after the room changed. |
+| `enhance(root)` | For markings a server wrote with `html()`: settles each, measures again when the width changes, and opens folds on click, Enter or Space. Returns a function that stops it. Tier-1 help needs `tips()` as well. |
+| `unfold(mark)` | Opens a folded marking the kit didn't draw, from its `data-model`. A layer marked `.differs` stays marked. |
+| `relabel(node, vocab)` | Says every marking under `node` again in `vocab`'s words. A server marking keeps its own label unless it carries its model. |
+| `el`, `say`, `button` | The kit's element helpers. `say()` sets text between backticks in the mark font; `button()` is never a form submit. |
+
+### `@knitli/marque-kit/help`
+
+| Export | Behavior |
+|---|---|
+| `tip(code, vocab)` | Tier 1: the authored plain line, or a group's members. Never a quote. `null` when the vocabulary has nothing authored. `hasTip()` says whether there is one. |
+| `explain(code, vocab, host)` | Tier 2 for a token: Marque's words, then the manual's line, quoted and cited. `null` for a country or group, which have tier 1 only. |
+| `why(finding, host, rung)` | Tier 2 for a finding: the rule in plain words, the quote, the citation, and what overriding costs when it can be overridden. Only Marque's own fix can be overridden. |
+| `passage(citation, manual, host)` | Tier 3: the cited section, scrolled to the quoted sentence and highlighted, with Marque's plain reading first. A citation with no section says so. |
+| `lookup(vocab, host)`, `answer(q, vocab)`, `result()` | The code lookup. `answer()` is its pure half. A miss is an answer that points at real codes: by name first, then by spelling, where a swap of two letters counts as one slip. |
+| `tips(root, vocab, host)` | Tooltips on every `.mq-tok` under `root`. Hover opens after 300ms, focus at once. Escape or moving away closes. Enter on a marking code calls `host.onHelp({ kind: 'token', code, anchor })`; a country or group keeps its tooltip. Delegated, so it survives redraws. Returns a function that detaches it. |
+| `float(content, anchor, { kind, onClose })` | Shows an overlay. `'pop'` sits below its anchor and closes on a click outside; `'window'` sits beside the pane and stays open. Neither is modal. Escape closes the innermost and returns focus. Returns `close()`. `closeWithin(node, { windows })` closes the overlays inside `node`; `windows: false` keeps windows open. |
+| `entry`, `citation`, `cite` | A code's vocabulary entry; a help citation such as `§H.8 p145` as a typed citation; the citation chip. |
+
+### `@knitli/marque-kit/theme`
+
+`check(root)` returns `{ checked, rejected, width, narrow }`. Each rejected entry is `{ token, measured, floor, fallback }`. `fallback` is `false` when the kit couldn't read `theme.css` (served from another origin without CORS): the failure is reported, not fixed. Run `check()` again after the theme changes; it lifts its own earlier fallbacks first. `release(root)` puts back what the host had before the fallbacks.
+
+`watch(root, onTheme)` checks again when `data-mq-theme` changes on the root or above it, when the scheme `auto` follows changes, when forced colors switch, when a stylesheet is added, removed or loads, when a web font loads, when print starts and ends, and when the pane crosses the 240px floor (`FLOOR`). Two things it doesn't see: background images and gradients behind the pane, and rules changed through the CSSOM (`insertRule`, `adoptedStyleSheets`). A host that changes rules that way calls `check()` again or mounts again, or a failing token goes unreported.
+
+`ratio(a, b)` is the WCAG contrast of two opaque colors; `over(top, under)` lays a translucent color over an opaque one; `rgba(s)` reads `rgb()` and `rgba()` strings.
 
 ## Upgrading from 0.3
 

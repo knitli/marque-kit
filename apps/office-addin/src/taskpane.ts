@@ -5,11 +5,6 @@
 /// <reference types="office-js" />
 /// <reference types="vite/client" />
 
-/**
- * The Word task pane. With Marque's browser build beside it, the pane checks the open document (live.ts).
- * Without it, the pane shows the fictional memo's findings, read-only.
- */
-
 import '@knitli/marque-kit/theme.css';
 import '@knitli/marque-kit/kit.css';
 import { mount } from '@knitli/marque-kit';
@@ -23,7 +18,6 @@ import { banner, edits, made, relint, undoneSubject } from './write.ts';
 import { mountLive } from './live.ts';
 import { openEngine } from '../../../tools/engine/open.ts';
 
-/** In dev, what the pane would say to a console it doesn't have goes to the dev server's .dev.log. */
 const log = (event: 'error' | 'unhandled' | 'not the memo' | 'undone in Word', ...counts: number[]): void => {
   if (import.meta.env.DEV)
     void fetch('/__log', { method: 'POST', body: JSON.stringify([event, ...counts]) }).catch(() => {});
@@ -33,7 +27,6 @@ if (import.meta.env.DEV) {
   addEventListener('unhandledrejection', () => log('unhandled'));
 }
 
-/** The memo as the document should have it: its lines with every edit in, and each finding's span moved to match. */
 interface Layout {
   lines: string[];
   at: (span: [number, number]) => [number, number];
@@ -45,7 +38,6 @@ const layout = (doc: Doc, state: State): Layout => {
 };
 let now: Layout = { lines: [], at: (s) => s, banner: null };
 
-/** The document's paragraphs as text: what the engine will read, joined by "\n". */
 const paragraphs = (): Promise<string[]> =>
   Word.run(async (ctx) => {
     const ps = ctx.document.body.paragraphs.load('items/text');
@@ -53,20 +45,15 @@ const paragraphs = (): Promise<string[]> =>
     return ps.items.map((p) => p.text);
   });
 
-/** The paragraphs with text in them, by index. Word drops the empty paragraphs it is given (the memo's
- *  blank lines), so the memo and the document are matched on these: the k-th in one is the k-th in the other. */
 const full = (ps: string[]): number[] => ps.flatMap((p, i) => (p.trim() ? [i] : []));
-/** A memo line's paragraph in the document, and a document paragraph's line in the memo; -1 for none. */
 const toWord = (texts: string[], line: number): number => full(texts)[full(now.lines).indexOf(line)] ?? -1;
 const toMemo = (texts: string[], index: number): number => full(now.lines)[full(texts).indexOf(index)] ?? -1;
 
-/** Does the document say what these lines say? */
 const says = (ps: string[], lines: string[]): boolean => {
   const got = full(ps).map((i) => ps[i]),
     want = full(lines).map((i) => lines[i]);
   return got.length === want.length && got.every((p, k) => p === want[k]);
 };
-/** The fixture's spans mean something only in the unchanged fictional sample memo. */
 const isMemo = (ps: string[]): boolean => {
   const same = says(ps, now.lines);
   if (!same) {
@@ -78,11 +65,10 @@ const isMemo = (ps: string[]): boolean => {
   return same;
 };
 
-/** Select a finding's marking, or the start of its paragraph when nothing is written there. */
 const jump = (f: Subject): Promise<void> =>
   Word.run(async (ctx) => {
     const span = f.anchor?.span;
-    if (!span) return; // the banner and the authority block have no place in the body yet
+    if (!span) return;
     const ps = ctx.document.body.paragraphs.load('items/text');
     await ctx.sync();
     const texts = ps.items.map((p) => p.text);
@@ -95,7 +81,6 @@ const jump = (f: Subject): Promise<void> =>
       p.getRange('Start').select();
       return await ctx.sync();
     }
-    // shortcut: Word's search takes at most 255 characters; a longer marking selects its paragraph instead.
     if (at.text.length > 255) {
       p.select();
       return await ctx.sync();
@@ -106,26 +91,21 @@ const jump = (f: Subject): Promise<void> =>
     await ctx.sync();
   });
 
-/** The first-page header used only to confirm that the open Word document is the sample memo. */
 const header = (ctx: Word.RequestContext): Word.Body =>
   ctx.document.sections.getFirst().getHeader('Primary').load('text');
 
-/** The index of the paragraph the selection starts in, or -1. */
 const selected = (): Promise<{ index: number; texts: string[]; head: string }> =>
   Word.run(async (ctx) => {
     const sel = ctx.document.getSelection();
     const ps = ctx.document.body.paragraphs.load('items/text');
     const h = header(ctx);
     await ctx.sync();
-    // shortcut: one comparison per paragraph on every selection change; fine for a memo, slow for a long
-    // document. The Word adapter's content controls (packages/word) will say which finding the cursor is in.
     const where = ps.items.map((p) => p.getRange('Whole').compareLocationWith(sel));
     await ctx.sync();
     const index = where.findIndex((r) => ['Contains', 'Equal', 'ContainsStart'].includes(r.value));
     return { index, texts: ps.items.map((p) => p.text), head: h.text.trim() };
   });
 
-/** The fictional memo in a new document, so the one that is open stays as it is. */
 const openSample = ([first = '', ...rest]: string[]): Promise<void> =>
   Word.run(async (ctx) => {
     const created = ctx.application.createDocument();
@@ -155,7 +135,6 @@ void Office.onReady(async (info) => {
   });
   now = layout(doc, pane.state);
 
-  // Keep the disconnected state visible even while the sample memo's own note is hidden.
   const note = document.querySelector<HTMLElement>('#note')!;
   note.hidden = false;
   note.append(
@@ -166,7 +145,6 @@ void Office.onReady(async (info) => {
     ),
   );
 
-  // Spans mean something only in the sample memo itself; the note stays read-only on any other document.
   const sample = document.querySelector<HTMLElement>('#sample')!;
   const show = (memo: boolean): boolean => {
     sample.hidden = memo;
@@ -198,9 +176,6 @@ void Office.onReady(async (info) => {
     sampleStatus,
   );
 
-  /** Word's undo took an act out of the document behind the pane's back: the act whose take-back
-   *  makes the layout, body and banner, match the document again. Recorded as taken back, so the question comes back.
-   *  Written or not: an answer the last re-lint applied no longer shows as the person's on the view. */
   const undone = (texts: string[], head: string): Subject | null => {
     const v = pane.view()!;
     return undoneSubject(pane.state, [...v.findings, ...v.document.artifacts], (hypothesis) => {
@@ -209,7 +184,6 @@ void Office.onReady(async (info) => {
     });
   };
 
-  // Cursor-follow: the card for the paragraph the cursor is in comes up. Leaving it keeps the card open.
   const follow = async (): Promise<void> => {
     const { index, texts, head } = await selected();
     if (!says(texts, now.lines) || head !== (now.banner ?? '')) {

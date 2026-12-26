@@ -30,6 +30,31 @@ pnpm add @knitli/marque-kit-core
 
 The native readers check scope and currentness that the host supplies; they do not authenticate the host or the engine.
 
+## Marking options
+
+`tree()` and `html()` take these options, and so does the kit's `render()`:
+
+| Option | Meaning |
+|---|---|
+| `form` | `'full'` (the default), `'folded'`, `'summary'` or `'diff'`. |
+| `state` | `'derived'`, `'review'` or `'unverified'`. Plain when left out. |
+| `size` | `'xs'` (the receipt only), `'sm'` (the default) or `'lg'`. |
+| `stacked` | One layer per line, always. The kit measures and stacks by itself; a server can't measure, so it sets this. |
+| `fold` | How many codes a folded list shows before its count. Default 3. |
+| `differs` | Layer indexes that differ between readings, for the diff form. |
+| `foldLabel` | The fold's words, such as `9 more · same in every reading`. |
+| `help` | The tokens with a help entry (`says.help[]`). Each becomes a tier-1 target. |
+| `vocab` | The words for the spoken form: the vocabulary, or a plain `{ code: words }` map. |
+
+Engine layers are used only when they spell the marking's text exactly. If they don't, the layers are dropped and `parse()` splits the text instead. If they don't and the marking also carries masks, the whole marking is drawn as masks, so text the layers disagree with is never shown.
+
+## Writing edits and running the engine in a worker
+
+- `applyEdits(text, edits)` puts edits into a text by UTF-8 byte offsets and returns `{ text, written }`. Edits run in offset order. At one offset, a whole line (text ending in `\n` over an empty span) goes in first, then an insertion, then a replacement. Edits of the same kind keep their given order. An edit that overlaps an earlier one, or ends past the text, is left out. Read `written` to see what went in; a host that writes what it was asked without checking `written` can lose an act.
+- `editsFor(review, state)` gives the edits the person's acts since that review ask for. An answer that changes no text gives no edit: the next review sends it to the engine.
+- `serveCalls(port, calls)` runs inside a worker (`serveCalls(self, engine)`). `callOver(port)` is the page's side: the same `check` and `proposals`, plus `fail(reason)`, which rejects every open call and every later one. Call `fail` when the worker dies, or those calls never settle.
+- `ReviewSession`'s host gives `calls`, `document` (without `revision_id`; the session numbers revisions), `read()`, `write(edits, reviewed)` and `show(engine, review, error?)`. `write` returns what went in, as `applyEdits` does. An edit it leaves out is offered to the person again.
+
 ## A marking from a server
 
 `html()` writes the structure the kit's `render()` builds, as a string with classes and attributes only. It needs no script and no inline style, so it works under a strict Content Security Policy:

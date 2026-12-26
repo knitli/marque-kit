@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 Knitli Inc.
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+
+[[skip]]
+reason = "Records of past runs. Their bytes are the evidence."
+paths = ["evidence"]
+
+[[data]]
+reason = "Prose."
+files = ["*.md", "LICENSE", "*.license"]
+
+[[data]]
+reason = "Test inputs and expected outputs, compared byte for byte."
+files = ["*.fixture", "*.source", "fixtures/memo.txt"]
+
+[[data]]
+reason = "License texts."
+files = ["LICENSES/*.txt", "LICENSE.txt"]
+
+[[data]]
+reason = "Written by package managers."
+files = ["*.lock"]
+
+[[data]]
+reason = "Not text."
+files = ["*.png"]

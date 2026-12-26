@@ -16,7 +16,6 @@ const edited = (edit: (wire: Record<string, any>) => void): string => {
 const withMarking = (visible: string, tokens: object[]) =>
   edited((w) => {
     w.marking = { text: visible, layers: [{ tokens }], masks: [] };
-    // The engine never proposes a marking over a part it masks.
     w.proposed = { outcome: 'unavailable' };
   });
 const read = (wire: string) => parseNativeSourceMarkingV3Json(wire, LIMIT);

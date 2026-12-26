@@ -2,44 +2,26 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/**
- * A Word document as the text Marque reads, and Marque's edits as changes to Word's paragraphs. Pure: word-host.ts
- * does the reading and writing.
- *
- * Marque reads pages, each with a banner line at its top and bottom. Word keeps those lines in the header and footer,
- * which repeat on every page of a section. So each section is read as one page: its header, its body, its footer,
- * with a form feed between sections.
- */
-
 import type { TextEdit, WrittenEdit } from '@knitli/marque-kit-core/engine';
 import { locate, paragraphAt } from './locate.ts';
 
 export interface Part {
   section: number;
   kind: 'header' | 'body' | 'footer';
-  /** Each paragraph's text as Word gives it. */
   paragraphs: string[];
-  /** The first part with the very same content, when Word links this header or footer to an earlier section's. */
   shared?: number;
 }
 
-/** One paragraph: which part it is in, and which of that part's paragraphs it is. */
 export interface Line {
   part: number;
   paragraph: number;
 }
 
-/** What one edit does in Word. */
 export type Change =
-  /** Write over the `nth` place in a paragraph that says `find`. */
   | (Line & { do: 'replace'; find: string; nth: number; text: string })
-  /** Write after a paragraph's first `after` characters. */
   | (Line & { do: 'insert'; after: string; text: string })
-  /** Add whole paragraphs beside one, or in a part that is empty. */
   | (Line & { do: 'add'; where: 'Before' | 'After' | 'Into'; texts: string[] })
-  /** Write over whole paragraphs, one text each. */
   | (Line & { do: 'rewrite'; texts: string[] })
-  /** Take whole paragraphs out. */
   | (Line & { do: 'remove'; count: number });
 
 export interface Planned {
@@ -51,11 +33,8 @@ const encoder = new TextEncoder();
 const bytes = (s: string): number => encoder.encode(s).length;
 const blank = (p: Part): boolean => p.paragraphs.every((t) => !t.trim());
 
-/** Word's own break characters, each as one byte Marque can read, so offsets still match. Marque's page is a section
- *  here, so a page break inside one is only a space. */
 const plain = (s: string): string => s.replaceAll('\f', ' ').replaceAll('\v', '\n');
 
-/** The paragraphs Marque reads, in order. Empty ones in a header or footer are left out. */
 const lines = (parts: readonly Part[]): Line[] =>
   parts.flatMap((p, part) =>
     blank(p)
@@ -64,7 +43,6 @@ const lines = (parts: readonly Part[]): Line[] =>
   );
 const words = (parts: readonly Part[], l: Line): string => parts[l.part]!.paragraphs[l.paragraph]!;
 
-/** The text Marque reads. */
 export function textOf(parts: readonly Part[]): string {
   let out = '';
   let section: number | null = null;
@@ -76,7 +54,6 @@ export function textOf(parts: readonly Part[]): string {
   return out;
 }
 
-/** Where a span of that text is in Word, or null when it isn't inside one paragraph. */
 export function find(
   parts: readonly Part[],
   { start, end }: { start: number; end: number },
@@ -89,7 +66,6 @@ export function find(
   return at && { ...all[at.paragraph]!, text: at.text, nth: at.nth };
 }
 
-/** Where a paragraph starts in that text, or null when Marque doesn't read it. */
 export function startOf(parts: readonly Part[], line: Line): number | null {
   let at = 0;
   for (const l of lines(parts)) {
@@ -98,7 +74,6 @@ export function startOf(parts: readonly Part[], line: Line): number | null {
   }
   return null;
 }
-/** The paragraph an offset of that text is in. */
 export const lineAt = (parts: readonly Part[], offset: number): Line | null => {
   const all = lines(parts);
   return (
@@ -111,7 +86,6 @@ export const lineAt = (parts: readonly Part[], offset: number): Line | null => {
   );
 };
 
-/** What each edit does in Word. One that Word can't make is left out. */
 export function plan(parts: readonly Part[], edits: readonly TextEdit[]): Planned[] {
   let from = 0;
   const planned = edits
@@ -123,7 +97,6 @@ export function plan(parts: readonly Part[], edits: readonly TextEdit[]): Planne
       from = edit.end;
       return [{ edit, change }];
     });
-  // One header can serve several sections. A change to it has to be right for all of them, or it isn't made.
   const root = (part: number): number => parts[part]!.shared ?? part;
   const wants = (part: number): string =>
     JSON.stringify(planned.filter((p) => p.change.part === part).map((p) => ({ ...p.change, part: root(part) })));
@@ -144,7 +117,6 @@ function changeFor(parts: readonly Part[], edit: TextEdit): Change | null {
   return { do: 'insert', ...line, after: new TextDecoder().decode(into), text };
 }
 
-/** New paragraphs: a banner line goes in the header or footer, and anything else in the body. */
 function addition(parts: readonly Part[], { id, start, text }: TextEdit): Change | null {
   const near = lineAt(parts, start);
   if (!near) return null;
@@ -159,14 +131,11 @@ function addition(parts: readonly Part[], { id, start, text }: TextEdit): Change
     const paragraph = foot ? parts[part]!.paragraphs.findLastIndex((t) => t.trim()) : 0;
     return { do: 'add', part, paragraph, where: foot ? 'After' : 'Before', texts };
   }
-  // The authority block goes on the first page. Word doesn't say where that page ends, so it goes at its start.
   const part = at('body');
   return part < 0 || blank(parts[part]!) ? null : { do: 'add', part, paragraph: 0, where: 'Before', texts };
 }
 
-/** Whole paragraphs and the break beside them: added lines taken back, or written again with newer words. */
 function whole(parts: readonly Part[], { start, end, text }: TextEdit): Change | null {
-  // The break is before the lines or after them. An empty paragraph on its far side is not part of the edit.
   const read = encoder.encode(textOf(parts));
   const breaks = (at: number): boolean => read[at] === 0x0a || read[at] === 0x0c;
   const from = breaks(start) ? start + 1 : start;
@@ -180,7 +149,6 @@ function whole(parts: readonly Part[], { start, end, text }: TextEdit): Change |
   if (own[0]?.at !== from || own.at(-1)!.end !== to) return null;
   const all = own.map((x) => x.l);
   const first = all[0]!;
-  // One run of paragraphs in one part, so a count says which.
   if (all.some((l, i) => l.part !== first.part || l.paragraph !== first.paragraph + i)) return null;
   const texts = text.split('\n').filter((t) => t.trim());
   if (!texts.length) return { do: 'remove', ...first, count: all.length };
@@ -189,9 +157,7 @@ function whole(parts: readonly Part[], { start, end, text }: TextEdit): Change |
 
 type Piece = { text: string; by?: Planned };
 
-/** The document with the changes in, and where each one's text now stands. */
 export function made(parts: readonly Part[], planned: readonly Planned[]): { parts: Part[]; written: WrittenEdit[] } {
-  // Each paragraph as it was read, with what is added beside it, so one change never moves another's place.
   const slots = parts.map((p) =>
     p.paragraphs.map((text) => ({
       before: [] as Piece[][],
@@ -201,7 +167,6 @@ export function made(parts: readonly Part[], planned: readonly Planned[]): { par
   );
   const read = textOf(parts);
   const slice = (s: number, e: number): string => new TextDecoder().decode(encoder.encode(read).subarray(s, e));
-  // From the end, so a place inside a paragraph holds until its own change is in.
   for (const by of planned.toReversed()) {
     const { change: c } = by;
     const list = slots[c.part]!;
@@ -245,7 +210,6 @@ export function made(parts: readonly Part[], planned: readonly Planned[]): { par
         const group = added.get(by);
         if (change.do !== 'add' && change.do !== 'rewrite') written.push(row);
         else if (group) {
-          // Paragraphs added together are one piece of text, with the break that sets them apart.
           const before = group.text.endsWith('\n');
           group.end = row.end + (before ? 1 : 0);
           group.text += before ? `${text}\n` : `\n${text}`;
@@ -265,5 +229,4 @@ export function made(parts: readonly Part[], planned: readonly Planned[]): { par
   return { parts: after, written };
 }
 
-/** Is this the very same document, down to its empty paragraphs? Then a place planned on one is right on the other. */
 export const same = (a: readonly Part[], b: readonly Part[]): boolean => JSON.stringify(a) === JSON.stringify(b);

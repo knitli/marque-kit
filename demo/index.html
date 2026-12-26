@@ -9,7 +9,6 @@
     <link rel="stylesheet" href="../packages/kit/src/theme.css" />
     <link rel="stylesheet" href="../packages/kit/src/kit.css" />
     <style>
-      /* Demo scaffolding only. Nothing below is part of the kit. */
       html,
       body {
         margin: 0;
@@ -25,7 +24,6 @@
         grid-template-columns: minmax(320px, 1fr) minmax(280px, 380px);
         height: 100vh;
       }
-      /* The document is the host's, not the kit's: it stays as it will print, in every theme. */
       .doc {
         padding: 40px 48px;
         overflow: auto;
@@ -127,9 +125,7 @@
       </aside>
     </div>
 
-    <!-- All documents and markings in this repo are fictional examples. -->
     <script type="module">
-      // All documents and markings in this repo are fictional examples.
       import { render as mark, settle } from '../packages/kit/src/marking.ts';
       import { mount, gate, receipt, derivation, markClass } from '../packages/kit/src/render.ts';
       import { why, explain, passage, lookup, float, tips } from '../packages/kit/src/help.ts';
@@ -143,21 +139,13 @@
       const bytes = new TextEncoder().encode(memo);
       const dec = new TextDecoder();
 
-      /* Ephemeral demo host: its in-memory state is discarded on page reload.
-   This exercises the checked append path but is not a trusted durable workspace.
-   A real host persists each append plus its write outbox, applies the edit,
-   re-lints and calls p.update({ doc }). There is no engine here, so the stand-in
-   re-lint is the kit's own overlay on the fixture. */
       let demoState = empty();
       const strip = ({ person, history, applying, ...x }) =>
         applying ? { ...x, state: x.state === 'present_not_required' ? 'absent_not_required' : 'present' } : x;
-      // A written answer is applied, as the engine would report it.
       const written = (x) => (x.asked ? { ...strip(x), outcome: { ...x.outcome, kind: 'applied' } } : strip(x));
-      // Each lint starts from the document as the last one left it, as a real re-lint reads the edited file.
       let applied = doc;
       const relint = (s) => {
         const v = docView(applied, s);
-        // What blocks is what still needs a person and blocks finalize: an answer taken back blocks again.
         const blocking = [...v.findings, ...v.document.artifacts]
           .filter((x) => x.needs_person === 'required' && x.blocks !== 'never')
           .map((x) => x.id);
@@ -189,8 +177,7 @@
         },
         onChange(s, act) {
           demoState = s;
-          // Only the seen list moved: nothing to relint, but the page's marks follow the pane.
-          if (act && !$('#ro').checked) p.update({ doc: relint(s) }); // read-only: answers wait
+          if (act && !$('#ro').checked) p.update({ doc: relint(s) });
           draw();
         },
         onHelp(req) {
@@ -221,9 +208,6 @@
         if (r && !r.classList.contains('open')) r.click();
       };
 
-      /* C8 · inline marks: replace each anchored span with the kit's marking
-   element carrying the rung's shape. Web host = real DOM; Word = content
-   control + underline style (docs/MODEL.md, Hosts). */
       function page(v) {
         const root = $('#doc');
         root.replaceChildren();
@@ -261,7 +245,6 @@
             cursor = f.anchor.span[1];
           }
           if (absent) {
-            // The missing mark: a dashed placeholder until answered, then the answer.
             const m = absent.outcome?.result
               ? mark(absent.outcome.result, { size: 'sm' })
               : Object.assign(document.createElement('span'), { className: 'mq-mark', textContent: '( )' });
@@ -282,8 +265,6 @@
         root.querySelectorAll('.mq-mark').forEach(settle);
       }
 
-      /* Help is the kit's (packages/kit/src/help.ts); where it opens is the host's. Tier 2 is a
-   popover by its anchor, tier 3 a window beside the pane; neither is modal. */
       let tier2 = null;
       function help(req) {
         const h = { ...p.host, onHelp: help, onClose: () => win?.(), onLookup: (code) => openLookup(req.anchor, code) };
@@ -299,7 +280,7 @@
         }
         if (req.kind === 'derivation') {
           const box = Object.assign(document.createElement('div'), { className: 'mq-pop' });
-          box.setAttribute('aria-label', 'How Marque got here'); // the dialog's name, as its heading says
+          box.setAttribute('aria-label', 'How Marque got here');
           box.append(
             Object.assign(document.createElement('div'), { className: 'mq-h', textContent: 'How Marque got here' }),
             derivation(req.artifact, p.view(), h),
@@ -348,15 +329,13 @@
         });
       }
 
-      /* Everything outside the pane is the host's: the page, the gate it calls at
-   its real moment, and where it shows the receipt. */
       function draw() {
         const v = p.view();
         const moment = p.host.moment;
         $('#gate').replaceChildren(moment !== 'editing' ? gate(v, p.host) : '');
         $('#receipt').replaceChildren(
           receipt(v, { schema: '[schema/version]', classifier_id: 'J. Doe, Analyst, EXAMPLE' }),
-        ); // illustrative values
+        );
         page(v);
       }
       function setMoment(m) {
@@ -365,21 +344,18 @@
         draw();
       }
 
-      // The kit root is <body class="mq">; the theme attribute goes on the root, and
-      // no attribute means light (docs/THEME.md).
       $('#theme').addEventListener('change', (e) => {
         if (e.target.value) document.body.dataset.mqTheme = e.target.value;
         else delete document.body.dataset.mqTheme;
       });
       $('#moment').addEventListener('change', (e) => setMoment(e.target.value));
       $('#engine').addEventListener('change', (e) => p.update({ engine: e.target.value }));
-      // Leaving read-only writes the answers that waited.
       $('#ro').addEventListener('change', (e) => {
         p.update(e.target.checked ? { readOnly: true } : { readOnly: false, doc: relint(p.state) });
         draw();
       });
       $('#finalize').addEventListener('click', () => p.host.onGate());
-      tips($('#gate'), vocab, p.host); // the gate renders outside the pane
+      tips($('#gate'), vocab, p.host);
       draw();
     </script>
   </body>

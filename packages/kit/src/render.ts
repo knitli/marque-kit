@@ -2,38 +2,6 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/**
- * Render — finding JSON (docs/CONTRACT.md) → the kit's DOM.
- *
- * One function per component, in build order (docs/COMPONENTS.md):
- *   rung, markClass, sections — re-exported from @knitli/marque-kit-core/attention,
- *                     which has no DOM (docs/DERIVATION.md; C8's shape class)
- *   card(f, host)   — C3, the finding card; C4 (the asks renderer) lives inside it
- *   row(f, host, d) — C6, the pane's collapsed list item
- *   pane(doc, host) — C6–C7, the whole pane plus the document status line
- *   status(doc, h)  — C7, the one-line document status
- *   artifact(a,h,d) — C9, banner / CAB card
- *   gate(doc, host) — C10, the Needs-you section with defer removed
- *   noticeCard(v,h) — a warning or notice the document needs, or might
- *   derivation(a)   — C11, how Marque got here
- *   receipt(doc)    — C12, the audit receipt (what the engine will attest)
- *   sourceList(f,t) — the source list a native source_list_needed finding generated
- *   (help, vocabulary lookup and the citation chip are in src/help.js)
- *   mount(root, o)  — the pane wired to the kit's state (src/state.js): the
- *                     one call a host needs; it keeps the open card, announces
- *                     new questions and hands every act back to the host
- *
- * Everything reads only the --mq-* tokens through the kit's class names;
- * no color, size or shape is set here. Plain DOM, no framework.
- *
- * `host` is the thing the kit never decides: { moment, engine, readOnly,
- * vocab, onAct, onHelp, onJump, onGate, onLookup, onReceipt, onNotice, onRetry, onReport }. Every
- * callback is optional; a missing one makes its control inert rather than
- * absent, so the layout is the same in every host and the person can still
- * see what is possible. `doc` is a view (src/state.js docView) or the
- * engine's document as-is.
- */
-
 import type {
   NativeImpliedNotWritten,
   NativeMarkingFinding,
@@ -103,13 +71,10 @@ import type {
   ThemeReport,
 } from '@knitli/marque-kit-core/types';
 
-// The rung, the inline mark's class and the sections live in core; hosts still find them here.
 export { rung, markClass, sections } from '@knitli/marque-kit-core/attention';
 export type { Attention, Sections } from '@knitli/marque-kit-core/attention';
 
-/** How long an act's Undo stays in its card's place, while nobody is on it (MD-0023). */
 export const UNDO_MS = 8000;
-/** What the undo strip says was done, by act. */
 const DONE: Record<Act, string> = {
   answered: 'Answered',
   changed: 'Changed',
@@ -118,15 +83,12 @@ const DONE: Record<Act, string> = {
   declined: 'Left for someone else',
 };
 
-/** A stamp: its tone class and its word. */
 type Stamp = [tone: string, word: string];
-/** A line on the receipt: a finding, an artifact, or acts on one the lint withdrew. */
 interface Receiptable extends Placed {
   rule?: Rule | undefined;
   marking?: Finding['marking'] | undefined;
   history?: LogEntry[] | undefined;
 }
-/** A draft the person hasn't sent, by a key that survives a redraw. */
 interface Draft {
   key: string;
   asked: string | undefined;
@@ -139,46 +101,34 @@ type HistoryDisclosureHost = Pick<
   Host,
   'actBinding' | 'currentBasis' | 'currentDisclosureRevision' | 'historyDisclosure'
 >;
-/** What the receipt is about: the session as the engine will seal it. */
 export interface Session extends HistoryDisclosureHost {
   schema?: string;
   classifier_id?: string;
   session_root?: string;
 }
-/** Anything with a place: a finding, an artifact, or an act's snapshot. */
 interface Placed {
   anchor?: Anchor | null | undefined;
   kind?: string | null | undefined;
   scope?: string | null | undefined;
 }
-/** What mount() takes: the host, and the document and state to start from. */
 export interface MountOptions extends Host {
   doc?: Doc | null;
   state?: State;
 }
-/** What update() takes: a new lint, moment or engine state. */
 export interface Update {
   doc?: Doc | null;
   engine?: EngineState;
   moment?: Moment;
   readOnly?: boolean;
-  /** The history, when the host recorded acts of its own, as a button that applies several corrections does. */
   state?: State;
-  /** The host's latest known document/chain/basis binding; null clears it to unknown. */
   actBinding?: ActAppendBinding | null;
   currentDisclosureRevision?: string | null;
   historyDisclosure?: HistoryDisclosure | null;
-  /** The log length when this lint began. */
   linted?: number | undefined;
-  /** The host's request counter. */
   seq?: number | undefined;
-  /** Open this finding's or artifact's card, as if the person had: an Office host's cursor landing
-   *  in a marking (MD-0008). null closes it. Focus stays where it is, in the document. */
   open?: string | null | undefined;
 }
-/** A mounted pane. */
 export interface Mounted {
-  /** The gate's report: { checked, rejected: [{ token, measured, floor, fallback }] }. */
   readonly theme: ThemeReport | null;
   destroy(): void;
   update(next: Update): void;
@@ -187,16 +137,11 @@ export interface Mounted {
   host: Host;
 }
 
-/* ── helpers ─────────────────────────────────────────────────────────── */
-/** DOM ids per rendered copy: the gate and the pane can show the same finding at once. */
 let uid = 0;
-// Draft comparison keys are private to the form and never belong in a DOM attribute.
 const draftContext = new WeakMap<HTMLElement, { asked: string; reading?: string }>();
-/** What is picked or typed in `body` and not sent, leaving out the card just acted on. */
 const drafts = (body: HTMLElement, acting: string | null = null): Draft[] =>
   [...body.querySelectorAll<HTMLInputElement>('[data-draft]')]
     .filter((x) => draftContext.has(x) && (!acting || !x.dataset.draft?.startsWith(`${acting}:`)))
-    // An opened correction counts as soon as it's open, typed in or not.
     .filter((x) =>
       x.type === 'radio' ? x.checked : x.dataset.opened || (x.value.trim() && x.value !== x.defaultValue),
     )
@@ -207,7 +152,6 @@ const drafts = (body: HTMLElement, acting: string | null = null): Draft[] =>
       radio: x.type === 'radio',
       focused: x === document.activeElement,
     }));
-/** Put drafts back after a redraw, each only where the same thing is still asked. */
 function restore(body: HTMLElement, list: Draft[], reopen = true): void {
   const find = (d: Draft): HTMLInputElement | undefined => {
     const matches = [...body.querySelectorAll<HTMLInputElement>('[data-draft]')].filter(
@@ -220,7 +164,6 @@ function restore(body: HTMLElement, list: Draft[], reopen = true): void {
   };
   for (const d of list) {
     let n = find(d);
-    // A correction under way to a filled field: open it again for the person.
     if (!n && !d.radio && reopen) {
       [...body.querySelectorAll<HTMLElement>('[data-change]')]
         .find((x) => x.dataset.change === d.key && draftContext.get(x)?.asked === d.asked)
@@ -257,37 +200,32 @@ const spokenWhere = (f: Placed): string =>
     : page(f) != null
       ? `Page ${page(f)}`
       : NAME[f.kind ?? ''] || 'The document';
-/** Field formats the kit can check, by the name a format string uses; one it doesn't know is the engine's to judge. */
 const FORMATS: Record<string, (t: string) => boolean> = {
   YYYYMMDD: (t) => {
-    // a real day: the date built from it is the same date back
     if (!/^\d{8}$/.test(t)) return false;
     const d = new Date(Date.UTC(+t.slice(0, 4), +t.slice(4, 6) - 1, +t.slice(6)));
     return (
       d.getUTCFullYear() === +t.slice(0, 4) && d.getUTCMonth() === +t.slice(4, 6) - 1 && d.getUTCDate() === +t.slice(6)
     );
   },
-  event: (t) => /[A-Za-z]/.test(t) && /\S\s+\S/.test(t), // an event is described in words, not one token
+  event: (t) => /[A-Za-z]/.test(t) && /\S\s+\S/.test(t),
   '25X#/50X#/75X#': (t) => /^(25|50|75)X\d+(-[A-Z]+)?$/.test(t),
 };
-/** Does `t` fit a format such as "YYYYMMDD | event | 25X#/50X#/75X#"? Any one alternative will do. */
 const fits = (format: string | null | undefined, t: string): boolean => {
   if (!format) return true;
   const alts = format.split('|').map((s) => s.trim());
   return alts.some((f) => FORMATS[f]?.(t) ?? true);
 };
-/** A marking-valued artifact; a notice may carry typed content instead, which isn't one. */
 const isMarking = (v: unknown): v is MarkingLike =>
   typeof v === 'string' || typeof (v as { text?: unknown } | null | undefined)?.text === 'string';
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** How many in `list` changed the document at all, whitespace included. */
 const changes = (list: Subject[]): number =>
   list.filter((f) => f.outcome?.result && f.marking?.as_written && f.outcome.result.text !== f.marking.as_written.text)
     .length;
 
 const wasAsked = (f: Subject): boolean =>
-  !!f.asked || !!f.history?.some((e) => e.act === 'answered' && !e.value?.apply); // an apply isn't an answer
+  !!f.asked || !!f.history?.some((e) => e.act === 'answered' && !e.value?.apply);
 const SHAPE: Record<Rung, string> = {
   quiet: '',
   noticeable: '',
@@ -302,10 +240,8 @@ const STAMP: Record<Rung, Stamp> = {
   action: ['attn', 'Needs you'],
   blocking: ['attn', 'Blocks finalize'],
 };
-/** A correction Marque has and nobody has applied. */
 const offered = (f: Subject): boolean =>
   (f.outcome?.kind === 'available' || f.outcome?.kind === 'generated') && !!f.outcome.result;
-/** An advisory card says what it is: a question, a correction to apply, another reading, or something to know. */
 const advisory = (f: Subject): Stamp => [
   'act',
   'asks' in f && f.asks
@@ -328,7 +264,6 @@ function stampOf(f: Subject, r: Rung, moment?: Moment): Stamp {
   return r === 'advisory' ? advisory(f) : STAMP[r];
 }
 
-/* ── C4 · the asks renderer ──────────────────────────────────────────── */
 const canRecordAct = (host: Host): boolean => typeof host.onAct === 'function';
 const canWriteDocument = (host: Host): boolean => canRecordAct(host) && !host.readOnly;
 
@@ -351,12 +286,9 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
   const form = el('form', 'mq-ask');
   const name = `ask-${f.id}-${++uid}`;
   let chosen: ActValue | null = null;
-  // Answer is never disabled: pressed with nothing chosen, it says what's missing (docs/COMPONENTS.md, C4).
   const err = el('div', 'err');
   err.id = `${name}-err`;
   err.setAttribute('role', 'alert');
-  // A typed marking has to look like one before it's written: capitals and marking punctuation,
-  // a portion in parentheses, a banner without, and a classification word in it, not punctuation alone.
   const shape =
     ({ portion: /^\([A-Z0-9/ ,_-]+\)$/, banner: /^[A-Z0-9/ ,_-]+$/ } as Record<string, RegExp>)[
       a.field?.format ?? ''
@@ -414,7 +346,6 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
   });
   form.append(fs);
 
-  // Free answer — always (decided 16 Oct: someone must always be able to type one).
   const fld = el('div', 'mq-field');
   const type = a.field?.type === 'marking' ? 'ype the marking' : 'ype your answer';
   const lab = el('label', null, Array.isArray(a.options) && !a.options.length ? `T${type}` : `Or t${type}`);
@@ -427,7 +358,6 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
   free.placeholder = a.field?.hint || 'Type an answer';
   free.addEventListener('input', () => {
     const t = free.value.trim();
-    // Blank text doesn't take the answer from a reading still picked.
     chosen = t ? { free: t } : chosen?.reading ? chosen : null;
     if (t) {
       form.querySelectorAll<HTMLInputElement>('input[type=radio]').forEach((x) => {
@@ -451,7 +381,6 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
 
   const acts = el('div', 'mq-acts');
   acts.append(button('attn', 'Answer', commit));
-  // Blocking is the same card with defer removed (docs/DERIVATION.md), and at the gate finalize is now.
   if (r !== 'blocking' && !GATE.has(host.moment) && f.deferred !== 'deferred')
     acts.append(button('ghost', 'Ask me at finalize', () => host.onAct?.(f, 'deferred')));
   if (f.deferred !== 'declined') acts.append(button('ghost', 'Not my call', () => host.onAct?.(f, 'declined')));
@@ -459,11 +388,9 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
   return form;
 }
 
-/* ── C3 · the finding card ───────────────────────────────────────────── */
 export function card(f: FindingView, host: Host = {}): HTMLElement {
   const moment = host.moment;
   const r = rung(f, moment);
-  // Tokens the engine says have help, and the vocabulary can explain (tier 1).
   const help = host.vocab ? (f.says.help || []).filter((k) => hasTip(host.vocab, k)) : [];
   const c = el('article', `mq-card ${shapeOf(f, r, moment)}`.trim());
   c.dataset.finding = f.id;
@@ -490,29 +417,23 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
   }
 
   if (answered(f)) {
-    // The answer becomes the headline; changing it is first-class, not an override.
     const v: ActValue = decision(f)?.value ?? {};
     c.append(el('h3', 'mq-q', v.reading?.reading || (wasAsked(f) && v.free ? `You wrote ${v.free}.` : 'Changed.')));
   } else if (f.overridden) {
     c.append(el('p', 'mq-p', 'Kept as written. Marque will report it.'));
   } else {
-    // Question first (decision: style C). The question is the card; the marking is context.
     if (f.asks) c.append(say('h3', 'mq-q', f.asks.text));
     c.append(say('p', 'mq-p', f.says.text));
   }
 
-  // As written → result, when there is a result and it differs.
-  // A pending choice shows the marking it asked the host to write.
   const result = f.outcome?.result && (f.outcome.kind !== 'choices' || answered(f)) ? f.outcome.result : null;
   if (f.marking?.as_written && !result && !f.overridden) {
-    // Still to be decided: the marking it's about, as context for the readings below.
     const ctx = el('div', 'mq-was');
     ctx.append(el('span', null, 'As written'), placed(mark(f.marking.as_written, { size: 'sm', help })));
     c.append(ctx);
   } else if (f.marking?.as_written && result && !f.overridden) {
     const was = el('div', 'mq-was');
     was.append(
-      // Offered and not yet applied, the document still says it (MD-0004).
       el('span', null, offered(f) && !answered(f) ? 'Now' : 'Was'),
       placed(mark(f.marking.as_written, { size: 'sm', help })),
       el('span', null, '→'),
@@ -528,7 +449,6 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
     );
     c.append(was);
   } else if (!f.marking?.as_written && result && !answered(f) && offered(f) && !f.overridden) {
-    // Nothing stood here: the marking is what would be added.
     const add = el('div', 'mq-was');
     add.append(el('span', null, 'To add'), placed(mark(result, { size: 'sm', help })));
     c.append(add);
@@ -538,13 +458,11 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
     c.append(now);
   }
 
-  // A decision here moves an artifact (its depends_on): say so beside the decision, the gate included.
   if (f.moves?.length && !answered(f) && !f.overridden) {
     const names = [...new Set(f.moves)].map((k) => `the ${(NAME[k] || k.replace(/_/g, ' ')).toLowerCase()}`);
     c.append(el('p', 'mq-p', `What you decide here changes ${names.join(' and ')}.`));
   }
 
-  // The alternative the author also wrote (advisory): one action away.
   if (
     canWriteDocument(host) &&
     f.outcome?.kind === 'chosen_over' &&
@@ -563,7 +481,6 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
   const ask = asks(f, host, r, help);
   if (ask) c.append(ask);
 
-  // Conservative fallback, named, for the unattended boundary.
   if (canWriteDocument(host) && f.outcome?.fallback && r === 'blocking') {
     const fb = el('div', 'mq-dep');
     fb.append(el('span', null, "If no one can answer, Marque's most restrictive form keeps every stated equity:"));
@@ -573,7 +490,6 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
   }
 
   const foot = el('div', 'mq-foot');
-  // "Why?" is there when there is more to say than the card already does.
   if (f.says.citation || f.says.caveat || f.outcome?.because || f.outcome?.readings?.length || r === 'noticeable') {
     const why = el('a', 'mq-why', 'Why?');
     why.href = '#';
@@ -585,22 +501,16 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
   }
   const ct = cite(f.says.citation, host);
   if (ct) foot.append(ct);
-  // Back to what Marque said: "Change my answer", "Undo" on a choice the
-  // person made, "Fix it after all" on an override. Each is a new line in the log.
   if (canWriteDocument(host) && answered(f))
     foot.append(button('ghost', wasAsked(f) ? 'Change my answer' : 'Undo', () => host.onAct?.(f, 'changed', null)));
   else if (canRecordAct(host) && f.overridden)
     foot.append(button('ghost', 'Fix it after all', () => host.onAct?.(f, 'changed', null)));
-  // No Undo on a fix the person must own; an override is recorded, not hidden.
-  // Only a fix Marque made or chose can be kept against: an available one isn't applied, a withheld one is none.
   else if (
     canRecordAct(host) &&
     (r === 'noticeable' || r === 'advisory') &&
     (f.outcome?.kind === 'applied' || f.outcome?.kind === 'chosen_over')
   )
     foot.append(button('ghost', 'Keep as written', () => host.onAct?.(f, 'kept_as_written')));
-  // Available or generated: Marque has the fix and the person applies it (CONTRACT: available → apply); the host
-  // writes it. A generated proposal is never shown as applied (MD-0004).
   if (canWriteDocument(host) && offered(f) && !answered(f) && !f.overridden) {
     const acts = el('div', 'mq-acts');
     acts.append(button('act', 'Apply', () => host.onAct?.(f, 'answered', { apply: true })));
@@ -610,8 +520,6 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
   return c;
 }
 
-/* ── C6 · the collapsed row ──────────────────────────────────────────── */
-/** An artifact's stamp says what it is: missing and derived, there but not required, changed, or done. */
 const artStamp = (a: ArtifactView, r: Rung, moment?: Moment): Stamp =>
   r === 'blocking'
     ? ['attn', stampOf(a, r, moment)[1]]
@@ -652,7 +560,6 @@ export function row(f: Subject, host: Host = {}, doc?: Doc | null): HTMLDivEleme
     li.classList.toggle('open', open);
     li.setAttribute('aria-expanded', String(open));
     if (!open) return;
-    // One card open at a time.
     li.closest('.mq-pane')
       ?.querySelectorAll('.mq-row-item.open')
       .forEach((o) => {
@@ -665,8 +572,6 @@ export function row(f: Subject, host: Host = {}, doc?: Doc | null): HTMLDivEleme
     const d = el('div', 'mq-row-detail');
     d.append(isArtifact(f) ? artifact(f, host, doc) : card(f, host));
     if (host.vocab) relabel(d, host.vocab);
-    // Escape from inside the card closes it and goes back to its row.
-    // A token's open tooltip takes the first Escape.
     d.addEventListener('keydown', (e) => {
       if (
         e.key !== 'Escape' ||
@@ -682,7 +587,6 @@ export function row(f: Subject, host: Host = {}, doc?: Doc | null): HTMLDivEleme
     li.after(d);
   };
   const click = () => {
-    // Under the width floor there is no room for a card: the host is told, and shows it its own way.
     if (host.narrow) {
       host.onOpen?.(f);
       host.onJump?.(f);
@@ -698,7 +602,6 @@ export function row(f: Subject, host: Host = {}, doc?: Doc | null): HTMLDivEleme
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault();
     click();
-    // Opened from the keyboard: on to the question, its chosen or first reading, else the field.
     const d = li.classList.contains('open') ? li.nextElementSibling : null;
     (
       d?.querySelector<HTMLElement>('input[type=radio]:checked') || d?.querySelector<HTMLElement>('input, button')
@@ -708,20 +611,15 @@ export function row(f: Subject, host: Host = {}, doc?: Doc | null): HTMLDivEleme
   return li;
 }
 
-/* ── C7 · document status ────────────────────────────────────────────── */
-/** A required artifact Marque derived and nobody has written: it goes in as the document goes out. */
 const due = (a: ArtifactView): boolean =>
   a.state === 'absent_but_required' && !!a.derived_value && a.fixability === 'fixable';
-/** No automatic artifact placement can be confirmed by a read-only host. */
 const unwritable = (doc: Doc, host: Host): number => (host.readOnly ? doc.document.artifacts.filter(due).length : 0);
-/** What a write is confirmed against: the engine's verdict where there is one, as `effectiveReady` reads it. */
 const confirmedAgainst = (doc: Doc): EvaluationBasis | null | undefined => {
   const verdict = doc.document.native_document_readiness;
   return isParsedNativeDocumentReadiness(verdict)
     ? documentReadinessEvaluationBasis(verdict)
     : doc.document.evaluation?.basis;
 };
-/** Read-only, nothing can be written, so a due artifact holds the document up. */
 const unconfirmedWrites = (doc: Doc, host: Host): string[] =>
   [
     ...new Set([
@@ -739,8 +637,6 @@ const ready = (doc: Doc, host: Host): boolean =>
     ...host,
     requiredWrites: [...(host.requiredWrites ?? []), ...doc.document.artifacts.filter(due).map((a) => a.id)],
   });
-/** What the gate lists: blockers and the writes still waiting, once each. A required
- *  finding that never blocks needs the person but holds nothing up. */
 const holding = (doc: Doc, host: Host = {}): string[] => [
   ...new Set([
     ...doc.document.blocking,
@@ -762,12 +658,10 @@ export function status(doc: Doc | null, host: Host = {}): HTMLDivElement {
   s.setAttribute('role', 'status');
   s.append(el('span', 'mq-label', 'This document'));
   s.append(el('span', 'sep'));
-  // The strip exists before Marque has run, so the host's layout never jumps.
   if (!doc || (host.engine && host.engine !== 'ok')) {
     s.append(el('span', 'mq-ui', '—'), el('span', 'mq-stamp quiet', ENGINE[host.engine ?? ''] || 'Not checked'));
     return s;
   }
-  // One marking speaks for the document only when every page has the same one.
   const banners = doc.document.artifacts.flatMap((a) =>
     a.kind === 'front_marking' && isMarking(a.derived_value) ? [a.derived_value] : [],
   );
@@ -780,7 +674,6 @@ export function status(doc: Doc | null, host: Host = {}): HTMLDivElement {
   const words = (t: string): HTMLSpanElement => el('span', 'mq-small', t);
   const stuck = unwritable(doc, host);
   if (ready(doc, host) && !g.must.length) {
-    // Plain, not celebratory: the Ready stamp is outlined because there is nothing to act on.
     s.append(el('span', 'mq-stamp', 'Ready'));
     if (overrides)
       s.append(
@@ -789,7 +682,6 @@ export function status(doc: Doc | null, host: Host = {}): HTMLDivElement {
       );
     else if (changes(g.done)) s.append(words(`${plural(changes(g.done), 'change', 'changes')} made quietly`));
   } else if (!g.must.length && doc.document.pending?.length) {
-    // Everything is answered; the host hasn't written it yet.
     s.append(
       el('span', 'mq-stamp', 'Not ready'),
       words(`${plural(doc.document.pending.length, 'answer', 'answers')} waiting to be written into the document`),
@@ -816,7 +708,6 @@ export function status(doc: Doc | null, host: Host = {}): HTMLDivElement {
   return s;
 }
 
-/** Read-only engine receipts: source text and candidate evidence never enter the view. */
 const TRANSFORMATION_NAMES: Readonly<Record<string, string>> = {
   normalized_ascii_case: 'Normalized ASCII case',
   missing_opening_delimiter_at_boundary: 'Missing opening delimiter at the boundary',
@@ -832,7 +723,6 @@ const RESOURCE_NAMES: Readonly<Record<string, string>> = {
   output_bytes: 'output bytes',
 };
 const MAX_SOURCE_BYTES = 262_144;
-// The producer's projection index cap covers receipts and candidate rows together.
 const MAX_INTAKE_INDEX_ITEMS = 8_192;
 const MAX_INTAKE_DISPLAY_CANDIDATES = 64;
 const safeIndex = (value: unknown, max = Number.MAX_SAFE_INTEGER): value is number =>
@@ -1069,7 +959,6 @@ function transformationReceipts(intake: DocumentIntake): HTMLDetailsElement {
   return details;
 }
 
-/* ── C6 · the pane ───────────────────────────────────────────────────── */
 const ENGINE: Record<string, string> = { checking: 'Checking', failed: 'Stopped' };
 const TITLES: Record<keyof Sections, string> = {
   must: 'Needs you',
@@ -1082,13 +971,11 @@ function engineState(host: Host): HTMLDivElement {
   const box = el('div', `mq-engine ${host.engine === 'failed' ? 'err' : ''}`.trim());
   const body = el('div', 'mq-txt');
   if (host.engine === 'checking') {
-    // No spinner: a sentence.
     body.append(
       el('div', 'mq-h', 'Checking the document…'),
       el('p', 'mq-p', 'Usually under a second. The pane fills in as results arrive.'),
     );
   } else if (host.engine === 'failed') {
-    // Fail-closed: no partial results, because none were produced.
     body.append(
       el('div', 'mq-h', 'Marque stopped before checking anything.'),
       el(
@@ -1116,7 +1003,6 @@ function engineState(host: Host): HTMLDivElement {
   return box;
 }
 
-/** The two tabs, Findings and History, and the panel the chosen one fills. */
 function tabbed(p: HTMLElement, host: Host): HTMLElement {
   const on: Tab = host.tab === 'history' ? 'history' : 'findings';
   const bar = el('div', 'mq-tabs');
@@ -1140,7 +1026,6 @@ function tabbed(p: HTMLElement, host: Host): HTMLElement {
       panel.setAttribute('aria-labelledby', t.id);
     }
     t.addEventListener('click', () => host.onTab?.(k));
-    // Two tabs: an arrow goes to the other one, Home and End to the first and last.
     t.addEventListener('keydown', (e) => {
       const to: Tab | null =
         e.key === 'Home'
@@ -1162,7 +1047,6 @@ function tabbed(p: HTMLElement, host: Host): HTMLElement {
   return panel;
 }
 
-/** What an act did, in a word or two. */
 const did = (e: LogEntry): string =>
   e.act === 'changed' && e.value == null
     ? 'Taken back'
@@ -1176,7 +1060,6 @@ const did = (e: LogEntry): string =>
 
 type DisclosedHistoryEntry = Extract<HistoryDisclosure['entries'][number], { status: 'available' }>;
 
-/** Index the provider's current display once; conflicting request or sequence identities withhold that act. */
 function historyDisplay(doc: Doc, context: HistoryDisclosureHost): (entry: LogEntry) => DisclosedHistoryEntry | null {
   const p = context.historyDisclosure;
   const binding = context.actBinding;
@@ -1229,7 +1112,6 @@ function history(doc: Doc, log: readonly LogEntry[], host: Host): HTMLElement {
     li.dataset.act = e.act;
     li.append(el('span', 'where', x ? where(x) : e.about?.anchor ? where({ anchor: e.about.anchor }) : '—'));
     const what = el('div', 'what', did(e));
-    // In force: the last act on its id, and still the one the finding stands on.
     const last = newest.findIndex((y) => y.id === e.id) === i;
     const force = last && !!x && [x.person, isArtifact(x) ? null : decision(x)].some((d) => d && canon(d) === canon(e));
     if (force && !isArtifact(x) && e.act === 'kept_as_written' && x.marking?.as_written)
@@ -1238,7 +1120,6 @@ function history(doc: Doc, log: readonly LogEntry[], host: Host): HTMLElement {
     if (disclosed?.text) what.append(el('span', 'mq-p', disclosed.text));
     if (disclosed?.marking) what.append(placed(mark(disclosed.marking, { form: 'folded' })));
     li.append(what);
-    // Routing acts (later, not my call) leave the question open: there is nothing to take back.
     const back =
       force &&
       !e.value?.fields &&
@@ -1248,7 +1129,6 @@ function history(doc: Doc, log: readonly LogEntry[], host: Host): HTMLElement {
       if (canWriteDocument(host)) end.append(button('ghost', 'Take back', () => host.onAct?.(x, 'changed', null)));
       li.append(end);
     }
-    // Written, and so no longer a finding: what it replaced can still go back.
     const gone = x ? undefined : doc.document.withdrawn?.find((w) => w.id === e.id && w.written);
     if (last && gone && host.onTakeBack && canWriteDocument(host) && !e.value?.fields && e.value != null) {
       const end = el('div', 'end');
@@ -1269,7 +1149,6 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
   p.append(head);
 
   const down = host.engine && host.engine !== 'ok';
-  // Still checking with results in: they show as they arrive, under the checking notice.
   const partial = host.engine === 'checking' && !!doc;
   if (!doc || (!partial && down)) {
     head.append(
@@ -1297,8 +1176,7 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
   if (doc.document.intake) p.append(transformationReceipts(doc.document.intake));
 
   if (host.readOnly) {
-    // The host's state, not Marque's. Findings still show; a reader needs them too.
-    const waiting = doc.document.pending?.length || 0; // acts the host hasn't written, not Marque's own fixes
+    const waiting = doc.document.pending?.length || 0;
     const ro = el('div', 'mq-engine');
     const body = el('div', 'mq-txt');
     body.append(
@@ -1313,7 +1191,6 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
     p.append(ro);
   }
 
-  // Once anything is done, it can be looked back on: the findings or the History (MD-0028).
   const out = host.log?.length ? tabbed(p, host) : p;
   const findings = !host.log?.length || host.tab !== 'history';
   const notices = currentNotices(doc, host);
@@ -1335,11 +1212,9 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
     sec.append(sh);
     const rows = el('div', 'mq-rows');
     if (k === 'done') {
-      // Collapsed by default to one row with a count. Nothing in it is ever hidden from the receipt.
       const det = el('details', 'mq-quiet');
       if (list.some((f) => f.id === host.open)) det.open = true;
       const sum = el('summary', 'mq-row-item');
-      // Not everything here changed the document: a withheld note or a canonical artifact is done, not a change.
       const n = changes(list);
       sum.append(
         el('span', 'where', ''),
@@ -1362,7 +1237,6 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
   if (notices.length && findings) out.append(noticeSection(notices, host));
 
   const foot = el('div', 'mq-pane-foot');
-  // Only what this host can do: a button that does nothing is worse than none.
   const { onGate, onLookup, onReceipt } = host;
   foot.append(
     ...(onGate ? [button('ghost', 'Check before sending', () => onGate())] : []),
@@ -1373,12 +1247,6 @@ export function pane(doc: Doc | null, host: Host = {}): HTMLDivElement {
   return p;
 }
 
-/**
- * The source list a native `source_list_needed` finding generated, quoted from `text` (the source the findings were
- * bound to): one item per source with its own Declassify On. An event is described, never quoted. The list is
- * generated, not applied: the host keeps it on or with the document. `data-copy` carries the plain-text list. When a
- * source is named in another part of the document, `otherParts` holds that part's text by its `contribution_id`.
- */
 export function sourceList(
   finding: NativeMarkingFinding,
   text: string,
@@ -1417,11 +1285,10 @@ export function sourceList(
   return section;
 }
 
-/* ── C9 · artifact card (banner, CAB) ────────────────────────────────── */
 export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HTMLElement {
   const r = artRung(a, host.moment);
   const must = r === 'blocking' || r === 'action';
-  const atGate = must && !artWaits(a, host.moment); // gold now, not at finalize
+  const atGate = must && !artWaits(a, host.moment);
   const c = el('article', `mq-card ${atGate ? 'must-act' : a.state === 'absent_but_required' ? 'absent' : ''}`.trim());
   c.dataset.artifact = a.id;
   const head = el('div', 'mq-card-head');
@@ -1431,14 +1298,12 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
   c.append(head);
   c.append(say('p', 'mq-p', a.says.text));
   if (a.derived_value) {
-    // Typed notice content isn't a marking: its words are the host's to show. Either way it can be applied.
     c.append(
       isMarking(a.derived_value)
         ? placed(mark(a.derived_value, { size: 'lg', state: 'derived' }))
         : el('p', 'mq-p', 'Marque has a notice to add here.'),
     );
     if (a.placement) c.append(el('span', 'mq-place', `Placed: ${a.placement.replace(/_/g, ' ')}`));
-    // Generated, not applied: the person can apply it; the host writes it (docs/COMPONENTS.md, C9).
     const fixes = a.state === 'absent_but_required' || a.state === 'present_not_canonical';
     if (a.applying && fixes) c.append(el('p', 'mq-p', 'Waiting to be written into the document.'));
     else if (a.fixability === 'fixable' && fixes && canWriteDocument(host)) {
@@ -1447,7 +1312,6 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
       c.append(acts);
     }
   }
-  // Present but not required: an Advisory in its own right, one optional action. Leaving it is the other choice.
   if (a.state === 'present_not_required' && !a.applying && canWriteDocument(host)) {
     const acts = el('div', 'mq-acts');
     acts.append(button('act', 'Remove it', () => host.onAct?.(a, 'answered', { remove: true })));
@@ -1456,7 +1320,6 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
     c.append(el('p', 'mq-p', 'Waiting to be removed from the document.'));
   if (a.fields) {
     const dl = el('div', 'mq-cab');
-    // A field a person fills: labeled by its key, committed on Enter or Fill in.
     const entry = (k: string, fld: ArtifactField, key: HTMLElement): HTMLSpanElement => {
       if (!canWriteDocument(host)) {
         const value = el('span', `v ${fld.state === 'blank' ? 'blank' : ''}`.trim(), fld.value || 'Not provided');
@@ -1482,7 +1345,6 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
       const fill = () => {
         const t = inp.value.trim();
         if (!t || t === fld.value) return;
-        // A declared format is checked before the value is recorded; the field stays open until it fits.
         if (!fits(fld.format, t)) {
           v.classList.add('bad');
           err.textContent = `That doesn’t fit this field. Use: ${(fld.format ?? '')
@@ -1527,8 +1389,6 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
             : fld.format || '',
       );
       if (fld.hint) v.title = fld.hint;
-      // A filled field stays correctable: a typo, or Classified By when someone else made the call.
-      // Read-only too: the correction waits with the other answers.
       if (has) {
         const change = button('ghost', 'Change', () => {
           const n = entry(k, fld, key);
@@ -1586,8 +1446,6 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
   return c;
 }
 
-/* ── Warnings and notices ────────────────────────────────────────────── */
-/** The engine's open notices, while its verdict is about the document as it stands now. */
 function currentNotices(doc: Doc, host: Host): NoticeView[] {
   const verdict = doc.document.native_document_readiness;
   if (!isParsedNativeDocumentReadiness(verdict)) return [];
@@ -1595,7 +1453,6 @@ function currentNotices(doc: Doc, host: Host): NoticeView[] {
   return basis !== null && sameOperativeBasis(basis, host.currentBasis) ? openNotices(verdict) : [];
 }
 
-/** The answers every question carries, whatever texts it offers: one the person types, and "Not my call" (MD-0011). */
 function noticeAnswer(view: NoticeView, host: Host): HTMLElement {
   const { notice } = view;
   const decline = button('ghost', 'Not my call', () => host.onNotice?.({ act: 'declined', notice }));
@@ -1639,8 +1496,6 @@ function noticeAnswer(view: NoticeView, host: Host): HTMLElement {
   return form;
 }
 
-/** One warning or notice: what the document needs or the question only the person can answer, where it goes, and
- *  the official text. A missing required one must act only at the gate; while writing it is an open item. */
 export function noticeCard(view: NoticeView, host: Host = {}): HTMLDivElement {
   const must = view.must && GATE.has(host.moment);
   const c = el('div', `mq-card ${must ? 'must-act' : 'can-act'}`);
@@ -1678,8 +1533,6 @@ function noticeSection(views: NoticeView[], host: Host): HTMLElement {
   return sec;
 }
 
-/* ── C10 · finalize gate ─────────────────────────────────────────────── */
-/** What still needs the person but never holds the document, such as a paragraph with no portion mark. */
 function openSection(open: FindingView[], host: Host): HTMLElement {
   const sec = el('section', 'mq-section must');
   const head = el('div', 'mq-section-head');
@@ -1696,7 +1549,6 @@ const AUTHORITY_LINE = {
   derived_from_or_reason: 'The authority block needs a Derived From line, or a Reason line.',
   declassify_on: 'The authority block needs a Declassify On line.',
 } as const;
-/** One line for each thing the document's markings leave out: `['RELIDO']` on two markings is one line. */
 function leftOut(rows: readonly NativeImpliedNotWritten[]): string[] {
   const counts = new Map<string, number>();
   for (const row of rows) {
@@ -1709,7 +1561,6 @@ function leftOut(rows: readonly NativeImpliedNotWritten[]): string[] {
       : `${n} markings leave out ${what === 'something it must say' ? 'something they must say' : what}.`,
   );
 }
-/** What the verdict says of the markings themselves, when no card asks for the person. */
 function markingLines(doc: Doc, status: NativeReadinessStatus | null): string[] {
   if (status === 'incomplete')
     return [
@@ -1719,8 +1570,6 @@ function markingLines(doc: Doc, status: NativeReadinessStatus | null): string[] 
     ? ['Some markings are still wrong. Apply the corrections Marque offers, or fix them by hand.']
     : [];
 }
-/** What the engine's verdict says the document still lacks, in plain words: its page banners, its authority block
- *  lines, its required warnings and notices, and what its markings leave out. */
 function missingPieces(doc: Doc, host: Host): { markings: string[]; pieces: string[]; left: string[] } {
   const none = { markings: [], pieces: [], left: [] };
   const verdict = doc.document.native_document_readiness;
@@ -1728,7 +1577,6 @@ function missingPieces(doc: Doc, host: Host): { markings: string[]; pieces: stri
   const implied = verdict.implied_not_written ?? [];
   const markings = markingLines(doc, verdict.marking_findings);
   if (!verdict.missing_pieces.length && !implied.length && !markings.length) return none;
-  // A verdict on another revision may name a piece the person has since written: say nothing it cannot stand behind.
   const basis = documentReadinessEvaluationBasis(verdict);
   if (basis === null || !sameOperativeBasis(basis, host.currentBasis)) return none;
   const pages = verdict.missing_pieces.filter((p) => p.piece === 'page_banner').length;
@@ -1758,9 +1606,6 @@ function lacksHeading(markings: number, missing: number, notices: number, left: 
     : `Not ready. The document needs ${notices} warnings or notices.`;
 }
 
-/** The Needs-you section with defer removed, in the pane's own words, with
- *  the answers inline. The host calls it at its real moment; pass that moment
- *  as host.moment ('finalize' when it isn't one of the gate moments). */
 export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
   const h: Host = GATE.has(host.moment) ? host : { ...host, moment: 'finalize' };
   const ids = doc.document.blocking;
@@ -1768,20 +1613,16 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
   g.setAttribute('role', 'region');
   g.setAttribute('aria-label', 'Before this can go out');
   const vocab = host.vocab;
-  if (vocab) queueMicrotask(() => relabel(g, vocab)); // once its cards are in
+  if (vocab) queueMicrotask(() => relabel(g, vocab));
   const notices = currentNotices(doc, h);
   const listed = new Set(holding(doc, host));
   const open = doc.findings.filter(
     (f) => f.outcome?.kind !== 'covered_by' && rung(f, h.moment) === 'action' && !listed.has(f.id) && !answered(f),
   );
   if (!ids.length) {
-    // Still the last look before it goes out: what will be written, and what the person answered.
     const n = doc.document.pending?.length;
-    // What still has to be written: pending acts, and a derived artifact nobody has written. Done acts are not future writes.
     const pend = new Set(doc.document.pending || []);
     const will = doc.document.artifacts.filter((a) => pend.has(a.id) || due(a));
-    // What the person decided and still stands; one they took back is the receipt's to show.
-    // Overrides too: the last look says which markings will be reported as kept.
     const decided = doc.findings.filter((f) => pend.has(f.id) || answered(f) || f.overridden);
     const stuck = unwritable(doc, host);
     const isReady = ready(doc, h);
@@ -1816,7 +1657,6 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
     if (open.length) g.append(openSection(open, h));
     return g;
   }
-  // An answer still waiting to be written holds it up too, and so, read-only, does a required artifact nobody can write.
   const all = holding(doc, host);
   g.append(
     el(
@@ -1836,10 +1676,6 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
   return g;
 }
 
-/**
- * Draw the gate in `root`, or draw it again after an act or a new review: what was typed and not sent stays, and
- * focus stays on the card it was on. Once that card is settled, focus goes to the heading, which says what is left.
- */
 export function showGate(root: HTMLElement, doc: Doc, host: Host = {}): void {
   const within = root.contains(document.activeElement);
   const key = (c: HTMLElement | null | undefined) => c?.dataset.finding ?? c?.dataset.artifact;
@@ -1848,7 +1684,6 @@ export function showGate(root: HTMLElement, doc: Doc, host: Host = {}): void {
   const kept = drafts(root);
   const next = gate(doc, host);
   root.replaceChildren(next);
-  // A field just filled in is not opened again.
   restore(root, kept, false);
   if (!within || root.contains(document.activeElement)) return;
   const heading = next.querySelector<HTMLElement>('.mq-q');
@@ -1857,7 +1692,6 @@ export function showGate(root: HTMLElement, doc: Doc, host: Host = {}): void {
   (card?.querySelector<HTMLElement>('input') ?? card?.querySelector<HTMLElement>('button') ?? heading)?.focus();
 }
 
-/* ── C11 · derivation panel ──────────────────────────────────────────── */
 export function derivation(a: ArtifactView, doc: Doc, host: Host = {}): HTMLDivElement {
   const d = el('div', 'mq-deriv');
   (a.derivation || []).forEach((step, i) => {
@@ -1877,10 +1711,6 @@ export function derivation(a: ArtifactView, doc: Doc, host: Host = {}): HTMLDivE
   return d;
 }
 
-/* ── C12 · audit receipt ─────────────────────────────────────────────── */
-/** What the engine will attest for this session. Content-ignorant by
- *  construction: markings, rule ids, spans, decisions — never body text.
- *  Every act the person took is listed, including each changed answer. */
 export function receipt(doc: Doc, session: Session = {}): HTMLDivElement {
   const r = el('div', 'mq-receipt');
   const hd = el('div', 'hd');
@@ -1889,7 +1719,6 @@ export function receipt(doc: Doc, session: Session = {}): HTMLDivElement {
     el('span', 'who', session.classifier_id || 'classifier id not set'),
   );
   r.append(hd);
-  // Private log payload is not a disclosure grant. Only host-projected text/markings are displayable.
   const display = historyDisplay(doc, session);
   const acts = (x: Receiptable): HTMLElement => {
     const out = el('span');
@@ -1910,12 +1739,10 @@ export function receipt(doc: Doc, session: Session = {}): HTMLDivElement {
     b.append(el('span', null, `${f.rule.scheme}:${f.rule.predicate} · ${f.outcome.kind.replace(/_/g, ' ')}`));
     if (did.hasChildNodes()) b.append(document.createTextNode(' · '), did);
     if (f.marking?.as_written) b.append(placed(mark(f.marking.as_written, { size: 'xs' })));
-    // A pending answer's overlaid result is historical until the engine evaluates it.
     if (!f.person && f.outcome?.result) b.append(placed(mark(f.outcome.result, { size: 'xs', state: 'changed' })));
     ln.append(b);
     r.append(ln);
   }
-  // Every artifact, card or not: present and absent-not-required ones live only here.
   for (const a of doc.document.artifacts) {
     const ln = el('div', 'ln');
     const did = acts(a);
@@ -1926,7 +1753,6 @@ export function receipt(doc: Doc, session: Session = {}): HTMLDivElement {
     ln.append(el('span', 't', where(a)), b);
     r.append(ln);
   }
-  // Acts on findings a later lint withdrew stay in the audit.
   for (const x of doc.document.withdrawn || []) {
     const ln = el('div', 'ln');
     const a: Partial<Snapshot> = x.about || {};
@@ -1951,28 +1777,6 @@ export function receipt(doc: Doc, session: Session = {}): HTMLDivElement {
   return r;
 }
 
-/* ── mount · the pane, wired to the kit's state ──────────────────────── */
-/**
- * Mount the pane in `root` and keep it current.
- *
- *   const p = mount(el, { doc, state, moment, onChange, onHelp, onJump, ... });
- *   p.update({ doc })       // after a re-lint
- *   p.update({ doc, linted: n, seq }) // async: n = p.state.log.length when that lint
- *                                     // began; seq = the host's request counter
- *   p.update({ moment })    // the host's moment changed
- *   p.view()                // the document with the person's acts on it
- *
- * Help on tokens is bound inside the pane; a host that renders gate() or a
- * card elsewhere binds tips(surface, vocab, p.host) on that surface too.
- *
- * A user action reaches `onAppend` first. The kit adopts only its acknowledged
- * state; a new committed act is then handed to `onChange(state, act)` for host
- * work. A refusal remains pending outside ordered history and never dispatches
- * a write. `onChange` with a null act is still used for bookkeeping only.
- * An answer stays pending, and the document not ready, until the host re-lints
- * and passes the new `doc`. A new Action required is announced in a polite live
- * region; Quiet changes are not.
- */
 export function mount(
   root: HTMLElement,
   { doc = null, state = empty(), moment = 'editing', engine = 'ok', readOnly = false, ...host }: MountOptions = {},
@@ -2004,18 +1808,13 @@ export function mount(
     tab: 'findings',
     seq: null,
   };
-  // Findings already there at mount aren't news; the first ones to arrive later are.
   let said: Set<string> | null = doc ? null : new Set(),
     unseen = false;
   const live = el('div', 'mq-sr');
   live.setAttribute('aria-live', 'polite');
   const body = el('div');
-  // The kit root carries the tokens; one above it (with its theme) wins, so only add it when there is none.
   const added = !root.closest('.mq');
   if (added) root.classList.add('mq');
-  // A theme set above on something that isn't a kit root: the root this mount made follows it, since
-  // its own .mq light defaults would otherwise win over what it inherits. Kept in step as it changes.
-  // A theme the host sets on the root later is the host's: mirroring stops and never removes it.
   let mirrors = added && !root.hasAttribute('data-mq-theme'),
     mine: string | null = null;
   const follow = () => {
@@ -2031,15 +1830,12 @@ export function mount(
     mine = t;
   };
   follow();
-  // Every mount is its own query container, so the card's narrow rules follow this pane, not a wider ancestor.
   root.classList.add('mq-mount');
   root.replaceChildren(body, live);
-  let theme = check(root); // before the first draw, so a failing host token never shows
-  // Under the floor, rows only, in the room there is: the root's own minimum steps aside.
+  let theme = check(root);
   const narrowed = () => root.classList.toggle('mq-narrow', !!theme?.narrow);
   narrowed();
   host.onTheme?.(theme);
-  // A marking stacked or not at one width is measured again at another.
   let width = 0;
   const sized =
     typeof ResizeObserver !== 'undefined' &&
@@ -2052,7 +1848,7 @@ export function mount(
   const unwatch =
     typeof MutationObserver !== 'undefined'
       ? watch(root, (r) => {
-          follow(); // a change above: if it moved the root's theme, that change checks again
+          follow();
           const was = !!theme?.narrow;
           theme = r;
           narrowed();
@@ -2092,11 +1888,9 @@ export function mount(
       return cur.state.log;
     },
     onTab(t: Tab) {
-      // The undo strip belongs to the findings it stood among.
       recent?.end();
       cur.tab = t;
       draw();
-      // From the keyboard, focus goes with the tab chosen.
       body.querySelector<HTMLElement>(`.mq-tab[data-tab="${t}"]`)?.focus();
     },
     get narrow() {
@@ -2104,10 +1898,8 @@ export function mount(
     },
     onOpen(f: Subject | null) {
       cur.open = f?.id ?? null;
-      // Opening it is seeing it. Recorded now and drawn when the row closes, so rows never move under the pointer.
       if (f) {
         const s = see(cur.state, f);
-        // Narrow, there's no card to close, so the row is drawn as seen now.
         if (s !== cur.state) {
           cur.state = s;
           host.onChange?.(s, null);
@@ -2126,8 +1918,6 @@ export function mount(
     onTakeBack: host.onAppend ? (x) => void submit(x.id, 'changed', null, x.about) : undefined,
   };
 
-  /** The undo window: for UNDO_MS after an act, the card's place says what was done and offers Undo.
-   *  Hovering or focusing it stops the clock; leaving starts it again. One at a time: the next act replaces it. */
   let recent: {
     id: string;
     section: string | null;
@@ -2135,13 +1925,9 @@ export function mount(
     strip: HTMLElement;
     say: string;
     end: () => void;
-    /** Is the act still the one in force on its finding? */
     holds: () => boolean;
-    /** Draw its marking again from the latest view. */
     paint: () => void;
-    /** Was focus on it when the pane was taken down to redraw? */
     focused: boolean;
-    /** Focus isn't on it: start the clock again if focus was what stopped it. */
     left: () => void;
   } | null = null;
   function undoable(f: Subject, act: Act, value: ActValue | null, appended?: LogEntry): void {
@@ -2149,7 +1935,6 @@ export function mount(
     const li = body.querySelector<HTMLElement>(`.mq-row-item[data-finding="${CSS.escape(f.id)}"]`);
     const sec = li?.closest('.mq-section');
     const after = [...(sec?.querySelectorAll<HTMLElement>('.mq-row-item[data-finding]') ?? [])];
-    // The host applies: an apply or a removal is asked for here, not done.
     const word = value?.apply ? 'Will be applied' : value?.remove ? 'Will be removed' : DONE[act];
     const strip = el('div', 'mq-row-item mq-undo');
     strip.dataset.undo = f.id;
@@ -2160,14 +1945,11 @@ export function mount(
     end.append(
       button('ghost', 'Undo', () => {
         const ok = holds();
-        // A re-lint may have withdrawn it since: the act is taken back on what it was taken on.
         if (ok) void submitAct(target() ?? f, 'changed', null);
         else stop();
       }),
     );
     strip.append(end);
-    // The act this strip undoes, and whether it is still the one in force: a re-lint may have put another
-    // question or marking under the same id, and Undo must not bring the old one back over it.
     const entry = canon(appended ?? cur.state.log[cur.state.log.length - 1]);
     const target = (): Subject | undefined => {
       const v = cur.doc && docView(cur.doc, cur.state);
@@ -2175,11 +1957,8 @@ export function mount(
     };
     const holds = (): boolean => {
       const x = target();
-      // An artifact's apply or removal can be taken back only until it is written: core has no reversal
-      // of a written one, so once the host re-lints the strip goes.
       return !x || [x.person, isArtifact(x) ? null : decision(x)].some((d) => d && canon(d) === entry);
     };
-    // The marking as the latest view has it: a re-lint may have changed it since.
     let seen: Subject | undefined;
     const paint = (): void => {
       const x = target() ?? seen;
@@ -2209,7 +1988,6 @@ export function mount(
       clearTimeout(timer);
       if (recent?.strip !== strip) return;
       recent = null;
-      // Focus can't be in it (that stops the clock), unless it is going away with the pane.
       strip.remove();
     };
     strip.addEventListener('mouseenter', () => ((over = true), hold()));
@@ -2238,10 +2016,8 @@ export function mount(
     };
     run();
   }
-  /** Put the undo strip back where the card was, in a pane just drawn. */
   function replace(): void {
     if (!recent) return;
-    // Nothing left to undo: a re-lint put something else under its id.
     if (!recent.holds()) return recent.end();
     recent.paint();
     const { section, next, strip } = recent;
@@ -2251,23 +2027,18 @@ export function mount(
     if (before) before.before(strip);
     else if (into) into.append(strip);
     else {
-      // Its section went with it: the strip stands on its own above the first one left.
       const rows = el('div', 'mq-rows');
       rows.append(strip);
       const at = body.querySelector('.mq-section, .mq-pane-foot');
       if (at) at.before(rows);
       else body.querySelector('.mq-pane')?.append(rows);
     }
-    // Done is collapsed: open while it holds the strip, or nobody sees it.
     const det = strip.closest('details');
     if (det) det.open = true;
-    // Focus that was on it comes back; a browser that sent no focusout when it left mustn't leave the clock stopped.
     if (recent.focused) strip.querySelector('button')?.focus();
     else recent.left();
   }
 
-  /** A redraw replaces the pane; put focus back on the same finding's card,
-   *  or its row when the card is closed, so a keyboard user isn't sent to the top. */
   function refocus(id: string | null | undefined): void {
     if (!id) return;
     queueMicrotask(() => {
@@ -2287,9 +2058,8 @@ export function mount(
     return n ? (n.dataset.finding ?? n.dataset.artifact ?? null) : null;
   };
 
-  /** What the person has picked or typed and not yet sent, by a key that survives a redraw. */
   let acting: string | null = null,
-    gen = 0; // the finding being acted on (its draft is spent); which draw is current
+    gen = 0;
   const canRetryPending = (item: PendingAppend): boolean =>
     item.state === 'staged' || item.reason !== 'sequence-exhausted';
   const nextPendingRequest = (state: State): PendingAppend | undefined => state.pendingAppends?.find(canRetryPending);
@@ -2308,13 +2078,11 @@ export function mount(
       : '';
   let appendRetryable = !!pendingRequest;
   let appendInFlight: string | null = null;
-  // `fresh`: the person just acted, so what they had in the form went with it.
   let parked: Draft[] = [];
   let writeAuthorityRevoked = false;
-  let dead = false; // destroyed: a draw queued before it (onOpen, a resize) draws nothing
+  let dead = false;
   function draw(focusId?: string | null, { fresh = false }: { fresh?: boolean } = {}): void {
     if (dead) return;
-    // While History shows, what was picked or typed on Findings is held for when it comes back.
     const got = fresh ? [] : body.querySelector('.mq-history') ? parked : drafts(body, acting);
     const kept = cur.tab === 'history' ? [] : got;
     parked = cur.tab === 'history' ? got : [];
@@ -2323,7 +2091,6 @@ export function mount(
     const ok = cur.engine === 'ok';
     if (v && (ok || cur.engine === 'checking')) {
       const now = sections(v, cur.moment).must;
-      // Keyed by the question too: one asked again under the same id is news.
       const key = (f: Subject): string => `${f.id} ${canon(f.asks ? disclosedAsks(f.asks) : null)}`;
       const before = said;
       if (before && ok)
@@ -2331,14 +2098,10 @@ export function mount(
           .filter((f) => !before.has(key(f)))
           .map((f) => `${spokenWhere(f)} needs you.`)
           .join(' ');
-      // While checking, only the first results set the baseline; what arrives after is told once it's done.
       if (ok || !said) said = new Set(now.map(key));
     }
-    // Never leave an old announcement behind for someone to find later.
     live.textContent = say;
-    // A popover opened on the last draw acts on the findings it was drawn from: it goes with them.
     closeWithin(root, { windows: false });
-    // Read after the popover has handed focus back to its row or card, so focus follows into the new draw.
     if (focusId === undefined) focusId = focusedId();
     if (recent) recent.focused = recent.strip.contains(document.activeElement);
     const onTab = body.contains(document.activeElement) && document.activeElement?.closest<HTMLElement>('.mq-tab');
@@ -2355,10 +2118,8 @@ export function mount(
     body.replaceChildren(view);
     replace();
     if (onTab) body.querySelector<HTMLElement>(`.mq-tab[data-tab="${onTab.dataset.tab}"]`)?.focus();
-    if (host.vocab) relabel(body, host.vocab); // this pane's own vocabulary
+    if (host.vocab) relabel(body, host.vocab);
     refocus(focusId);
-    // After the open card is back (a microtask) and focus with it.
-    // Only into this draw: a later one collects its own.
     const mine = ++gen;
     if (kept.length)
       queueMicrotask(() =>
@@ -2370,8 +2131,6 @@ export function mount(
   const actOwnerKey = (binding: ActAppendBinding | null): string =>
     canon({ documentId: binding?.documentId ?? null, chain: binding?.chain ?? null });
   const adoptHostState = (next: State, resolvedRequestId?: string): void => {
-    // A concurrent acknowledgement can arrive with an older same-owner snapshot.
-    // Keep the newer history unless the incoming log contains it exactly.
     const incomingContainsCurrent = cur.state.log.every((entry) =>
       next.log.some((candidate) => candidate.sequence === entry.sequence && canon(candidate) === canon(entry)),
     );
@@ -2381,8 +2140,6 @@ export function mount(
       currentFrontier === undefined ||
       (incomingFrontier !== undefined && Number.isSafeInteger(incomingFrontier) && incomingFrontier >= currentFrontier);
     const base = incomingContainsCurrent && incomingIsAtLeastAsNew ? next : cur.state;
-    // `seen` and `linted` are independent local bookkeeping. Preserve pending
-    // host intents too, while letting a fresh refusal update a staged row.
     const seen = [...base.seen];
     for (const item of cur.state.seen) {
       if (!seen.some((known) => canon(known) === canon(item))) seen.push(item);
@@ -2533,9 +2290,6 @@ export function mount(
       if (sameOwner() && contextIsCurrent()) adoptHostState(result.state);
       const storedRequest = nextPendingRequest(cur.state);
       pendingRequest = storedRequest ?? (result.reason === 'sequence-exhausted' ? null : (result.pending ?? request));
-      // A refusal belongs to the exact document/basis it was issued against.
-      // If that context moved while the host was working, leave it untouched
-      // and let the person retry the same request against the current context.
       appendRetryable = !sameOwner() || !contextIsCurrent();
       appendStatus =
         !sameOwner() || !contextIsCurrent()
@@ -2558,8 +2312,6 @@ export function mount(
 
     const { entry, replayed } = result;
     if (!sameOwner() || !contextIsCurrent()) {
-      // A committed acknowledgement remains history for the same owner, but
-      // it must not trigger a write after the view loses write authority.
       if (sameOwner()) adoptHostState(result.state, request.requestId);
       appendStatus =
         'The action was recorded, but the document or chain changed before it could be applied. The same request remains pending; retry it after restoring its document.';
@@ -2568,8 +2320,6 @@ export function mount(
       return;
     }
 
-    // Adopt only after the host's exact acknowledgement is bound to the still
-    // current document, chain, and evaluation basis.
     adoptHostState(result.state, request.requestId);
     pendingRequest = nextPendingRequest(cur.state) ?? null;
     appendRetryable = !!pendingRequest;
@@ -2590,7 +2340,6 @@ export function mount(
     const inPane = body.contains(document.activeElement);
     recent?.end();
     if (back) {
-      // A field filled in at the gate has its card open there already.
       if (inPane || !entry.value?.fields) cur.open = entry.id;
       cur.tab = 'findings';
     } else {
@@ -2622,8 +2371,7 @@ export function mount(
   return {
     get theme() {
       return theme;
-    }, // the gate's report: { checked, rejected: [{ token, measured, floor, fallback }] }
-    /** Take the pane down: its theme watchers go, and so does what it drew. */
+    },
     destroy() {
       dead = true;
       recent?.end();
@@ -2639,11 +2387,7 @@ export function mount(
     },
     update({ linted: upTo, seq, open, actBinding, state: recorded, ...next }: Update) {
       if (recorded) adoptHostState(recorded);
-      // A lint that began before the one already shown is stale: keep the newer document.
-      // `seq` orders lints that began at the same point in the log. A stale lint's
-      // failure is as stale as its document: neither replaces the newer one.
       const lint = 'doc' in next || 'engine' in next;
-      // One request may send several updates (partial results, then done): an equal `seq` is the same lint.
       if (
         lint &&
         ((upTo != null && upTo < (cur.state.linted ?? 0)) || (seq != null && cur.seq != null && seq < cur.seq))
@@ -2664,8 +2408,6 @@ export function mount(
         const v = cur.doc && docView(cur.doc, cur.state);
         h.onOpen?.((open && v && [...v.findings, ...v.document.artifacts].find((x) => x.id === open)) || null);
       }
-      // A new lint is the host saying it applied what the person answered: everything
-      // up to `upTo`, the log length when the host started that lint (default: all of it).
       if (next.doc) {
         const s = linted(cur.state, upTo);
         if (s.linted !== cur.state.linted) {

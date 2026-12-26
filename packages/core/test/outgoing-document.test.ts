@@ -28,7 +28,6 @@ const declarations = Object.values(SOURCES).map(([source_id, revision_id]) => ({
   selected: [],
 }));
 
-/** The six-part document the host is about to send, written out by hand. */
 const outgoing = () => ({
   parts: [
     { sourceId: 'memo', revisionId: 'r1', contributionId: 'c1' },
@@ -50,7 +49,6 @@ const current = (doc: OutgoingDocument = outgoing()): EvaluationBasis => {
   return basis;
 };
 
-/** The engine's ready answer, with part `cN` read from the source the Nth letter names. */
 function answer(owners: string, edit: (basis: any) => void = () => {}) {
   const wire = structuredClone(signedOff);
   wire.basis.contributions = owners.split('').map((_, i) => `c${i + 1}`);
