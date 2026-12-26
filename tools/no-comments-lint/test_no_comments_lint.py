@@ -166,6 +166,7 @@ class OtherLanguagesFail(unittest.TestCase):
         ("patterns", "# note\n*.log\n", [1]),
         ("shell", "if A='b c' /usr/bin/awk '\n# d\n1'; then x=$(awk '1 # e'); fi\n", [2, 3]),
         ("shell", "[[ a == b && # c\n(d) ]]; (# e\nf)\n", [1, 2]),
+        ("shell", "[[ a =~ b&&# c\n(# d\ne) &&# f\n(g)||# h\n(i)# j\n]]\n", [1, 2, 3, 4, 5]),
         ("shell", "a | python3 -u -X dev - b 2>&1 <<'EOF' >c\n# d\nEOF\nbash -euo pipefail <<'EOF'\n# e\nEOF\nbash -s -- f <<'EOF'\n# g\nEOF\n", [2, 5, 8]),
         ("shell", "awk -F'\\t' -v a=\"$1\" -v b='#' '\n# c\n{ print }'\n", [2]),
     )
@@ -233,6 +234,7 @@ class OtherLanguagesPass(unittest.TestCase):
         ("yaml", "steps:\n  - run: |\n      print('it\\'s # a')\n    shell: python\n"),
         ("script", "f(n! / 2, a[0]! / 3, b()! / 4);\nif (c) !/[/*]/.test(d);\ne\n!/[/*]/.test(g);\n"),
         ("shell", "awk '# a''{ print \"b\" }'\nawk '# a'\"$b\"\n"),
+        ("shell", '[[ "a #b" =~ (a #b) && c =~ (d)#||#e && f == @(g|@(h))#i ]]\n'),
         ("shell", "echo awk '# a'\ngrep python3 <<'EOF'\n# b\nEOF\ngrep -e bash <<'EOF'\n# c\nEOF\n"),
         ("python", 'P = re.compile(r"(?x)# a" r"b")\nQ = re.compile(r"(?x)# a" + b)\n'),
         ("shell", "cat <<123\n# b\n123\ncat <<''\n# c\n\ncat <<a'b'\\c\n# d\nabc\n"),
@@ -309,6 +311,7 @@ class Removal(unittest.TestCase):
         for before, after in {
             "a { b: 1/**/.5; }": "a { b: 1 .5; }",
             "a { b: 1/* c *//* d */.5; }": "a { b: 1 .5; }",
+            f".a{'1' * 60}/**/.b {{ c: d }}": f".a{'1' * 60}.b {{ c: d }}",
             "a { b: 1/**/%; }": "a { b: 1 %; }",
             "a { b: c/**/(d); }": "a { b: c (d); }",
             "a { b: +/**/5; }": "a { b: + 5; }",
@@ -316,6 +319,9 @@ class Removal(unittest.TestCase):
             ".a/**/:not(b) { c: d }": ".a:not(b) { c: d }",
         }.items():
             self.assertEqual(stripped("css", before + "\n"), after + "\n")
+
+    def test_a_line_break_before_a_comment_still_counts(self):
+        self.assertEqual(stripped("script", "a()\n/* b */ !/[/*c*/]/.test(d);\n"), "a()\n !/[/*c*/]/.test(d);\n")
 
     def test_a_dockerfile_with_a_heredoc_is_not_read(self):
         with self.assertRaises(lint.LexError):

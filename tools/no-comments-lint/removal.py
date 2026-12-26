@@ -28,6 +28,13 @@ def _ends_a_statement(src: str, c: Comment) -> bool:
     return not _blank(before) and not _blank(after)
 
 
+def _token_start(src: str, end: int) -> int:
+    start = end - 1
+    while start > 0 and not src[start - 1].isspace() and src[start - 1] not in NEVER_JOINS:
+        start -= 1
+    return start
+
+
 def _joins_css(before: str, after: str) -> bool:
     if CSS_NAME_END.search(before) and (CSS_NAME_START.match(after) or after in "%(+"):
         return True
@@ -41,7 +48,7 @@ def _joins(src: str, start: int, end: int, lang: str) -> bool:
     if not before.strip() or not after.strip() or lang == "markup":
         return False
     if lang == "css":
-        return _joins_css(src[max(0, start - 40):start], after)
+        return _joins_css(src[_token_start(src, start):start], after)
     return before not in NEVER_JOINS and after not in NEVER_JOINS
 
 

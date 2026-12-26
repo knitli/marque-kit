@@ -259,6 +259,7 @@ PRINTS = re.compile(r"\s*(?:cat|echo|printf|tee|read)\b")
 WRITES = re.compile(r"(?<![0-9&])1?>>?(?!&)")
 AWK = re.compile(rf"{STARTS}[gmn]?awk(?:\s+-[Fv]\s*{SHELL_WORD})*\s+$")
 GLOB = re.compile(r"[@?*+!]\([^()\s'\"`$\\]*\)")
+REGEX_OPERAND = re.compile(r"=~[ \t]+(?:(?!&&)\S)*$")
 SHELL_BREAK = " \t\n;&|()<>"
 
 
@@ -412,12 +413,27 @@ class _Shell:
                 i += 1
         raise LexError("unterminated parameter expansion")
 
+    def in_regex(self, i: int) -> bool:
+        return bool(REGEX_OPERAND.search(self.s[self.s.rfind("\n", 0, i) + 1:i]))
+
+    def in_pattern(self, i: int, groups: list[bool], grouped: bool) -> bool:
+        before = self.s[i - 1]
+        if not all(groups):
+            return True
+        return not (
+            before in " \t\n(&"
+            or (before == ")" and grouped)
+            or (before == "|" and not self.in_regex(i))
+        )
+
     def commands(self, i: int, closer: str = "") -> int:
         s, n = self.s, len(self.s)
         depth, cases, word, fresh, command, test = 0, [], "", True, i, False
+        groups: list[bool] = []
+        grouped = False
         while i < n:
             c = s[i]
-            if c == "#" and fresh and not (test and s[i - 1] not in " \t\n"):
+            if c == "#" and fresh and not (test and self.in_pattern(i, groups, grouped)):
                 j = _line_end(s, i)
                 line = s.rfind("\n", 0, i) + 1
                 continues = s[line - 2:line] == "\\\n" and not s[line:i].strip()
@@ -432,6 +448,12 @@ class _Shell:
                 continue
             if c in SHELL_BREAK:
                 test = word == "[[" or (test and word != "]]")
+                if test and c == "(":
+                    groups.append(all(groups) and s[i - 1] in " \t\n(&|!" and not self.in_regex(i))
+                elif test and c == ")" and groups:
+                    grouped = groups.pop()
+                elif not test:
+                    groups = []
                 if word == "case":
                     cases.append(depth)
                 elif word == "esac" and cases:
@@ -644,7 +666,7 @@ def _regex_end(s: str, i: int) -> int:
     raise LexError("unterminated regular expression")
 
 
-AFTER_BREAK = re.compile(r"\n\s*$")
+LINE_BREAK = re.compile("[\\n\\r\\u2028\\u2029]")
 NUMBER = re.compile(r"[0-9][\w.]*")
 JUMP = re.compile(r"debugger(?![\w$])|(?:break|continue)(?![\w$])(?:[ \t]+[A-Za-z_$][\w$]*)?")
 SCRIPT_LINE_END = re.compile("[\\n\\r\\u2028\\u2029]|$(?![\\s\\S])")
@@ -657,8 +679,12 @@ def script(s: str) -> Found:
     values: list[int] = []
     i, n, last = 0, len(s), ""
     after_condition = False
+    token_end, between = 0, False
     while i < n:
         c = s[i]
+        if not between:
+            token_end = i
+        between = c.isspace() or s.startswith(("//", "/*"), i)
         if c.isspace():
             i += 1
         elif s.startswith("#!", i) and i == 0:
@@ -726,7 +752,7 @@ def script(s: str) -> Found:
             if s.startswith(("++", "--"), i) and last in ("value", ")", "]"):
                 i += 2
                 continue
-            asserts = c == "!" and s[i + 1:i + 2] != "=" and not AFTER_BREAK.search(s, max(0, i - 200), i)
+            asserts = c == "!" and s[i + 1:i + 2] != "=" and not LINE_BREAK.search(s, token_end, i)
             if asserts and (last in ("value", "]") or (last == ")" and not after_condition)):
                 i += 1
                 continue
