@@ -360,7 +360,7 @@ def awk(s: str) -> Found:
             i, operand = m.end(), True
         elif m := AWK_WORD.match(s, i):
             i, word = m.end(), m[0]
-            operand = word not in ("return", "print", "printf", "in", "getline", "case", "else", "do")
+            operand = word not in ("return", "print", "printf", "in", "getline", "case", "else", "do", "exit")
             continue
         elif s.startswith(("++", "--"), i):
             i += 2
@@ -873,6 +873,7 @@ def script(s: str) -> Found:
     parens: list[bool] = []
     values: list[int] = []
     cases: list[list[int]] = []
+    asserted: tuple[int, int] | None = None
     i, n, last = 0, len(s), ""
     after_condition = False
     token_end, between = 0, False
@@ -905,6 +906,8 @@ def script(s: str) -> Found:
             last = "(" if opened else "value"
         elif c == "/":
             operand = last in ("value", "]", "}") or (last == ")" and not after_condition)
+            if last in (">", ";") and asserted == (len(braces), len(parens)):
+                raise LexError("a slash after a type assertion")
             i, last = (i + 1, "/") if operand else (_regex_end(s, i), "value")
         elif m := NUMBER.match(s, i):
             i, last = m.end(), "value"
@@ -913,6 +916,8 @@ def script(s: str) -> Found:
             if last != "." and word == "async" and ASYNC_FUNCTION.match(s, i):
                 i = j
                 continue
+            if word in ("as", "satisfies") and last in ("value", ")", "]", "}"):
+                asserted = len(braces), len(parens)
             if last in OBJECT_AFTER and word in ("function", "class"):
                 values.append(len(parens))
             in_block = not braces or braces[-1] == "block"
@@ -943,6 +948,8 @@ def script(s: str) -> Found:
             i = j
         else:
             closed = c
+            if c in ";)}" and asserted == (len(braces), len(parens)):
+                asserted = None
             if cases and cases[-1][:2] == [len(braces), len(parens)]:
                 if QUESTION.match(s, i):
                     cases[-1][2] += 1
@@ -1047,7 +1054,10 @@ def markup(s: str) -> Found:
         elif s.startswith("<![CDATA[", i):
             i = _until(s, "]]>", i, "CDATA section")
         elif (m := ELEMENT.match(s, i)) and not m[2].endswith("/"):
-            close = re.compile(rf"</{m[1]}\s*>", re.I).search(s, m.end())
+            xml = s.startswith("<?xml") or not HTML.search(s)
+            sections = r"<!\[CDATA\[[\s\S]*?\]\]>|" if xml else ""
+            ends = re.compile(rf"{sections}</{m[1]}\s*>", re.I).finditer(s, m.end())
+            close = next((e for e in ends if e[0].startswith("</")), None)
             if not close:
                 raise LexError(f"unterminated {m[1]} element")
             if lang := _element_language(m[1].lower(), m[2]):
@@ -1058,7 +1068,9 @@ def markup(s: str) -> Found:
                     if not section:
                         raise LexError(f"CDATA section mixed into a {m[1]} element")
                     body, at = section[1], at + section.start(1)
-                elif REFERENCE.search(body) and (s.startswith("<?xml") or not HTML.search(s)):
+                elif xml and "<!--" in body:
+                    raise LexError(f"XML comment in a {m[1]} element")
+                elif xml and REFERENCE.search(body):
                     raise LexError(f"character reference in a {m[1]} element")
                 found.extend(_shift(READERS[lang](body), at))
             i = close.end()
@@ -1117,6 +1129,8 @@ def dockerfile(s: str) -> Found:
             joined = "".join(text)
             skip = m.end()
             for c in shell(joined[skip:]):
+                if DOCKER_CONTINUES.search(joined, skip + c.start, skip + c.end + 1):
+                    raise LexError("a comment that takes in the next line of a Dockerfile instruction")
                 a, b = at[skip + c.start], at[skip + c.end - 1] + 1
                 found.append(replace(c, start=a, end=b))
         lines = []

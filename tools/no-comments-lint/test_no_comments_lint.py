@@ -473,6 +473,33 @@ class Removal(unittest.TestCase):
         self.assertEqual(lines("dockerfile", 'FROM a\nRUN \\\n  ["a", " # b"]\n'), [])
         self.assertEqual(lines("dockerfile", 'FROM a\nRUN --b=c \\\n  --d=e \\\n  ["a", " # b"]\n'), [])
 
+    def test_awk_exit_takes_a_regex(self):
+        self.assertEqual(lines("shell", "awk 'BEGIN { exit /#/ }'\n"), [])
+
+    def test_a_slash_after_a_type_assertion_is_refused(self):
+        for held in ("N<string>", "Map<string, N[]>", "{ a: number; b: string }"):
+            with self.assertRaises(lint.LexError):
+                lines("script", f'f(x as {held} / /[//]/.test("/"));\n')
+        self.assertEqual(lines("script", "const a = b as N<string>;\nif (a > /[/]/.exec(c)) {} // d\n"), [2])
+        self.assertEqual(lines("script", "const a = f(b as N<string>) > /[//]/.exec(c);\n"), [])
+        self.assertEqual(lines("script", 'import { a as b } from "c";\n/[//]/.test(b);\n'), [])
+
+    def test_an_xml_script_may_name_its_closing_tag(self):
+        svg = '<svg><script><![CDATA[a("</script>");/* b */]]></script></svg>\n'
+        self.assertEqual(stripped("markup", svg), '<svg><script><![CDATA[a("</script>");]]></script></svg>\n')
+        with self.assertRaises(lint.LexError):
+            lines("markup", "<svg><script><!-- </script> --> a();</script></svg>\n")
+
+    def test_a_dockerfile_comment_that_continues_is_refused(self):
+        with self.assertRaises(lint.LexError):
+            lines("dockerfile", "FROM a\nRUN b # c \\\n    && d\n")
+        self.assertEqual(lines("dockerfile", "FROM a\nRUN b \\\n    && d # c\n"), [3])
+
+    def test_script_metadata_with_windows_line_breaks_stays(self):
+        block = "# /// script\r\n# dependencies = []\r\n#\r\n# ///\r\n"
+        self.assertEqual(lines("python", block + "a = 1\r\n"), [])
+        self.assertEqual(lines("python", block + "a = 1  # b\r\n"), [5])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 

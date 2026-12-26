@@ -63,7 +63,7 @@ DIRECTIVES = {
 }
 PINNED_ACTION = re.compile(r"uses:[ \t]+[^\s@]+@[0-9a-f]{40}[ \t]+$")
 VERSION = re.compile(r"# v?\d+(?:\.\d+)*(?![\w.-])")
-INLINE_SCRIPT = re.compile(r"^# /// script\n(?:#(?: [^\n]*)?\n)+?# ///$", re.M)
+INLINE_SCRIPT = re.compile(r"^# /// script\r?\n(?:#(?: [^\n]*)?\r?\n)+?# ///\r?$", re.M)
 
 
 @dataclass(frozen=True)
