@@ -379,6 +379,10 @@ def awk(s: str) -> Found:
     return found
 
 
+COMMAND_START = re.compile(r"(?:\s|\\\n|(?:if|then|elif|else|while|until|do|time|!|\{|coproc)(?=\s))*")
+CASE_END = re.compile(COMMAND_START.pattern + r"(?:case\s[\s\S]*\sin\s+)?")
+
+
 class _Shell:
     def __init__(self, s: str) -> None:
         self.s = s
@@ -580,9 +584,9 @@ class _Shell:
                     grouped = groups.pop()
                 elif not test:
                     groups = []
-                if word == "case":
+                if word == "case" and COMMAND_START.fullmatch(s, command, i - 4):
                     cases.append(depth)
-                elif word == "esac" and cases:
+                elif word == "esac" and cases and CASE_END.fullmatch(s, command, i - 4):
                     cases.pop()
                 word, fresh = "", True
                 if self.ends_command(i):
@@ -678,7 +682,14 @@ def _toml_command(s: str, i: int, end: int, escapes: bool) -> Found:
             text.append(s[i])
             i += 1
     at.append(end)
-    return [replace(c, start=at[c.start], end=at[c.end], base=at[c.base]) for c in shell("".join(text))]
+    decoded = "".join(text)
+    return [
+        replace(
+            c, start=at[c.start], end=at[c.end], base=at[c.base],
+            exact=c.exact or (escapes and not c.leaves and decoded[:c.start].rstrip(" \t").endswith("\\")),
+        )
+        for c in shell(decoded)
+    ]
 
 
 def toml(s: str) -> Found:
@@ -707,7 +718,6 @@ def toml(s: str) -> Found:
     return found
 
 
-BLOCK_SCALAR = re.compile(r"(?:^|[ \t])[|>][+-]?[1-9]?[+-]?[ \t]*(?:#[^\n]*)?$")
 EXPLICIT_INDENT = re.compile(r"[|>][+-]?([1-9])[+-]?$")
 ITEM_KEY = re.compile(r"[ ]*(?:-[ ]+)*(?=[^ -][^#]*:[ ])")
 INNER_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?(run|exclude_paths):[ \t]")
@@ -717,27 +727,72 @@ STEP_KEY = re.compile(r"""( *(?:- +)*)["']?([\w-]+)["']?:(?=\s|$)""")
 INNER_LANGUAGE = {"run": "shell", "exclude_paths": "patterns"}
 
 
-def _yaml_code_end(s: str, i: int, end: int, found: Found) -> tuple[int, int]:
-    opens, code = True, i
-    while i < end:
-        c = s[i]
-        if c == "#" and (i == code or s[i - 1] in " \t\n"):
-            found.append(Comment(i, end, "line comment", "yaml"))
-            return i, end
-        if opens and c in "&!":
-            while i < end and s[i] not in " \t":
+class _Yaml:
+    def __init__(self, s: str, found: Found) -> None:
+        self.s = s
+        self.found = found
+        self.state = "open"
+        self.depth = 0
+        self.owner = -1
+        self.block = False
+
+    def separates(self, i: int) -> bool:
+        after = self.s[i + 1:i + 2]
+        return after in tuple(" \t\r\n") or not after or (self.depth > 0 and after in ",[]{}")
+
+    def flow(self, c: str) -> None:
+        self.depth += (c in "[{") - (c in "]}")
+        self.state = "closed" if c in "]}" else "open"
+
+    def line(self, i: int, end: int) -> tuple[int, int]:
+        s, start = self.s, i
+        lead = len(s[i:end]) - len(s[i:end].lstrip(" "))
+        text = s[i + lead:end]
+        node, self.block = lead, False
+        if not self.depth and re.match(r"(?:---|\.\.\.)(?!\S)", s[i:end]):
+            i, self.state, self.owner = i + 3, "open", -1
+        elif not self.depth and text.strip() and (self.state != "plain" or lead <= self.owner):
+            self.state = "open"
+        fresh = True
+        while i < end:
+            c = s[i]
+            if c in " \t\r":
                 i += 1
-            continue
-        if opens and c in "\"'":
-            i = _quoted(s, i, '"') if c == '"' else _yaml_single(s, i)
-            opens = False
-            if i > end:
-                end = _line_end(s, i)
-            continue
-        if c not in " \t":
-            opens = c in "[{," or (c in ":-?" and s[i + 1:i + 2] in (" ", "\t", "\n", "")) or (c == ":" and s[i - 1] in "\"'")
-        i += 1
-    return end, end
+                continue
+            if c == "#" and (i == start or s[i - 1] in " \t\n"):
+                self.found.append(Comment(i, end, "line comment", "yaml"))
+                self.state = "closed" if self.state == "plain" else self.state
+                return i, end
+            if fresh and self.state == "open":
+                node, fresh = i - start, False
+            if self.depth and c in "[]{},":
+                self.flow(c)
+            elif c == ":" and (self.separates(i) or self.state == "closed"):
+                self.state, fresh = "open", True
+                if not self.depth:
+                    self.owner = node
+            elif self.state == "open" and c in "-?" and self.separates(i):
+                fresh = True
+                if not self.depth:
+                    self.owner = i - start
+            elif self.state == "open" and c in "&!":
+                while i < end and s[i] not in " \t":
+                    i += 1
+                continue
+            elif self.state == "open" and c in "\"'":
+                i = _quoted(s, i, '"') if c == '"' else _yaml_single(s, i)
+                self.state = "closed"
+                if i > end:
+                    end = _line_end(s, i)
+                continue
+            elif self.state == "open" and c in "[{":
+                self.flow(c)
+            elif self.state == "open" and c in "|>" and not self.depth:
+                self.state, self.block = "closed", True
+            elif self.state == "open":
+                self.state = "plain"
+            i += 1
+        return end, end
 
 
 def _yaml_single(s: str, i: int) -> int:
@@ -804,12 +859,13 @@ def _other_shell(s: str, run: int) -> bool:
 
 def yaml(s: str) -> Found:
     found: Found = []
+    reader = _Yaml(s, found)
     i, n = 0, len(s)
     while i < n:
         line = i
-        code_end, end = _yaml_code_end(s, i, _line_end(s, i), found)
+        code_end, end = reader.line(i, _line_end(s, i))
         i = end + 1
-        if not BLOCK_SCALAR.search(s[line:code_end].rstrip()):
+        if not reader.block:
             continue
         parent = len(s[line:end]) - len(s[line:end].lstrip(" "))
         start, indent = i, 0
@@ -832,7 +888,9 @@ def yaml(s: str) -> Found:
     return sorted(found, key=lambda c: c.start)
 
 
-ASYNC_FUNCTION = re.compile(r"async\s+function\b")
+ASYNC_FUNCTION = re.compile(
+    r"async(?:[^\S\n\r\u2028\u2029]|/\*(?:(?!\*/)[^\n\r\u2028\u2029])*\*/)+function(?![\w$])"
+)
 OBJECT_AFTER = {*"([,=?:&|+-*%!~^<", "/", "keyword"}
 REGEX_AFTER_WORD = {
     "return", "typeof", "case", "in", "of", "void", "delete", "throw", "new", "instanceof", "await", "yield",
@@ -998,6 +1056,17 @@ def _template(s: str, i: int) -> tuple[int, bool]:
     raise LexError("unterminated template")
 
 
+def _css_letter(c: str) -> str:
+    codes = f"{ord(c):x}|{ord(c.upper()):x}"
+    plain = "" if c in "abcdef" else r"\\?"
+    return rf"(?:{plain}{c}|\\0{{0,4}}(?:{codes})(?:\r\n|[ \t\n\r\f]|(?![0-9a-f])))"
+
+
+CSS_URL = re.compile(
+    "".join(map(_css_letter, "url")) + r"\([ \t\n\r\f]*(?![\"' \t\n\r\f)])(?:\\[\s\S]|[^)\\])*\)", re.I
+)
+
+
 def css(s: str) -> Found:
     found: Found = []
     i = 0
@@ -1006,12 +1075,12 @@ def css(s: str) -> Found:
             j = _until(s, "*/", i + 2, "block comment")
             found.append(Comment(i, j, "block comment", "css"))
             i = j
+        elif m := CSS_URL.match(s, i):
+            i = m.end()
         elif s[i] == "\\":
             i += 2
         elif s[i] in "\"'":
             i = _quoted(s, i, s[i])
-        elif m := re.compile(r"(?i:url)\([ \t\n\r\f]*(?![\"' \t\n\r\f)])(?:\\[\s\S]|[^)\\])*\)").match(s, i):
-            i = m.end()
         else:
             i += 1
     return found
@@ -1040,21 +1109,27 @@ def _element_language(name: str, attributes: str) -> str:
 KEEPS_SPACE = re.compile(r"<pre\b|xml:space\s*=\s*[\"']preserve|white-space\s*:", re.I)
 
 
+BESIDE = re.compile(r"(?:\s|<!--(?:(?!-->)[\s\S])*-->)*")
+
+
 def markup(s: str) -> Found:
     found: Found = []
+    xml = s.startswith("<?xml") or not HTML.search(s)
     exact = bool(KEEPS_SPACE.search(s))
-    i = 0
+    i, text = 0, False
     while i < len(s):
         if s[i] != "<":
+            text = text or not s[i].isspace()
             i += 1
         elif s.startswith("<!--", i):
             j = _until(s, "-->", i + 4, "comment")
-            found.append(Comment(i, j, "markup comment", "markup", exact=exact))
+            after = BESIDE.match(s, j).end()
+            beside = text or s[after:after + 1] not in ("", "<") or s.startswith("<![CDATA[", after)
+            found.append(Comment(i, j, "markup comment", "markup", exact=exact or (xml and beside)))
             i = j
         elif s.startswith("<![CDATA[", i):
-            i = _until(s, "]]>", i, "CDATA section")
+            i, text = _until(s, "]]>", i, "CDATA section"), True
         elif (m := ELEMENT.match(s, i)) and not m[2].endswith("/"):
-            xml = s.startswith("<?xml") or not HTML.search(s)
             sections = r"<!\[CDATA\[[\s\S]*?\]\]>|" if xml else ""
             ends = re.compile(rf"{sections}</{m[1]}\s*>", re.I).finditer(s, m.end())
             close = next((e for e in ends if e[0].startswith("</")), None)
@@ -1073,9 +1148,9 @@ def markup(s: str) -> Found:
                 elif xml and REFERENCE.search(body):
                     raise LexError(f"character reference in a {m[1]} element")
                 found.extend(_shift(READERS[lang](body), at))
-            i = close.end()
+            i, text = close.end(), False
         elif m := re.compile(r"<[^<>\"']*(?:(?:\"[^\"]*\"|'[^']*')[^<>\"']*)*>").match(s, i):
-            i = m.end()
+            i, text = m.end(), False
         else:
             i += 1
     return found

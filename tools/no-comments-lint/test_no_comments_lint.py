@@ -504,6 +504,43 @@ class Removal(unittest.TestCase):
         self.assertEqual(lines("shell", "awk 'BEGIN { print (getline / /#/) }'\n"), [])
         self.assertEqual(lines("shell", "awk 'BEGIN { print (getline / 2) # b\n}'\n"), [1])
 
+    def test_async_and_function_on_two_lines_are_two_statements(self):
+        self.assertEqual(lines("script", 'const x = async\nfunction f() {} /[//]/.test("/");\n'), [])
+        self.assertEqual(lines("script", "const x = async /* a */ function () {} / 2 / 1; // b\n"), [1, 1])
+
+    def test_case_is_a_keyword_only_where_a_command_starts(self):
+        self.assertEqual(lines("shell", "printf '%s' \"$(echo case)\" # a\n"), [1])
+        self.assertEqual(lines("shell", "a=$(if b; then case c in d) echo esac ;; e) f ;; esac; fi) # g\n"), [1])
+        self.assertEqual(lines("shell", "a=$(case b in esac) # c\n"), [1])
+
+    def test_an_escaped_space_in_a_toml_command_stays(self):
+        source = 'run = """\nprintf a\\\\  # b\n"""\n'
+        self.assertEqual(stripped("toml", source), 'run = """\nprintf a\\\\  \n"""\n')
+
+    def test_css_url_may_be_written_with_escapes(self):
+        for name in ("u\\72l", "\\75 rl", "\\url", "UR\\00004c\\\n"[:-2]):
+            self.assertEqual(lines("css", f"a {{ b: {name}(c/*d*/); }}\n"), [])
+
+    def test_xml_text_beside_a_comment_keeps_its_spaces(self):
+        self.assertEqual(stripped("markup", "<a>b <!-- c --> d</a>\n"), "<a>b  d</a>\n")
+        self.assertEqual(stripped("markup", "<a>b\n<!-- c -->\nd</a>\n"), "<a>b\n\nd</a>\n")
+        self.assertEqual(stripped("markup", "<a>\n  <!-- b -->\n  <c/>\n</a>\n"), "<a>\n  <c/>\n</a>\n")
+
+    def test_yaml_plain_text_may_hold_quotes(self):
+        for held in (
+            'a: first line\n  "second line\n',
+            "a: first line\n  'second line\n",
+            'a:\n  first\n  "second\n',
+            '- first\n  "second\n',
+            'a: b, "c\n',
+            'a: b - "c\n',
+            'a: [b\n  "c, d]\n',
+        ):
+            self.assertEqual(lines("yaml", held + "d: e # f\n"), [held.count("\n") + 1], held)
+        for ends in ('a: b\n"c # d": e # f\n', '- a: b\n  "c # d": e # f\n', 'a: [b,\n "c # d"] # f\n'):
+            self.assertEqual(lines("yaml", ends), [2], ends)
+        self.assertEqual(lines("yaml", "a: b >\nc: d # e\n"), [2])
+
     def test_awk_division_after_a_value_is_not_a_regex(self):
         self.assertEqual(lines("shell", "awk '{ a = i++ / 2 # b\nc = (d) / 2 # e\n}'\n"), [1, 2])
 
@@ -586,7 +623,7 @@ class Removal(unittest.TestCase):
 
     def test_a_comment_where_spaces_count_takes_nothing_else(self):
         self.assertEqual(stripped("markup", "<pre>a\n<!-- b -->\nc <!-- d --> e</pre>\n"), "<pre>a\n\nc  e</pre>\n")
-        self.assertEqual(stripped("markup", "<p>a\n<!-- b -->\nc</p>\n"), "<p>a\nc</p>\n")
+        self.assertEqual(stripped("markup", "<html><p>a\n<!-- b -->\nc</p></html>\n"), "<html><p>a\nc</p></html>\n")
 
     def test_an_escaped_space_before_a_comment_stays(self):
         self.assertEqual(stripped("shell", "echo a\\  # b\necho c\\\\  # d\n"), "echo a\\ \necho c\\\\\n")
