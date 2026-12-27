@@ -692,6 +692,25 @@ void test('a banner line a person agrees to change leaves its countries on the p
   await s.write();
   assert.equal(s.text, page('SECRET//NOFORN', '(S//REL TO USA, GBR) One.', '(S//NF) Two.'));
   assert.equal(s.ready, true);
+  const [top, bottom] = lines.map((f) => f.id);
+  const written = (id?: string): string[] => s.review.written.filter((w) => w.id === id).map((w) => w.text);
+  assert.deepEqual(written(top), ['SECRET//NOFORN', '(S//REL TO USA, GBR)']);
+  assert.deepEqual(new Set(written(bottom)), new Set(written(top)));
+  s.act(top!, null);
+  await s.write();
+  assert.ok(s.text.startsWith('TOP SECRET//REL TO USA, GBR\n\n(S//REL TO USA, GBR) One.'), s.text);
+  s.act(bottom!, null);
+  await s.write();
+  assert.equal(s.text, BORROWED);
+});
+
+void test('two banner lines both depend on the countries written for them', async () => {
+  const s = await Session.open(await tape('borrowed-list'), BORROWED);
+  for (const f of s.review.doc.findings.filter((x) => x.outcome.result)) s.act(f.id, { apply: true });
+  await s.write();
+  const before = s.review.doc.document.undone?.length ?? 0;
+  await s.type(s.text.replace('(S//REL TO USA, GBR)', '(S//REL)'));
+  assert.equal((s.review.doc.document.undone?.length ?? 0) - before, 2);
 });
 
 void test('a banner line kept as written leaves the portions that take its countries alone', async () => {
