@@ -140,7 +140,7 @@ const sameEdit = (a: TextEdit, b: TextEdit): boolean => a.start < a.end && sameP
 
 export function shareEdits(edits: readonly TextEdit[]): {
   once: TextEdit[];
-  record(written: readonly WrittenEdit[]): WrittenEdit[];
+  record: (written: readonly WrittenEdit[]) => WrittenEdit[];
 } {
   const once = edits.filter((e, i) => edits.findIndex((o) => sameEdit(o, e)) === i || e.start === e.end);
   const again = edits.filter((e) => !once.includes(e));
