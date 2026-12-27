@@ -127,7 +127,6 @@ export function relint(doc: Doc, all: State): Doc {
     return answer(x) ? { ...strip(x), outcome: { ...x.outcome, ...(x.asked && { kind: 'applied' as const }) } } : f;
   });
   const nf = findings.some((f) => /\/\/(NF|NOFORN)\b/.test(shown(f as FindingView)));
-  
 
   const artifacts = v.document.artifacts.map(put);
   return {
