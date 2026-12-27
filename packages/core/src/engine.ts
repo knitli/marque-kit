@@ -11,13 +11,17 @@ import {
   usInformationAnswerFor,
   type NativeAuthorityLine,
   type NativeBannerBasis,
+  type NativeChange,
   type NativeCheck,
   type NativeClassificationReason,
   type NativeDeploymentMode,
   type NativeHoldAnswer,
   type NativeMarkingFinding,
   type NativeLinkedText,
+  type NativeOffer,
   type NativeProposals,
+  type NativeRefusal,
+  type NativeRepair,
   type NativeSentAnswer,
   type NativeUsInformationAnswer,
 } from './native-wire.ts';
@@ -27,6 +31,7 @@ import {
   latestFields,
   outgoingDocumentBasis,
   standing,
+  view,
   writeConfirmationToken,
   writeToken,
 } from './state.ts';
@@ -39,6 +44,7 @@ import type {
   Doc,
   EvaluationBasis,
   FindingView,
+  LogEntry,
   MarkingInput,
   NeedsPerson,
   Reading,
@@ -88,6 +94,7 @@ export interface ReviewRequest {
   written?: readonly WrittenEdit[];
   partly?: readonly string[];
   taken?: number;
+  decisions?: string | null;
 }
 
 export type Span = { start: number; end: number };
@@ -115,6 +122,7 @@ export interface Review {
   next: number;
   written: WrittenEdit[];
   done: { id: string; token: string; edits: number }[];
+  decisions: string | null;
 }
 
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -252,6 +260,11 @@ type Asserts =
   | { says: 'sign_off' }
   | { says: 'not_marking' };
 
+interface Offer {
+  start: number;
+  adds_line: boolean;
+  refused: boolean;
+}
 interface Question {
   finding: FindingView;
   places: Span[];
@@ -277,6 +290,17 @@ const CAB_FIELD: Record<NativeAuthorityLine, string> = {
 const CAB = 'authority-block';
 const KEEPS_THE_LIST =
   'Portions on this page say REL and take their countries from this line. Applying this also writes the countries on them, so they keep their list.';
+const REFUSED = {
+  kept: 'This was kept as written before, so Marque leaves it alone. The correction is still here if you want it.',
+  changed_back:
+    'This correction was undone before, so Marque leaves the text alone. The correction is still here if you want it.',
+  unsure:
+    "A correction like this was turned down before, and Marque can't tell whether it was this one. Apply it only if this text should change.",
+};
+const refusedBefore = ({ earlier }: NativeRefusal): string[] =>
+  earlier ? [REFUSED[earlier === 'unsure' ? 'unsure' : earlier.refused.how]] : [];
+const asOffered = <T extends string>(row: { change: T; offered?: NativeOffer }): T | NativeOffer =>
+  row.offered ?? row.change;
 const INSTEAD_OF: Record<string, string> = { derived_from: 'reason', reason: 'derived_from' };
 
 const WITHHELD: Record<NonNullable<NativeProposals['withheld']>, string> = {
@@ -387,6 +411,7 @@ class Reader {
   readonly questions = new Map<string, Question>();
   readonly edits: Record<string, TextEdit[]> = {};
   readonly sure: string[] = [];
+  readonly offers = new Map<string, Offer>();
   next: number;
   private readonly taken = new Set<string>();
   private readonly grouped = new Set<NativeMarkingFinding>();
@@ -494,10 +519,10 @@ class Reader {
     const asked = [...this.questions.values()].flatMap((q) => q.places);
     for (const x of this.offered.repairs) {
       const at = spanOf(x.span);
-      if (x.change === 'needs_person' && !asked.some((p) => overlaps(p, at)))
+      if (asOffered(x) === 'needs_person' && !asked.some((p) => overlaps(p, at)))
         this.damaged(
           at,
-          x.choices ?? [x.becomes],
+          x,
           take((r) => r.lane === 'portion' && overlaps(at, spanOf(r.anchor.span))),
         );
     }
@@ -638,7 +663,8 @@ class Reader {
     return { needs_person: 'required', blocks: this.checked.readiness.status === 'ready' ? 'never' : 'finalize' };
   }
 
-  private damaged(s: Span, choices: readonly string[], rows: readonly NativeMarkingFinding[]): void {
+  private damaged(s: Span, repair: NativeRepair, rows: readonly NativeMarkingFinding[]): void {
+    const choices = repair.choices ?? [repair.becomes];
     const unread = rows.filter((r) => r.template === 'unread');
     const made = this.question(
       rows.find((r) => r.template === 'damaged_marking')?.template ?? rows[0]?.template ?? 'repair',
@@ -648,7 +674,10 @@ class Reader {
         text: 'What should this marking say?',
         says: said(
           rows,
-          sentences(rows) || 'This marking is not written correctly, and Marque can only guess what it should say.',
+          [
+            sentences(rows) || 'This marking is not written correctly, and Marque can only guess what it should say.',
+            ...refusedBefore(repair),
+          ].join(' '),
         ),
         options: [
           ...choices.map((text) => ({ reading: 'Write it this way.', result: { text } })),
@@ -659,6 +688,7 @@ class Reader {
       unread.length ? this.unreadAttention() : { ...attention(rows), needs_person: 'required' },
     );
     unread.forEach((r, i) => made.rows.set(i ? `row ${i}` : 'row', r));
+    this.offers.set(made.finding.id, { start: s.start, adds_line: false, refused: repair.change === 'none' });
   }
 
   private fillsLine(s: Span): boolean {
@@ -693,7 +723,7 @@ class Reader {
       return;
     }
     const s = this.whole(span);
-    const fix = this.offered.portions.find((p) => spanOf(p.span).start === s.start && p.change !== 'none');
+    const fix = this.offered.portions.find((p) => spanOf(p.span).start === s.start && asOffered(p) !== 'none');
     const result = fix && this.proposal(fix.marking.proposed);
     this.question(
       r.template,
@@ -720,7 +750,7 @@ class Reader {
       key: string,
       s: Span,
       becomes: MarkingInput,
-      sure: boolean,
+      row: NativeRefusal & { change: NativeChange },
       fallback: string,
       linked: readonly NativeLinkedText[] = [],
     ): void => {
@@ -732,7 +762,7 @@ class Reader {
           : overlaps(at, s) || within(at, s);
       });
       const id = this.id(key, s);
-      const lost = key === 'authority' && !sure;
+      const lost = key === 'authority' && asOffered(row) !== 'sure';
       this.findings.push({
         id,
         rule: { scheme: 'capco', predicate: rows[0]?.template ?? key },
@@ -748,6 +778,7 @@ class Reader {
                 ]
               : []),
             ...(linked.length ? [KEEPS_THE_LIST] : []),
+            ...refusedBefore(row),
           ].join(' '),
           template: rows[0]?.template ?? key,
         },
@@ -759,35 +790,25 @@ class Reader {
         { id, ...s, text: becomes.text },
         ...linked.map((w) => ({ id, ...spanOf(w.span), text: w.becomes })),
       ];
-      if (sure) this.sure.push(id);
+      this.offers.set(id, { start: s.start, adds_line: key === 'edge', refused: row.change === 'none' });
+      if (row.change === 'sure') this.sure.push(id);
     };
     for (const r of this.offered.repairs)
       add(
         'repair',
         spanOf(r.span),
         { text: r.becomes },
-        r.change === 'sure',
+        r,
         'Marque could not read this marking as written. This is how it should be written.',
       );
     for (const p of this.offered.portions) {
       const result = this.proposal(p.marking.proposed);
-      if ((p.change === 'sure' || p.change === 'needs_person') && result)
-        add(
-          'portion',
-          spanOf(p.span),
-          result,
-          p.change === 'sure',
-          'This is how this portion marking should be written.',
-        );
+      const offer = asOffered(p);
+      if ((offer === 'sure' || offer === 'needs_person') && result)
+        add('portion', spanOf(p.span), result, p, 'This is how this portion marking should be written.');
     }
     for (const e of this.offered.banner_edges)
-      add(
-        'edge',
-        spanOf(e.span),
-        { text: e.becomes },
-        e.change === 'sure',
-        'A page needs the same banner line at its top and bottom.',
-      );
+      add('edge', spanOf(e.span), { text: e.becomes }, e, 'A page needs the same banner line at its top and bottom.');
     for (const b of this.offered.banners)
       for (const l of b.lines)
         if (l.becomes !== undefined)
@@ -795,18 +816,12 @@ class Reader {
             'banner',
             spanOf(l.span),
             { text: l.becomes },
-            l.change === 'sure',
+            l,
             'This is how this banner line should be written.',
             l.with,
           );
     for (const e of this.offered.authority)
-      add(
-        'authority',
-        spanOf(e.span),
-        { text: e.becomes },
-        e.change === 'sure',
-        'This is how this line should be written.',
-      );
+      add('authority', spanOf(e.span), { text: e.becomes }, e, 'This is how this line should be written.');
   }
 
   private plain(r: NativeMarkingFinding): void {
@@ -1030,19 +1045,69 @@ interface Sent {
   sent: Answers;
   ask: string;
 }
+interface Remembered {
+  earlier: string;
+  written: { start: string; was: string; becomes: string }[];
+  kept: { start: string; adds_line: boolean }[];
+  offer_again: { start: string }[];
+}
+
+const lastDecided = (log: readonly LogEntry[], id: string): LogEntry | undefined =>
+  log.findLast((e) => e.id === id && e.act !== 'deferred' && e.act !== 'declined');
+const takesBack = (e: LogEntry | undefined): boolean =>
+  e !== undefined && e.act !== 'kept_as_written' && e.value === null;
+
+function correctionsWritten(request: ReviewRequest, taken: number): Remembered['written'] {
+  const log = request.state.log.slice(0, taken);
+  const rows = new Map<number, WrittenEdit>();
+  for (const w of request.written ?? [])
+    if (w.id !== CAB && w.text && !rows.has(w.start) && !takesBack(lastDecided(log, w.id))) rows.set(w.start, w);
+  return [...rows.values()]
+    .toSorted((a, b) => a.start - b.start)
+    .map((w) => ({ start: String(w.start), was: w.was, becomes: w.text }));
+}
+
+function noteChoices({ findings, offers }: Reader, state: State, { kept, offer_again }: Remembered): boolean {
+  let more = false;
+  const note = <T extends { start: string; adds_line?: boolean }>(all: T[], row: T): void => {
+    if (all.some((r) => r.start === row.start && r.adds_line === row.adds_line)) return;
+    all.push(row);
+    more = true;
+  };
+  for (const f of findings) {
+    const offer = offers.get(f.id);
+    const e = lastDecided(state.log, f.id);
+    if (!offer || !e) continue;
+    const start = String(offer.start);
+    if (!offer.refused && e.act === 'kept_as_written' && view(f, state).overridden)
+      note(kept, { start, adds_line: offer.adds_line });
+    const before = lastDecided(state.log.slice(0, state.log.lastIndexOf(e)), f.id);
+    if (offer.refused && takesBack(e) && before?.act === 'kept_as_written') note(offer_again, { start });
+  }
+  return more;
+}
 
 export async function review(calls: EngineCalls, request: ReviewRequest): Promise<Review> {
   const { text, document, settings, state } = request;
   if (hasUnpairedSurrogate(text)) throw new Error('This text is not valid Unicode, so it was not checked.');
   const sent: Answers = { answers: [], us_information: [], sign_offs: [], not_markings: [] };
   const answered = new Map<string, FindingView>();
+  const taken = request.taken ?? state.log.length;
+  const remembered: Remembered = {
+    earlier: request.decisions ?? '',
+    written: correctionsWritten(request, taken),
+    kept: [],
+    offer_again: [],
+  };
   const ask = async (): Promise<Reader> => {
     const name = globalThis.crypto.randomUUID();
+    const decisions = Object.fromEntries(Object.entries(remembered).filter(([, said]) => said.length));
     const body = JSON.stringify({
       ask: name,
       document,
       ...(settings ? { settings } : {}),
       ...Object.fromEntries(Object.entries(sent).filter(([, rows]) => rows.length)),
+      ...(Object.keys(decisions).length ? { decisions } : {}),
     });
     const [checked, offered] = await Promise.all([calls.check(text, body), calls.proposals(text, body)]);
     const r = new Reader(
@@ -1061,7 +1126,6 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
   const marks = new Map<string, Mark>();
   let next = 0;
   let reader = await ask();
-  const taken = request.taken ?? state.log.length;
   const took = new Set<string>();
   for (;;) {
     let more = false;
@@ -1072,7 +1136,8 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
       took.add(writeToken(e));
       more = true;
     }
-    if (!more) break;
+    if (more) Object.assign(remembered, { kept: [], offer_again: [] });
+    else if (!noteChoices(reader, state, remembered)) break;
     reader = await ask();
   }
   const artifacts = reader.artifacts(reader.lacksAuthorityBlock() ? await reasonsFrom(calls) : []);
@@ -1168,6 +1233,7 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
     next,
     written,
     done,
+    decisions: reader.offered.decisions ?? request.decisions ?? null,
   };
 }
 

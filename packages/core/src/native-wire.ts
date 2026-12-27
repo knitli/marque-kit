@@ -2006,9 +2006,13 @@ export function parseNativeCheckJson(text: string, maxBytes: number): NativeChec
 
 const CHANGES = ['sure', 'needs_person', 'none', 'after_portions'] as const;
 export type NativeChange = (typeof CHANGES)[number];
-export type NativeEdit = {
+const REFUSED_HOW = ['kept', 'changed_back'] as const;
+export type NativeEarlierRefusal = { refused: { how: (typeof REFUSED_HOW)[number]; on: string; by?: string } };
+export type NativeOffer = 'sure' | 'needs_person';
+export type NativeRefusal = { offered?: NativeOffer; earlier?: NativeEarlierRefusal | 'unsure' };
+export type NativeEdit = NativeRefusal & {
   span: NativeFindingSpan;
-  change: 'sure' | 'needs_person';
+  change: NativeOffer | 'none';
   becomes: string;
 };
 export type NativeLinkedText = { span: NativeFindingSpan; becomes: string };
@@ -2018,13 +2022,19 @@ const NO_CORRECTIONS = ['processing_limit', 'hides_a_marking', 'changes_do_not_s
 export type NativeProposals = {
   withheld: (typeof NO_CORRECTIONS)[number] | null;
   repairs: NativeRepair[];
-  portions: { span: NativeFindingSpan; change: NativeChange; marking: NativeSourceMarkingViewV3 }[];
+  portions: (NativeRefusal & { span: NativeFindingSpan; change: NativeChange; marking: NativeSourceMarkingViewV3 })[];
   banners: {
-    lines: { span: NativeFindingSpan; change: NativeChange; becomes?: string; with?: NativeLinkedText[] }[];
+    lines: (NativeRefusal & {
+      span: NativeFindingSpan;
+      change: NativeChange;
+      becomes?: string;
+      with?: NativeLinkedText[];
+    })[];
     banner: NativePageBannerView;
   }[];
   authority: NativeEdit[];
   banner_edges: NativeEdit[];
+  decisions?: string;
   ask?: string;
 };
 export interface NativeClassificationReason {
@@ -2055,20 +2065,57 @@ export function parseNativeReasonsJson(text: string, maxBytes: number): NativeCl
   return rows;
 }
 
+const refusalKeys = (row: Record<string, unknown>): string[] => ['offered', 'earlier'].filter((k) => k in row);
+function refusal(row: Record<string, unknown>, change: NativeChange, at: string): NativeRefusal {
+  const refused = 'offered' in row;
+  if (refused && change !== 'none') fail(`${at}.offered`);
+  const said: NativeRefusal = refused
+    ? { offered: oneOf(row.offered, ['sure', 'needs_person'] as const, `${at}.offered`) }
+    : {};
+  if (!('earlier' in row)) return said;
+  if (row.earlier === 'unsure') return change === 'needs_person' ? { earlier: 'unsure' } : fail(`${at}.earlier`);
+  if (!refused) fail(`${at}.earlier`);
+  const { refused: before } = keys(row.earlier, ['refused'], `${at}.earlier`);
+  const by = 'by' in object(before, `${at}.earlier.refused`) ? ['by'] : [];
+  const r = keys(before, ['how', 'on', ...by], `${at}.earlier.refused`);
+  return {
+    ...said,
+    earlier: {
+      refused: {
+        how: oneOf(r.how, REFUSED_HOW, `${at}.earlier.refused.how`),
+        on: str(r.on, `${at}.earlier.refused.on`),
+        ...(by.length ? { by: str(r.by, `${at}.earlier.refused.by`) } : {}),
+      },
+    },
+  };
+}
+
 export function parseNativeProposalsJson(text: string, maxBytes: number): NativeProposals {
   const where = 'proposals';
   const reply = object(parseJson(text, maxBytes), where);
   const o = keys(
     reply,
-    ['withheld', 'repairs', 'portions', 'banners', 'authority', 'banner_edges', ...askKey(reply)],
+    [
+      'withheld',
+      'repairs',
+      'portions',
+      'banners',
+      'authority',
+      'banner_edges',
+      ...('decisions' in reply ? ['decisions'] : []),
+      ...askKey(reply),
+    ],
     where,
   );
   const edit = (raw: unknown, at: string, more: string[] = []): NativeEdit => {
-    const e = keys(raw, ['span', 'change', 'becomes', ...more], at);
+    const e = keys(raw, ['span', 'change', 'becomes', ...more, ...refusalKeys(object(raw, at))], at);
+    const change = oneOf(e.change, ['sure', 'needs_person', 'none'] as const, `${at}.change`);
+    if (change === 'none' && !('offered' in e)) fail(`${at}.offered`);
     return {
       span: findingSpan(e.span, `${at}.span`),
-      change: oneOf(e.change, ['sure', 'needs_person'] as const, `${at}.change`),
+      change,
       becomes: str(e.becomes, `${at}.becomes`),
+      ...refusal(e, change, at),
     };
   };
   const edits = (x: unknown, at: string): NativeEdit[] => arr(x, at).map((raw, i) => edit(raw, `${at} ${i}`));
@@ -2086,7 +2133,8 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
       if (row.sentry_pick !== true) fail(`${at}.sentry_pick`);
       e.sentry_pick = true;
     }
-    if (e.sentry_pick ? !e.choices || e.change !== 'sure' : e.choices && e.change === 'sure') fail(`${at}.sentry_pick`);
+    const sure = (e.offered ?? e.change) === 'sure';
+    if (e.sentry_pick ? !e.choices || !sure : e.choices && sure) fail(`${at}.sentry_pick`);
     return e;
   };
   const view: NativeProposals = {
@@ -2094,10 +2142,12 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
     repairs: arr(o.repairs, `${where}.repairs`).map((raw, i) => repair(raw, `${where}.repairs ${i}`)),
     portions: arr(o.portions, `${where}.portions`).map((raw, i) => {
       const at = `${where}.portion ${i}`;
-      const p = keys(raw, ['span', 'change', 'marking'], at);
+      const p = keys(raw, ['span', 'change', 'marking', ...refusalKeys(object(raw, at))], at);
+      const change = oneOf(p.change, CHANGES, `${at}.change`);
       return {
         span: findingSpan(p.span, `${at}.span`),
-        change: oneOf(p.change, CHANGES, `${at}.change`),
+        change,
+        ...refusal(p, change, at),
         marking: parseNativeSourceMarkingV3Json(JSON.stringify(object(p.marking, at)), maxBytes),
       };
     }),
@@ -2108,15 +2158,18 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
         lines: arr(b.lines, `${at}.lines`).map((r, n) => {
           const row = object(r, `${at}.line ${n}`);
           const change = oneOf(row.change, CHANGES, `${at}.line ${n}.change`);
-          const writes = change === 'sure' || change === 'needs_person';
-          const linked = change === 'needs_person' && 'with' in row;
+          const refused = refusal(row, change, `${at}.line ${n}`);
+          const offer = refused.offered ?? change;
+          const writes = offer === 'sure' || offer === 'needs_person';
+          const linked = offer === 'needs_person' && 'with' in row;
           const names = ['span', 'change', ...(writes ? ['becomes'] : []), ...(linked ? ['with'] : [])];
-          const l = keys(r, names, `${at}.line ${n}`);
+          const l = keys(r, [...names, ...refusalKeys(row)], `${at}.line ${n}`);
           const together = linked ? arr(l.with, `${at}.line ${n}.with`) : [];
           if (linked && !together.length) fail(`${at}.line ${n}.with`);
           return {
             span: findingSpan(l.span, `${at}.line ${n}.span`),
             change,
+            ...refused,
             ...(writes ? { becomes: str(l.becomes, `${at}.line ${n}.becomes`) } : {}),
             ...(linked
               ? {
@@ -2137,6 +2190,7 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
     }),
     authority: edits(o.authority, `${where}.authority`),
     banner_edges: edits(o.banner_edges, `${where}.banner_edges`),
+    ...('decisions' in reply ? { decisions: str(o.decisions, `${where}.decisions`) } : {}),
     ...asked(o, where),
   };
   if (view.withheld && Object.values(view).some((v) => Array.isArray(v) && v.length))

@@ -23,7 +23,7 @@ With Marque's browser build beside it (see [tools/engine](../../tools/engine/REA
 - **Jump.** A row selects its marking in Word.
 - **Cursor-follow** (MD-0008). The cursor landing in a paragraph with a finding opens that finding's card.
 
-The person's answers and the history last as long as the pane is open. Nothing is stored in the document.
+The person's answers, the history and which corrections they refused last as long as the pane is open. Until then, a correction someone undid is not among the ones the button applies at once. Nothing is stored in the document, so a pane opened again starts fresh.
 
 Not read: text boxes, footnotes, comments, and a separate header or footer for the first page or the even pages. The pane says so when a document has separate headers. It also says so when a document has tracked changes, because Word may give deleted words along with the new ones.
 
