@@ -513,10 +513,16 @@ export interface DocumentIntake {
   projection_cutoff?: { phase?: string | null; resource?: IntakeResource | (string & {}) | null } | null;
 }
 
+export interface AnswerSession {
+  classifier_id?: string;
+  engine_version?: string;
+}
+
 export interface Doc {
   schema?: string;
   note?: string;
   source?: unknown;
+  session?: AnswerSession;
   findings: FindingView[];
   document: DocumentState;
 }
