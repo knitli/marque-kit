@@ -1592,6 +1592,7 @@ export type NativeSignedOffUnread = {
   end: string | null;
 };
 export type NativeNotMarking = NativeSignedOffUnread & { start: string; end: string };
+export type NativeKeptBanner = NativeNotMarking;
 export type NativeImpliedNotWritten = NativeNoticePlace & { names: string[] | null };
 export type NativeDocumentReadiness = {
   schema: 'knitli.native-document-readiness.v1';
@@ -1606,6 +1607,7 @@ export type NativeDocumentReadiness = {
   notices: NativeNotice[];
   implied_not_written?: NativeImpliedNotWritten[];
   signed_off_unread: NativeSignedOffUnread[];
+  kept_banners?: NativeKeptBanner[];
   not_markings?: NativeNotMarking[];
   omitted_lanes: NativeReadinessLane[];
 };
@@ -1829,6 +1831,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
   const where = 'document readiness';
   const parsed = object(parseJson(text, maxBytes), where);
   const listsImplied = Object.hasOwn(parsed, 'implied_not_written');
+  const listsKeptBanners = Object.hasOwn(parsed, 'kept_banners');
   const listsNotMarkings = Object.hasOwn(parsed, 'not_markings');
   const o = keys(
     parsed,
@@ -1845,6 +1848,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
       'notices',
       ...(listsImplied ? ['implied_not_written'] : []),
       'signed_off_unread',
+      ...(listsKeptBanners ? ['kept_banners'] : []),
       ...(listsNotMarkings ? ['not_markings'] : []),
       'omitted_lanes',
     ],
@@ -1898,14 +1902,15 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
   const signed_off_unread = basis
     ? signed.map((r, i) => signedOffUnread(r, `${where}.signed_off_unread ${i}`, basis))
     : [];
-  const notMarkings = listsNotMarkings
-    ? filled(o.not_markings, `${where}.not_markings`).map((r, i) => {
-        const at = `${where}.not_markings ${i}`;
-        if (basis === null || marking_findings === null) return fail(`${at}: without a marking lane`);
-        const { start, end, ...place } = signedOffUnread(r, at, basis);
-        return start !== null && end !== null ? { ...place, start, end } : fail(`${at} span`);
-      })
-    : undefined;
+  const placesOf = (rows: unknown, name: string) =>
+    filled(rows, `${where}.${name}`).map((r, i) => {
+      const at = `${where}.${name} ${i}`;
+      if (basis === null || marking_findings === null) return fail(`${at}: without a marking lane`);
+      const { start, end, ...place } = signedOffUnread(r, at, basis);
+      return start !== null && end !== null ? { ...place, start, end } : fail(`${at} span`);
+    });
+  const keptBanners = listsKeptBanners ? placesOf(o.kept_banners, 'kept_banners') : undefined;
+  const notMarkings = listsNotMarkings ? placesOf(o.not_markings, 'not_markings') : undefined;
   const omitted_lanes = arr(o.omitted_lanes, `${where}.omitted_lanes`).map((l) =>
     oneOf(l, ['authority_block', 'marking_findings', 'required_pieces'] as const, `${where}.omitted_lanes`),
   );
@@ -1939,6 +1944,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
     notices,
     ...(implied ? { implied_not_written: implied } : {}),
     signed_off_unread,
+    ...(keptBanners ? { kept_banners: keptBanners } : {}),
     ...(notMarkings ? { not_markings: notMarkings } : {}),
     omitted_lanes,
   };

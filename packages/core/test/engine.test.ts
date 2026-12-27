@@ -127,6 +127,58 @@ void test('one question a page, its answers, and an answer that lives through an
   assert.equal(s.ready, true);
 });
 
+void test('a banner line higher than its portions can be kept, and the document can then go', async () => {
+  const s = await Session.open(await tape('higher-banner'), page('TOP SECRET//NOFORN', '(S//NF) One.'));
+  const lines = (): FindingView[] => s.doc.findings.filter((f) => f.rule.predicate === 'above_portions');
+  assert.equal(lines().length, 2);
+  assert.ok(lines().every((f) => f.can_keep_level && f.outcome.result?.text === 'SECRET//NOFORN'));
+  assert.equal(s.ready, false);
+  assert.equal(sections(s.doc, 'finalize').must.length, 2);
+
+  const [top, bottom] = lines();
+  s.act(top!.id, null, 'kept_as_written');
+  await s.write();
+  assert.equal(s.ready, false);
+  assert.equal(s.review.doc.document.native_document_readiness?.kept_banners?.length, 1);
+
+  s.act(bottom!.id, null, 'kept_as_written');
+  await s.write();
+  assert.match(s.text, /^TOP SECRET\/\/NOFORN\n/);
+  assert.equal(s.review.doc.document.native_document_readiness?.kept_banners?.length, 2);
+  assert.ok(lines().every((f) => f.overridden));
+  assert.equal(s.ready, true);
+
+  await s.type(s.text.replace('One.', 'One, and more.'));
+  assert.equal(s.ready, true);
+
+  s.act(top!.id, null);
+  await s.write();
+  assert.equal(s.ready, false);
+  s.act(top!.id, { apply: true });
+  await s.write();
+  assert.match(s.text, /^SECRET\/\/NOFORN\n/);
+  assert.equal(s.ready, false);
+});
+
+void test('a kept banner line is asked about again when its text or its portions change', async () => {
+  const s = await Session.open(await tape('higher-banner-moved'), page('TOP SECRET//NOFORN', '(S//NF) One.'));
+  for (const f of s.doc.findings) s.act(f.id, null, 'kept_as_written');
+  await s.write();
+  assert.equal(s.ready, true);
+  await s.type(s.text.replace('(S//NF)', '(C//NF)'));
+  assert.equal(s.ready, false);
+  assert.ok(s.doc.findings.filter((f) => f.can_keep_level).every((f) => !f.overridden));
+});
+
+void test('only a level that is too high can be kept', async () => {
+  const s = await Session.open(
+    await tape('higher-banner-release'),
+    page('TOP SECRET//REL TO USA, GBR', '(S//NF) One.'),
+  );
+  assert.ok(s.doc.findings.some((f) => f.rule.predicate === 'above_portions'));
+  assert.ok(s.doc.findings.every((f) => !f.can_keep_level));
+});
+
 void test('an answer is asked again when the marking it was about changes', async () => {
   const s = await Session.open(await tape('asked-again'), page('SECRET//ORCON/NOFORN', '(S//NF) One.', '(C//NF) Two.'));
   s.pick(s.find('controls_not_on_page'), 0);

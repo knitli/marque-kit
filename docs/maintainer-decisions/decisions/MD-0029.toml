@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 Knitli Inc.
+# SPDX-License-Identifier: AGPL-3.0-only
+
+schema = 1
+id = "MD-0029"
+title = "No Undo on a fix the person must own; an override is recorded, also when a banner is kept higher than its portions"
+status = "active"
+decided_at = 2026-12-27
+recorded_at = 2026-12-27
+authority = "direct"
+decision = """
+No Undo on a fix the person must own; an override is recorded. "Keep as written" is offered on Noticeable and Advisory; the audit reports the finding as-is either way. Amended 25 Oct: the person's own answer can always be taken back (MD-0023); on Action required that restores the text as written and asks the question again. What has no Undo is Marque's fix.
+
+Added 27 Dec, for now: "Keep as written" is also offered, on any rung, on a banner line whose only fault is a level higher than its portions need, such as `TOP SECRET` over only `(S)`. The document can go out once the person has kept it. The choice is in History and can be taken back. The maintainer may revisit this. This record replaces MD-0018 and keeps the rest of it unchanged.
+"""
+rationale = "Suppressing a finding is a decision; the audit always reports it."
+rejected = []
+examples = [
+  "`TOP SECRET` over only `(S)` at finalize: the card offers `SECRET` and Keep as written. `CONFIDENTIAL` over `(S)` offers only the correction.",
+]
+
+[scope]
+areas = ["kit.state", "kit.prompt"]
+paths = ["packages/kit/src/render.ts", "packages/core/src/state.ts", "packages/core/src/engine.ts"]
+rule_ids = []
+profiles = ["all"]
+applies_when = "Undo, take-back or keep-as-written is offered."
+excludes = []
+
+[[evidence]]
+kind = "repository"
+path = "docs/DECISIONS.md"
+commit = "fe5a5d051f33451885700d5db9bcc65c587b3407"
+note = "Row 18 of the kit's decision table, as first recorded."
+
+[[evidence]]
+kind = "repository"
+path = "docs/DECISIONS.md"
+commit = "5b3c981a4c3e5d1c355d70e405973b9398f73788"
+note = "The 25 Oct amendment."
+
+[[evidence]]
+kind = "direct_maintainer_conversation"
+url = "https://github.com/knitli/marque-kit/pull/186"
+evidence_id = "knitli/marque-kit#186"
+note = "The 27 Dec addition. The maintainer was asked 'Let a document go out when someone keeps TOP SECRET over only (S)?' and chose 'Yes, once they choose to keep it', then added '*for now that's fine' (message cmsg_0169qfA6X2uHZBiQ4XrjQiV8QC2JAALQ9ZwA4vqPXV4we6). Claude wrote the wording and its limits."
+
+[lifecycle]
+supersedes = ["MD-0018"]
+superseded_by = []
+review_by = ""
+
+[enforcement]
+mode = "test"
+guards = ["packages/kit/test/dom/render.test.ts", "packages/core/test/engine.test.ts"]

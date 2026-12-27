@@ -4,7 +4,7 @@
 schema = 1
 id = "MD-0018"
 title = "No Undo on a fix the person must own; an override is recorded"
-status = "active"
+status = "superseded"
 decided_at = 2026-10-17
 recorded_at = 2026-10-21
 authority = "direct"
@@ -37,7 +37,7 @@ note = "The 25 Oct amendment."
 
 [lifecycle]
 supersedes = []
-superseded_by = []
+superseded_by = ["MD-0029"]
 review_by = ""
 
 [enforcement]

@@ -83,6 +83,10 @@ void test('the reader refuses a verdict that disagrees with itself', () => {
   refused('half a span', (w) => (w.signed_off_unread[0].end = null));
   refused('a span backwards', (w) => (w.signed_off_unread[0].start = '99'));
   refused('a numeric span', (w) => (w.signed_off_unread[0].start = 0));
+  const kept = { ...JSON.parse(raw('signed-off')).signed_off_unread[0] };
+  refused('an empty list of kept banner lines', (w) => (w.kept_banners = []));
+  refused('a kept banner line with no place', (w) => (w.kept_banners = [{ ...kept, start: null, end: null }]));
+  refused('a kept banner line in a source it did not read', (w) => (w.kept_banners = [{ ...kept, revision_id: 'r0' }]));
   refused('another schema', (w) => (w.schema = 'knitli.native-document-readiness.v2'));
   refused('an unknown field', (w) => (w.extra = true));
   refused('a policy without archival mode', (w) => delete w.basis.policy.archival);
@@ -112,6 +116,7 @@ void test('the reader refuses a verdict that disagrees with itself', () => {
   );
   refused('a page banner span backwards', (w) => (w.missing_pieces[0].start = '999'), 'missing-pieces');
   refused('a status better than its pieces', (w) => (w.status = 'ready'), 'missing-pieces');
+  assert.doesNotThrow(() => read(edited('signed-off', (w) => (w.kept_banners = [kept]))));
   assert.doesNotThrow(() => read(readyText));
   assert.doesNotThrow(() =>
     read(

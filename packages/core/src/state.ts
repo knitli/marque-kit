@@ -37,6 +37,7 @@ import type {
   NativeBannerBasis,
   NativeDeploymentMode,
   NativeHoldAnswer,
+  NativeKeptBanner,
   NativeNotMarking,
   NativeSignedOffUnread,
   NativeUsInformation,
@@ -532,6 +533,11 @@ export function standing(state: State, f: FindingView): LogEntry | null {
     : null;
 }
 
+export function keptHigherBanner(state: State, f: FindingView): LogEntry | null {
+  const e = history(state, f.id).findLast((x) => !putOff(x)) ?? null;
+  return f.can_keep_level && e?.act === 'kept_as_written' && !moved(e, f) ? e : null;
+}
+
 export const writeToken = (e: LogEntry): string => `${e.id}@${e.sequence}`;
 export const VIEWING_BASIS_FIELDS = ['targetProfile'] as const;
 export function operativeBasis(basis: unknown): unknown {
@@ -600,6 +606,7 @@ export const sameOperativeBasis = (a: unknown, b: unknown): boolean => sameBasis
 function documentBasis(
   basis: NativeDocumentReadinessBasis,
   signedOff: readonly NativeSignedOffUnread[],
+  keptBanners: readonly NativeKeptBanner[],
   notMarkings: readonly NativeNotMarking[],
 ): EvaluationBasis | null {
   const sourceRevisions: Record<string, string> = {};
@@ -623,6 +630,7 @@ function documentBasis(
       ...(basis.answers.length ? { hold_answers: canon(basis.answers) } : {}),
       ...(basis.us_information ? { us_information: basis.us_information } : {}),
       ...(signedOff.length ? { sign_offs: canon(signedOff) } : {}),
+      ...(keptBanners.length ? { kept_banners: canon(keptBanners) } : {}),
       ...(notMarkings.length ? { not_markings: canon(notMarkings) } : {}),
     },
     artifactRevisions: {},
@@ -632,7 +640,7 @@ function documentBasis(
 
 export function documentReadinessEvaluationBasis(view: NativeDocumentReadiness): EvaluationBasis | null {
   return isParsedNativeDocumentReadiness(view) && view.basis
-    ? documentBasis(view.basis, view.signed_off_unread, view.not_markings ?? [])
+    ? documentBasis(view.basis, view.signed_off_unread, view.kept_banners ?? [], view.not_markings ?? [])
     : null;
 }
 
@@ -648,6 +656,7 @@ export interface OutgoingDocument {
   answers?: readonly NativeHoldAnswer[] | undefined;
   usInformation?: NativeUsInformation | null | undefined;
   signedOffUnread?: readonly NativeSignedOffUnread[] | undefined;
+  keptBanners?: readonly NativeKeptBanner[] | undefined;
   notMarkings?: readonly NativeNotMarking[] | undefined;
 }
 
@@ -681,6 +690,7 @@ export function outgoingDocumentBasis(
       us_information: outgoing.usInformation ?? null,
     },
     outgoing.signedOffUnread ?? [],
+    outgoing.keptBanners ?? [],
     outgoing.notMarkings ?? [],
   );
 }

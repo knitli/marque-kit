@@ -122,6 +122,7 @@ export interface Finding {
   asks?: Asks | null;
   needs_person: NeedsPerson;
   blocks: Blocks;
+  can_keep_level?: boolean;
   depends_on?: string[];
   evaluationBasis?: EvaluationBasis;
   scope?: string | null;
