@@ -19,7 +19,7 @@ const packages: Record<'any' | 'secret', string | undefined> = {
 function load(folder: string): EngineCalls {
   const engine = createRequire(import.meta.filename)(join(folder, 'marque_wasm.js'));
   engine.initSync({ module: readFileSync(`${folder}/marque_wasm_bg.wasm`) });
-  return { check: engine.check, proposals: engine.proposals };
+  return { check: engine.check, proposals: engine.proposals, vocabulary: engine.vocabulary };
 }
 
 export async function tape(name: string, build: keyof typeof packages = 'any'): Promise<EngineCalls> {
@@ -37,6 +37,10 @@ export async function tape(name: string, build: keyof typeof packages = 'any'): 
       : [];
   const calls = new Map<string, string>(folder ? [] : lines());
   const live = folder ? load(folder) : null;
+  const save = (): void => {
+    const all = [...new Map([...lines(), ...calls])].map(([k, v]) => `[${k.slice(1, -1)},${v}]`);
+    writeFileSync(file, `${all.join('\n')}\n`);
+  };
   const answer =
     (call: 'check' | 'proposals') =>
     (text: string, request: string): string => {
@@ -47,14 +51,33 @@ export async function tape(name: string, build: keyof typeof packages = 'any'): 
         if (said.split(repeated(ask)).length !== 2)
           throw new Error(`the engine's ${call} did not repeat the request's ask`);
         calls.set(key, said.replace(repeated(ask), ''));
-        const all = [...new Map([...lines(), ...calls])].map(([k, v]) => `[${k.slice(1, -1)},${v}]`);
-        writeFileSync(file, `${all.join('\n')}\n`);
+        save();
       }
       const said = calls.get(key);
       if (said === undefined) throw new Error(`the tape "${name}" has no ${call} for ${key}`);
       return `${said.slice(0, -1)}${repeated(ask)}}`;
     };
-  return { check: answer('check'), proposals: answer('proposals') };
+  const looked = new Map<string, string>(
+    [...calls].flatMap(([key, said]): [string, string][] => {
+      const [call, , request] = JSON.parse(key);
+      return call === 'vocabulary' ? [[JSON.stringify(request), said]] : [];
+    }),
+  );
+  const vocabulary = (request: string): string => {
+    const asked = JSON.stringify(JSON.parse(request));
+    if (live?.vocabulary) {
+      const said = live.vocabulary(request) as string;
+      looked.set(asked, said);
+      calls.set(`["vocabulary","",${asked}]`, said);
+      save();
+    }
+    return looked.get(asked)!;
+  };
+  return {
+    check: answer('check'),
+    proposals: answer('proposals'),
+    ...((live || looked.size) && { vocabulary }),
+  };
 }
 
 export class Session {

@@ -189,7 +189,17 @@ export interface ArtifactField {
   format?: string | null;
   waits_on?: string | null;
   from?: string;
+  instead_of?: string;
+  choices?: FieldChoice[];
   evaluationBasis?: EvaluationBasis;
+}
+
+export interface FieldChoice {
+  write: string;
+  label: string;
+  summary: string;
+  full_text: string;
+  source: string;
 }
 
 export interface DerivationStep {

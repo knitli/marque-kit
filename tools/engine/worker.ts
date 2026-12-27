@@ -12,4 +12,9 @@ const engine: Promise<EngineCalls> = import(/* @vite-ignore */ from).then(async 
 serveCalls(self as unknown as CallPort, {
   check: async (text, request) => (await engine).check(text, request),
   proposals: async (text, request) => (await engine).proposals(text, request),
+  vocabulary: async (request) => {
+    const built = await engine;
+    if (!built.vocabulary) throw new Error('This Marque build cannot look anything up.');
+    return built.vocabulary(request);
+  },
 });

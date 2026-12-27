@@ -580,6 +580,57 @@ export function float(
   return close;
 }
 
+let described: (() => void) | null = null;
+export function describe(control: HTMLElement, holder: HTMLElement, words: string, source: string): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const t = el('div', 'mq-tip mq-float');
+  t.id = `mq-tip-${Math.random().toString(36).slice(2, 8)}`;
+  t.setAttribute('role', 'tooltip');
+  t.hidden = true;
+  t.append(el('div', null, words), el('div', 'mq-src', source));
+  control.setAttribute('aria-describedby', t.id);
+  holder.append(t);
+  const escape = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || !t.isConnected) return;
+    e.preventDefault();
+    e.stopPropagation();
+    hide();
+  };
+  const hide = (): void => {
+    clearTimeout(timer);
+    t.hidden = true;
+    if (described === hide) described = null;
+    document.removeEventListener('keydown', escape, true);
+  };
+  const show = (): void => {
+    clearTimeout(timer);
+    if (!t.hidden || !holder.isConnected) return;
+    described?.();
+    described = hide;
+    t.hidden = false;
+    document.addEventListener('keydown', escape, true);
+    const r = holder.getBoundingClientRect();
+    const { clientWidth: vw, clientHeight: vh } = document.documentElement;
+    t.style.left = t.style.top = '0px';
+    const { offsetWidth: w, offsetHeight: h } = t;
+    const side = [r.left - w, r.right].find((x) => x >= 8 && x + w <= vw - 8);
+    const above = r.top - h >= 8 ? r.top - h : Math.min(r.bottom, vh - h - 8);
+    place(
+      t,
+      side ?? Math.max(8, Math.min(r.left, vw - w - 8)),
+      side === undefined ? above : Math.max(8, Math.min(r.top, vh - h - 8)),
+    );
+  };
+  const later = (then: () => void): void => {
+    clearTimeout(timer);
+    timer = setTimeout(then, 300);
+  };
+  holder.addEventListener('pointerenter', () => later(show));
+  holder.addEventListener('pointerleave', () => later(() => holder.contains(document.activeElement) || hide()));
+  holder.addEventListener('focusin', show);
+  holder.addEventListener('focusout', hide);
+}
+
 export function tips(root: HTMLElement, vocab: Vocab, host: Host = {}): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined,
     shown: { tok: HTMLElement; t: HTMLElement } | null = null;

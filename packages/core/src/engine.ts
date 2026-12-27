@@ -7,10 +7,12 @@ import {
   answersFor,
   parseNativeCheckJson,
   parseNativeProposalsJson,
+  parseNativeReasonsJson,
   usInformationAnswerFor,
   type NativeAuthorityLine,
   type NativeBannerBasis,
   type NativeCheck,
+  type NativeClassificationReason,
   type NativeDeploymentMode,
   type NativeHoldAnswer,
   type NativeMarkingFinding,
@@ -22,6 +24,7 @@ import {
 import {
   canon,
   canWriteMarking,
+  latestFields,
   outgoingDocumentBasis,
   standing,
   writeConfirmationToken,
@@ -46,6 +49,7 @@ import type {
 export interface EngineCalls {
   check(text: string, request: string): string | Promise<string>;
   proposals(text: string, request: string): string | Promise<string>;
+  vocabulary?(request: string): string | Promise<string>;
 }
 
 export interface EngineDocument {
@@ -273,6 +277,7 @@ const CAB_FIELD: Record<NativeAuthorityLine, string> = {
 const CAB = 'authority-block';
 const KEEPS_THE_LIST =
   'Portions on this page say REL and take their countries from this line. Applying this also writes the countries on them, so they keep their list.';
+const INSTEAD_OF: Record<string, string> = { derived_from: 'reason', reason: 'derived_from' };
 
 const WITHHELD: Record<NonNullable<NativeProposals['withheld']>, string> = {
   processing_limit:
@@ -856,7 +861,11 @@ class Reader {
       );
   }
 
-  artifacts(): ArtifactView[] {
+  lacksAuthorityBlock(): boolean {
+    return this.checked.readiness.missing_pieces.some((m) => m.piece === 'authority_block' && m.lines.length === 3);
+  }
+
+  artifacts(reasons: readonly NativeClassificationReason[]): ArtifactView[] {
     const missing = this.checked.readiness.missing_pieces;
     const many = this.offered.banners.length > 1;
     const out: ArtifactView[] = this.offered.banners.map(({ lines, banner }) => {
@@ -895,7 +904,7 @@ class Reader {
       };
     });
     const cab = missing.find((m) => m.piece === 'authority_block');
-    if (cab?.piece === 'authority_block') out.push(this.authorityBlock(cab.lines));
+    if (cab?.piece === 'authority_block') out.push(this.authorityBlock(cab.lines, reasons));
     return out;
   }
 
@@ -911,20 +920,34 @@ class Reader {
     return end;
   }
 
-  private authorityBlock(lines: readonly NativeAuthorityLine[]): ArtifactView {
+  private authorityBlock(
+    lines: readonly NativeAuthorityLine[],
+    reasons: readonly NativeClassificationReason[],
+  ): ArtifactView {
     const whole = lines.length === 3;
     const known = typedFields(this.request.state);
+    const pick = reasons.length > 0;
     const fields: Record<string, ArtifactField> = {};
+    const field = (key: string, blank: ArtifactField = { state: 'blank' }): ArtifactField =>
+      (fields[key] = known[key] ? { state: 'known', value: known[key], source: 'person' } : blank);
     if (whole)
       for (const line of lines) {
-        const key = CAB_FIELD[line];
-        const value = known[key];
-        fields[key] = value
-          ? { state: 'known', value, source: 'person' }
-          : line === 'declassify_on' && !known.derived_from
-            ? { state: 'waiting', waits_on: 'derived_from' }
-            : { state: 'blank' };
-        if (line === 'declassify_on') fields[key].format = 'YYYYMMDD | event | 25X#/50X#/75X#';
+        const waits = line === 'declassify_on' && !known.derived_from && !known.reason;
+        const made = field(CAB_FIELD[line], waits ? { state: 'waiting', waits_on: 'derived_from' } : undefined);
+        if (line === 'declassify_on') made.format = 'YYYYMMDD | event | 25X#/50X#/75X#';
+        if (line === 'derived_from_or_reason' && pick) {
+          made.instead_of = INSTEAD_OF.derived_from;
+          Object.assign(field('reason'), {
+            instead_of: INSTEAD_OF.reason,
+            choices: reasons.map(({ write, cite, summary, full_text, source }) => ({
+              write,
+              label: cite,
+              summary,
+              full_text,
+              source,
+            })),
+          });
+        }
       }
     const names = lines.map((l) => CAB_LABEL[l]);
     return {
@@ -934,9 +957,12 @@ class Reader {
       state: 'absent_but_required',
       fixability: 'flag_only',
       says: {
-        text: whole
-          ? 'A classified document needs an authority block. Fill in the lines and Marque writes it on the first page. If you classified this yourself, write the block in the document with a Reason line instead.'
-          : `The authority block has no ${names.join(' line and no ')} line. Write ${names.length === 1 ? 'it' : 'them'} in the document.`,
+        text:
+          whole && pick
+            ? 'A classified document needs an authority block. Fill in the lines and Marque writes it on the first page. Name the source you derived it from, or give the reason if you classified it yourself.'
+            : whole
+              ? 'A classified document needs an authority block. Fill in the lines and Marque writes it on the first page. If you classified this yourself, write the block in the document with a Reason line instead.'
+              : `The authority block has no ${names.join(' line and no ')} line. Write ${names.length === 1 ? 'it' : 'them'} in the document.`,
       },
       needs_person: 'required',
       blocks: 'finalize',
@@ -956,10 +982,11 @@ class Reader {
 
 function cabEdit(reviewed: Review, state: State): TextEdit[] {
   const fields = typedFields(state);
-  const lines = Object.entries(CAB_LABEL).map(([line, label]) => [
-    label,
-    fields[CAB_FIELD[line as NativeAuthorityLine]],
-  ]);
+  const lines = [
+    ['Classified By', fields.classified_by],
+    fields.reason ? ['Reason', fields.reason] : ['Derived From', fields.derived_from],
+    ['Declassify On', fields.declassify_on],
+  ];
   if (lines.some(([, value]) => !value)) return [];
   const text = lines.map(([label, value]) => `${label}: ${value}`).join('\n');
   const put = reviewed.written.findLast((w) => w.id === CAB);
@@ -971,11 +998,25 @@ function cabEdit(reviewed: Review, state: State): TextEdit[] {
 }
 
 function typedFields(state: State): Record<string, string> {
-  const typed: Record<string, string> = {};
-  for (const e of state.log)
-    if (e.id === CAB)
-      for (const [k, v] of Object.entries(e.value?.fields ?? {})) typed[k] = v.replace(/\s+/g, ' ').trim();
-  return typed;
+  const typed = latestFields(
+    state.log.filter((e) => e.id === CAB),
+    (key) => INSTEAD_OF[key],
+  );
+  return Object.fromEntries(Object.entries(typed).map(([k, v]) => [k, v.replace(/\s+/g, ' ').trim()]));
+}
+
+const reasonLists = new WeakMap<EngineCalls, readonly NativeClassificationReason[]>();
+async function reasonsFrom(calls: EngineCalls): Promise<readonly NativeClassificationReason[]> {
+  const known = reasonLists.get(calls);
+  if (known) return known;
+  if (!calls.vocabulary) return [];
+  try {
+    const reasons = parseNativeReasonsJson(await calls.vocabulary('{"list":"reasons"}'), MAX_BYTES);
+    reasonLists.set(calls, reasons);
+    return reasons;
+  } catch {
+    return [];
+  }
 }
 
 type Place = { source_id: string; revision_id: string; contribution_id: string; start: string; end: string };
@@ -1034,7 +1075,7 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
     if (!more) break;
     reader = await ask();
   }
-  const artifacts = reader.artifacts();
+  const artifacts = reader.artifacts(reader.lacksAuthorityBlock() ? await reasonsFrom(calls) : []);
   const { findings: checked, readiness } = reader.checked;
   const findings = [...answered.values(), ...reader.findings.filter((f) => !answered.has(f.id))].toSorted(
     (a, b) => (a.anchor?.span?.[0] ?? -1) - (b.anchor?.span?.[0] ?? -1),
@@ -1212,16 +1253,17 @@ export interface CallPort {
   postMessage(message: unknown): void;
   addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
 }
-type Call = { id: number; name: 'check' | 'proposals'; text: string; request: string };
+type Call = { id: number; name: 'check' | 'proposals' | 'vocabulary'; text: string; request: string };
 type Reply = { id: number; value: string } | { id: number; error: string };
 
 export function serveCalls(port: CallPort, calls: EngineCalls): void {
   port.addEventListener('message', async ({ data }) => {
     const { id, name, text, request } = data as Call;
     try {
+      if (name === 'vocabulary' && !calls.vocabulary) throw new Error('This Marque build cannot look anything up.');
       port.postMessage({
         id,
-        value: await (name === 'check' ? calls.check(text, request) : calls.proposals(text, request)),
+        value: await (name === 'vocabulary' ? calls.vocabulary!(request) : calls[name](text, request)),
       });
     } catch (e) {
       port.postMessage({ id, error: e instanceof Error ? e.message : String(e) });
@@ -1229,7 +1271,7 @@ export function serveCalls(port: CallPort, calls: EngineCalls): void {
   });
 }
 
-export function callOver(port: CallPort): EngineCalls & { fail(reason: string): void } {
+export function callOver(port: CallPort): Required<EngineCalls> & { fail(reason: string): void } {
   const open = new Map<number, { resolve: (value: string) => void; reject: (reason: Error) => void }>();
   let last = 0;
   let dead: string | null = null;
@@ -1250,6 +1292,7 @@ export function callOver(port: CallPort): EngineCalls & { fail(reason: string): 
   return {
     check: (text, request) => send('check', text, request),
     proposals: (text, request) => send('proposals', text, request),
+    vocabulary: (request) => send('vocabulary', '', request),
     fail(reason) {
       dead = reason;
       open.forEach((call) => call.reject(new Error(reason)));
