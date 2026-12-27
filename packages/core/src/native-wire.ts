@@ -735,6 +735,7 @@ const MARKING_FINDING_TEMPLATES = [
   'below_page',
   'above_portions',
   'above_page_below_file',
+  'overall_differs_from_file',
   'top_and_bottom_differ',
   'in_middle_of_page',
   'no_portions',
@@ -1514,6 +1515,7 @@ export type NativeReadinessLane = 'authority_block' | 'marking_findings' | 'requ
 export type NativeAuthorityLine = 'classified_by' | 'derived_from_or_reason' | 'declassify_on';
 export type NativeMissingPiece =
   | { piece: 'page_banner'; contribution_id: string; start: string | null; end: string | null }
+  | { piece: 'overall_classification'; contribution_id: string; start: string; end: string }
   | { piece: 'authority_block'; source_id: string; lines: NativeAuthorityLine[] }
   | { piece: 'notice'; source_id: string; notice: NativeNoticeKind };
 const NOTICE_KINDS = [
@@ -1613,7 +1615,11 @@ export type NativeDocumentReadiness = {
 };
 const AUTHORITY_LINES = ['classified_by', 'derived_from_or_reason', 'declassify_on'] as const;
 function missingPiece(x: unknown, where: string, basis: NativeDocumentReadinessBasis | null): NativeMissingPiece {
-  const kind = oneOf(object(x, where).piece, ['page_banner', 'authority_block', 'notice'] as const, `${where}.piece`);
+  const kind = oneOf(
+    object(x, where).piece,
+    ['page_banner', 'overall_classification', 'authority_block', 'notice'] as const,
+    `${where}.piece`,
+  );
   if (kind === 'page_banner') {
     const o = keys(x, ['piece', 'contribution_id', 'start', 'end'], where);
     const row = {
@@ -1626,6 +1632,19 @@ function missingPiece(x: unknown, where: string, basis: NativeDocumentReadinessB
     if (row.start !== null && row.end !== null && BigInt(row.start) > BigInt(row.end)) fail(`${where} order`);
     if (basis && !basis.source_revisions.some((s) => s.contribution_id === row.contribution_id))
       fail(`${where}: a page banner on a source the verdict did not read`);
+    return row;
+  }
+  if (kind === 'overall_classification') {
+    const o = keys(x, ['piece', 'contribution_id', 'start', 'end'], where);
+    const row = {
+      piece: kind,
+      contribution_id: str(o.contribution_id, `${where}.contribution_id`),
+      start: safeDecimal(o.start, `${where}.start`),
+      end: safeDecimal(o.end, `${where}.end`),
+    };
+    if (BigInt(row.start) > BigInt(row.end)) fail(`${where} order`);
+    if (basis && !basis.source_revisions.some((s) => s.contribution_id === row.contribution_id))
+      fail(`${where}: an overall classification on a source the verdict did not read`);
     return row;
   }
   if (kind === 'notice') {
