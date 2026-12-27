@@ -384,7 +384,6 @@ export interface DocumentState {
   intake?: DocumentIntake;
 }
 
-/** A transformation the engine recorded while inspecting source bytes. */
 export type TransformationKind =
   | 'normalized_ascii_case'
   | 'missing_opening_delimiter_at_boundary'
