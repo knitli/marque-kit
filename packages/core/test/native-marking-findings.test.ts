@@ -281,6 +281,7 @@ void test('findings about a page and its banner line are read in the banner lane
     'joint_banner_over_foreign_page',
     'displays_narrower_than_page',
     'leaves_out_relido',
+    'overall_differs_from_file',
   ]) {
     const text = edited('release-lists', (w) => {
       w.items.find((f: { lane: string }) => f.lane === 'banner').template = template;

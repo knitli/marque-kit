@@ -64,6 +64,10 @@ void test('the engine bytes parse, and the verdict keeps the sign-offs by place 
     { piece: 'page_banner', contribution_id: 'c1', start: '107', end: '114' },
     { piece: 'authority_block', source_id: 'memo', lines: ['derived_from_or_reason'] },
   ]);
+  const overall = { piece: 'overall_classification', contribution_id: 'c1', start: '0', end: '14' };
+  const withOverall = JSON.parse(raw('missing-pieces'));
+  withOverall.missing_pieces.push(overall);
+  assert.deepEqual(read(JSON.stringify(withOverall)).missing_pieces.at(-1), overall);
   assert.ok(!raw('missing-pieces').includes('J. Smith'), 'the verdict never quotes the authority block');
   assert.ok(!raw('signed-off').includes('SAR-BP'), 'the verdict never quotes the unread marking');
 });
@@ -112,6 +116,16 @@ void test('the reader refuses a verdict that disagrees with itself', () => {
   refused(
     'a missing piece on a source it did not read',
     (w) => (w.missing_pieces[1].source_id = 'other'),
+    'missing-pieces',
+  );
+  refused(
+    'an overall classification on a source it did not read',
+    (w) => w.missing_pieces.push({ piece: 'overall_classification', contribution_id: 'other', start: '0', end: '1' }),
+    'missing-pieces',
+  );
+  refused(
+    'an overall classification span backwards',
+    (w) => w.missing_pieces.push({ piece: 'overall_classification', contribution_id: 'c1', start: '2', end: '1' }),
     'missing-pieces',
   );
   refused('a page banner span backwards', (w) => (w.missing_pieces[0].start = '999'), 'missing-pieces');

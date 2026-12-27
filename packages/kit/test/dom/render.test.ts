@@ -585,6 +585,10 @@ describe('no internal id reaches a person', () => {
       w.required_pieces = 'ready';
       w.implied_not_written = [row(['NOFORN'])];
     });
+    const overall = lacking((w) => {
+      w.missing_pieces = [{ piece: 'overall_classification', contribution_id: 'c1', start: '0', end: '14' }];
+    });
+    expect(overall).toContain('The first page does not give the overall classification of the document.');
     expect(alone).toBe(
       'Not ready. The document has a marking that leaves out something it must say.\nA marking leaves out NOFORN.',
     );

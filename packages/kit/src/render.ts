@@ -1666,6 +1666,9 @@ function missingPieces(doc: Doc, host: Host): { markings: string[]; pieces: stri
   const lines = verdict.missing_pieces.flatMap((p) => (p.piece === 'authority_block' ? p.lines : []));
   const pieces = [
     ...(pages ? [pages === 1 ? 'A page has no banner.' : `${plural(pages, 'page has', 'pages have')} no banner.`] : []),
+    ...(verdict.missing_pieces.some((p) => p.piece === 'overall_classification')
+      ? ['The first page does not give the overall classification of the document.']
+      : []),
     ...[...new Set(lines)].map((line) => AUTHORITY_LINE[line]),
     ...missingNoticeLines(verdict),
   ];
