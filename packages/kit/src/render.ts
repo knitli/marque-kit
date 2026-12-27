@@ -1426,7 +1426,10 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
       });
       v.append(inp);
       if (fld.hint) v.append(el('span', 'hint', fld.hint));
-      v.append(button('ghost', 'Fill in', fill), err);
+      v.append(button('ghost', 'Fill in', fill));
+      if (boxes.length && a.person?.act !== 'declined')
+        v.append(button('ghost', 'Not my call', () => host.onAct?.(a, 'declined')));
+      v.append(err);
       return v;
     };
     const fields = a.fields;
@@ -1483,6 +1486,8 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
       dl.append(v);
     }
     c.append(dl);
+    if (a.person?.act === 'declined')
+      c.append(el('p', 'mq-p', 'Marked not your call. Someone still has to fill this in.'));
     if (a.applying && !a.derived_value && a.state !== 'present_not_required')
       c.append(el('p', 'mq-p', 'Waiting to be written into the document.'));
   }
