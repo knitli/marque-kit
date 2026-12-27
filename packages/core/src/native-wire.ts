@@ -735,6 +735,7 @@ const MARKING_FINDING_TEMPLATES = [
   'below_page',
   'above_portions',
   'above_page_below_file',
+  'overall_differs_from_file',
   'top_and_bottom_differ',
   'in_middle_of_page',
   'no_portions',
@@ -815,6 +816,7 @@ const MARKING_FINDING_TEMPLATES = [
   'unknown_control',
   'unlisted_compartment',
   'name_not_allowed',
+  'unknown_program',
   'waived_without_program',
   'programs_not_named',
   'control_set_aside',
@@ -1513,6 +1515,7 @@ export type NativeReadinessLane = 'authority_block' | 'marking_findings' | 'requ
 export type NativeAuthorityLine = 'classified_by' | 'derived_from_or_reason' | 'declassify_on';
 export type NativeMissingPiece =
   | { piece: 'page_banner'; contribution_id: string; start: string | null; end: string | null }
+  | { piece: 'overall_classification'; contribution_id: string; start: string; end: string }
   | { piece: 'authority_block'; source_id: string; lines: NativeAuthorityLine[] }
   | { piece: 'notice'; source_id: string; notice: NativeNoticeKind };
 const NOTICE_KINDS = [
@@ -1591,6 +1594,7 @@ export type NativeSignedOffUnread = {
   end: string | null;
 };
 export type NativeNotMarking = NativeSignedOffUnread & { start: string; end: string };
+export type NativeKeptBanner = NativeNotMarking;
 export type NativeImpliedNotWritten = NativeNoticePlace & { names: string[] | null };
 export type NativeDocumentReadiness = {
   schema: 'knitli.native-document-readiness.v1';
@@ -1605,12 +1609,17 @@ export type NativeDocumentReadiness = {
   notices: NativeNotice[];
   implied_not_written?: NativeImpliedNotWritten[];
   signed_off_unread: NativeSignedOffUnread[];
+  kept_banners?: NativeKeptBanner[];
   not_markings?: NativeNotMarking[];
   omitted_lanes: NativeReadinessLane[];
 };
 const AUTHORITY_LINES = ['classified_by', 'derived_from_or_reason', 'declassify_on'] as const;
 function missingPiece(x: unknown, where: string, basis: NativeDocumentReadinessBasis | null): NativeMissingPiece {
-  const kind = oneOf(object(x, where).piece, ['page_banner', 'authority_block', 'notice'] as const, `${where}.piece`);
+  const kind = oneOf(
+    object(x, where).piece,
+    ['page_banner', 'overall_classification', 'authority_block', 'notice'] as const,
+    `${where}.piece`,
+  );
   if (kind === 'page_banner') {
     const o = keys(x, ['piece', 'contribution_id', 'start', 'end'], where);
     const row = {
@@ -1623,6 +1632,19 @@ function missingPiece(x: unknown, where: string, basis: NativeDocumentReadinessB
     if (row.start !== null && row.end !== null && BigInt(row.start) > BigInt(row.end)) fail(`${where} order`);
     if (basis && !basis.source_revisions.some((s) => s.contribution_id === row.contribution_id))
       fail(`${where}: a page banner on a source the verdict did not read`);
+    return row;
+  }
+  if (kind === 'overall_classification') {
+    const o = keys(x, ['piece', 'contribution_id', 'start', 'end'], where);
+    const row = {
+      piece: kind,
+      contribution_id: str(o.contribution_id, `${where}.contribution_id`),
+      start: safeDecimal(o.start, `${where}.start`),
+      end: safeDecimal(o.end, `${where}.end`),
+    };
+    if (BigInt(row.start) > BigInt(row.end)) fail(`${where} order`);
+    if (basis && !basis.source_revisions.some((s) => s.contribution_id === row.contribution_id))
+      fail(`${where}: an overall classification on a source the verdict did not read`);
     return row;
   }
   if (kind === 'notice') {
@@ -1828,6 +1850,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
   const where = 'document readiness';
   const parsed = object(parseJson(text, maxBytes), where);
   const listsImplied = Object.hasOwn(parsed, 'implied_not_written');
+  const listsKeptBanners = Object.hasOwn(parsed, 'kept_banners');
   const listsNotMarkings = Object.hasOwn(parsed, 'not_markings');
   const o = keys(
     parsed,
@@ -1844,6 +1867,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
       'notices',
       ...(listsImplied ? ['implied_not_written'] : []),
       'signed_off_unread',
+      ...(listsKeptBanners ? ['kept_banners'] : []),
       ...(listsNotMarkings ? ['not_markings'] : []),
       'omitted_lanes',
     ],
@@ -1897,14 +1921,15 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
   const signed_off_unread = basis
     ? signed.map((r, i) => signedOffUnread(r, `${where}.signed_off_unread ${i}`, basis))
     : [];
-  const notMarkings = listsNotMarkings
-    ? filled(o.not_markings, `${where}.not_markings`).map((r, i) => {
-        const at = `${where}.not_markings ${i}`;
-        if (basis === null || marking_findings === null) return fail(`${at}: without a marking lane`);
-        const { start, end, ...place } = signedOffUnread(r, at, basis);
-        return start !== null && end !== null ? { ...place, start, end } : fail(`${at} span`);
-      })
-    : undefined;
+  const placesOf = (rows: unknown, name: string) =>
+    filled(rows, `${where}.${name}`).map((r, i) => {
+      const at = `${where}.${name} ${i}`;
+      if (basis === null || marking_findings === null) return fail(`${at}: without a marking lane`);
+      const { start, end, ...place } = signedOffUnread(r, at, basis);
+      return start !== null && end !== null ? { ...place, start, end } : fail(`${at} span`);
+    });
+  const keptBanners = listsKeptBanners ? placesOf(o.kept_banners, 'kept_banners') : undefined;
+  const notMarkings = listsNotMarkings ? placesOf(o.not_markings, 'not_markings') : undefined;
   const omitted_lanes = arr(o.omitted_lanes, `${where}.omitted_lanes`).map((l) =>
     oneOf(l, ['authority_block', 'marking_findings', 'required_pieces'] as const, `${where}.omitted_lanes`),
   );
@@ -1938,6 +1963,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
     notices,
     ...(implied ? { implied_not_written: implied } : {}),
     signed_off_unread,
+    ...(keptBanners ? { kept_banners: keptBanners } : {}),
     ...(notMarkings ? { not_markings: notMarkings } : {}),
     omitted_lanes,
   };

@@ -30,7 +30,7 @@ These are not style preferences. Each is a binding maintainer decision, recorded
 - **Shape carries meaning, color rides along.** Thin underline = changed; 2px dotted act-ink = can act; 3px double attn-ink = must act; dashed = absent. On cards: `.mq-card.can-act / .must-act / .absent`. A greyscale print and forced-colors mode still read.
 - **Question first.** When a finding asks, the question is the card's heading; the marking is context; `says.text` explains; `Why?` and the citation sit in the footer.
 - **A free answer is always possible. "Not my call" is always there.** Every prompt has the typed field and the routing button, whatever the options.
-- **No Undo on a fix the person must own. An override is recorded.** "Keep as written" exists on Noticeable and Advisory; the audit reports the finding as-is.
+- **No Undo on a fix the person must own. An override is recorded.** "Keep as written" exists on Noticeable and Advisory, and on any rung for a banner line whose only fault is a level higher than its portions need (MD-0029). The audit reports the finding as-is.
 - **Advisory when the safe reading is one the author wrote; Action required when the safe form is one nobody wrote.** The NF/REL TO portion is Advisory (REL TO offered back). A fallback Marque made up is not a reading. A joint marking that leaves out the U.S. is completed without asking (MD-0027).
 - **Light is the default theme.** No attribute, or `data-mq-theme="light"`, on the kit root (`.mq`). `dark` and `auto` are opt-in. The theme attribute goes on the root, not on `<html>`.
 - **Theme is free; behavior is fixed.** Hosts may set `--mq-*` tokens. They may not change the rungs, the shapes' meanings, the fit rules, the free answer, "not my call", or the override record.

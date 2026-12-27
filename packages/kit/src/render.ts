@@ -517,8 +517,9 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
     foot.append(button('ghost', 'Fix it after all', () => host.onAct?.(f, 'changed', null)));
   else if (
     canRecordAct(host) &&
-    (r === 'noticeable' || r === 'advisory') &&
-    (f.outcome?.kind === 'applied' || f.outcome?.kind === 'chosen_over')
+    (f.can_keep_level ||
+      ((r === 'noticeable' || r === 'advisory') &&
+        (f.outcome?.kind === 'applied' || f.outcome?.kind === 'chosen_over')))
   )
     foot.append(button('ghost', 'Keep as written', () => host.onAct?.(f, 'kept_as_written')));
   if (canWriteDocument(host) && offered(f) && !answered(f) && !f.overridden) {
@@ -1665,6 +1666,9 @@ function missingPieces(doc: Doc, host: Host): { markings: string[]; pieces: stri
   const lines = verdict.missing_pieces.flatMap((p) => (p.piece === 'authority_block' ? p.lines : []));
   const pieces = [
     ...(pages ? [pages === 1 ? 'A page has no banner.' : `${plural(pages, 'page has', 'pages have')} no banner.`] : []),
+    ...(verdict.missing_pieces.some((p) => p.piece === 'overall_classification')
+      ? ['The first page does not give the overall classification of the document.']
+      : []),
     ...[...new Set(lines)].map((line) => AUTHORITY_LINE[line]),
     ...missingNoticeLines(verdict),
   ];

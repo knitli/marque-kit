@@ -250,6 +250,29 @@ void test('a name that is itself a marking word needs a person and holds the doc
   assert.equal(row.says.text, says);
 });
 
+void test('a special access program the engine cannot confirm is a warning, and an impossible abbreviation holds the document', () => {
+  for (const [severity, fits, attention] of [
+    ['warning', true, { outcome: 'withheld', needs_person: 'optional', blocks: 'never' }],
+    ['error', false, { outcome: 'needs_fact', needs_person: 'required', blocks: 'finalize' }],
+  ] as const) {
+    const text = edited('wrong-markings', (w) => {
+      const row = w.items.find((f: { template: string }) => f.template === 'unknown_control');
+      Object.assign(row, {
+        template: 'unknown_program',
+        severity,
+        attention,
+        facts: { name: row.anchor.span, fits_abbreviation: fits },
+      });
+    });
+    const row = read(text).items.find((f) => f.template === 'unknown_program')!;
+    assert.equal(row.lane, 'portion');
+    assert.equal(row.severity, severity);
+    assert.deepEqual(row.attention, attention);
+    assert.deepEqual(row.facts.name, row.anchor.span);
+    assert.equal(row.facts.fits_abbreviation, fits);
+  }
+});
+
 void test('findings about a page and its banner line are read in the banner lane', () => {
   for (const template of [
     'no_banner_at_edge',
@@ -258,6 +281,7 @@ void test('findings about a page and its banner line are read in the banner lane
     'joint_banner_over_foreign_page',
     'displays_narrower_than_page',
     'leaves_out_relido',
+    'overall_differs_from_file',
   ]) {
     const text = edited('release-lists', (w) => {
       w.items.find((f: { lane: string }) => f.lane === 'banner').template = template;

@@ -34,6 +34,7 @@ import {
   view,
   writeConfirmationToken,
   writeToken,
+  keptHigherBanner,
 } from './state.ts';
 import type {
   Anchor,
@@ -241,6 +242,9 @@ const attention = (rows: readonly NativeMarkingFinding[]): { needs_person: Needs
   needs_person: most(NEEDS, ['optional', ...rows.map((r) => r.attention?.needs_person ?? 'optional')]),
   blocks: most(BLOCKS, ['never', ...rows.map((r) => r.attention?.blocks ?? 'never')]),
 });
+
+const onlyTooHigh = (rows: readonly NativeMarkingFinding[]): boolean =>
+  rows.length > 0 && rows.every((r) => r.template === 'above_portions');
 
 const sentences = (rows: readonly NativeMarkingFinding[]): string =>
   [...new Set(rows.map((r) => r.says.text))].join(' ');
@@ -785,6 +789,7 @@ class Reader {
         outcome: { kind: 'generated', result: { ...becomes, text: becomes.text.trim() } },
         asks: null,
         ...attention(rows),
+        ...(onlyTooHigh(rows) ? { can_keep_level: true } : {}),
       });
       this.edits[id] = [
         { id, ...s, text: becomes.text },
@@ -1039,6 +1044,7 @@ interface Answers {
   answers: NativeSentAnswer<NativeHoldAnswer>[];
   us_information: NativeSentAnswer<NativeUsInformationAnswer>[];
   sign_offs: Place[];
+  kept_banners: Place[];
   not_markings: Place[];
 }
 interface Sent {
@@ -1090,7 +1096,7 @@ function noteChoices({ findings, offers }: Reader, state: State, { kept, offer_a
 export async function review(calls: EngineCalls, request: ReviewRequest): Promise<Review> {
   const { text, document, settings, state } = request;
   if (hasUnpairedSurrogate(text)) throw new Error('This text is not valid Unicode, so it was not checked.');
-  const sent: Answers = { answers: [], us_information: [], sign_offs: [], not_markings: [] };
+  const sent: Answers = { answers: [], us_information: [], sign_offs: [], kept_banners: [], not_markings: [] };
   const answered = new Map<string, FindingView>();
   const taken = request.taken ?? state.log.length;
   const remembered: Remembered = {
@@ -1127,6 +1133,7 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
   let next = 0;
   let reader = await ask();
   const took = new Set<string>();
+  const kept = new Set<string>();
   for (;;) {
     let more = false;
     for (const [id, q] of reader.questions) {
@@ -1140,11 +1147,22 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
     else if (!noteChoices(reader, state, remembered)) break;
     reader = await ask();
   }
+  for (const f of reader.findings) {
+    const [start, end] = f.anchor?.span ?? [];
+    if (start === undefined || end === undefined || !keptHigherBanner(state, f)) continue;
+    const { source_id, revision_id, contribution_id } = document;
+    sent.kept_banners.push({ source_id, revision_id, contribution_id, start: `${start}`, end: `${end}` });
+    kept.add(f.id);
+  }
+  if (kept.size) reader = await ask();
   const artifacts = reader.artifacts(reader.lacksAuthorityBlock() ? await reasonsFrom(calls) : []);
   const { findings: checked, readiness } = reader.checked;
-  const findings = [...answered.values(), ...reader.findings.filter((f) => !answered.has(f.id))].toSorted(
-    (a, b) => (a.anchor?.span?.[0] ?? -1) - (b.anchor?.span?.[0] ?? -1),
-  );
+  const findings = [
+    ...answered.values(),
+    ...reader.findings
+      .filter((f) => !answered.has(f.id))
+      .map((f) => (kept.has(f.id) ? { ...f, blocks: 'never' as const } : f)),
+  ].toSorted((a, b) => (a.anchor?.span?.[0] ?? -1) - (b.anchor?.span?.[0] ?? -1));
   const open = [...findings, ...artifacts].filter(
     (x) => x.blocks !== 'never' && (x.needs_person !== 'none' || x.kind === 'front_marking'),
   );
@@ -1164,6 +1182,7 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
             },
             answers: checked.answers,
             signedOffUnread: sent.sign_offs,
+            keptBanners: sent.kept_banners,
             notMarkings: left,
           },
           readiness.basis.declarations,

@@ -386,6 +386,27 @@ describe('an override is recorded, never hidden', () => {
   });
 });
 
+describe('a banner line higher than its portions', () => {
+  const higher: FindingView = {
+    ...doc.findings[0]!,
+    marking: { as_written: { text: 'TOP SECRET//NOFORN' }, shape: 'recognized' },
+    outcome: { kind: 'generated', result: { text: 'SECRET//NOFORN' } },
+    asks: null,
+    needs_person: 'optional',
+    blocks: 'finalize',
+  };
+  for (const moment of ['editing', 'finalize', 'send'] as Moment[])
+    test(`can be kept while ${moment}, and no other correction gains the button`, () => {
+      const acts: string[] = [];
+      const host: Host = { moment, onAct: (_, act) => acts.push(act) };
+      const c = card({ ...higher, can_keep_level: true }, host);
+      expect(buttons(c)).toEqual(expect.arrayContaining(['Apply', 'Keep as written']));
+      [...c.querySelectorAll('button')].find((b) => b.textContent === 'Keep as written')!.click();
+      expect(acts).toEqual(['kept_as_written']);
+      expect(buttons(card(higher, host))).not.toContain('Keep as written');
+    });
+});
+
 describe('gold is must-act only', () => {
   for (const moment of ['editing', 'finalize'] as Moment[])
     test.each(doc.findings.map((x) => [x.id, x]))(`%s at ${moment}`, (_, x) => {
@@ -564,6 +585,10 @@ describe('no internal id reaches a person', () => {
       w.required_pieces = 'ready';
       w.implied_not_written = [row(['NOFORN'])];
     });
+    const overall = lacking((w) => {
+      w.missing_pieces = [{ piece: 'overall_classification', contribution_id: 'c1', start: '0', end: '14' }];
+    });
+    expect(overall).toContain('The first page does not give the overall classification of the document.');
     expect(alone).toBe(
       'Not ready. The document has a marking that leaves out something it must say.\nA marking leaves out NOFORN.',
     );
