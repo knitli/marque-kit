@@ -22,5 +22,6 @@ export async function openEngine(): Promise<EngineCalls | null> {
   return {
     check: (text, request) => engine().check(text, request),
     proposals: (text, request) => engine().proposals(text, request),
+    vocabulary: (request) => engine().vocabulary(request),
   };
 }

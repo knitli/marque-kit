@@ -23,7 +23,7 @@ Until these land, the kit renders from a hand-written oracle in the contract's s
 | Conservative fallback | An unattended deployment with nobody to ask gets the most restrictive form that keeps every stated equity. |
 | Stable finding identity across re-lints | A Word content control tagged `mq:<id>` has to survive the next keystroke. |
 | `DeploymentMode::Live` | Rung depends on the host moment (editing vs finalize); the engine should know it is being asked repeatedly. |
-| CAB per-field state; Classified By from identity; dates discovered; OCA reasons from EO 13526 §1.4 | The authority-block card shows known / blank / waiting per field, not one blank block. |
+| CAB per-field state; Classified By from identity; dates discovered; OCA reasons from EO 13526 §1.4 | The authority-block card shows known / blank / waiting per field, not one blank block. The reasons now come with the engine's `vocabulary` call (`{"list":"reasons"}`): the eight section 1.4 categories and the Atomic Energy Act, each with a summary, the full text and what to write. A blank Classified By still does not come filled in from identity. |
 | Decision-trace event shape for a derivation panel | "How Marque got here" lists axis → inputs → output → rule → citation. |
 | Closed vocabulary for what a person did | answered · changed · kept as written · deferred · declined — on the wire in and in the audit out. A kept-as-written override is recorded, never hidden. |
 | PlacementGuidance, fixability and derived value on every artifact | The banner card says "every page"; the CAB card says "first page"; both say whether Marque can write it. |

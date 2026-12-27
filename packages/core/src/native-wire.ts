@@ -2023,6 +2023,34 @@ export type NativeProposals = {
   banner_edges: NativeEdit[];
   ask?: string;
 };
+export interface NativeClassificationReason {
+  cite: string;
+  summary: string;
+  full_text: string;
+  write: string;
+  source: string;
+}
+export function parseNativeReasonsJson(text: string, maxBytes: number): NativeClassificationReason[] {
+  const rows = filled(object(parseJson(text, maxBytes), 'vocabulary').entries, 'vocabulary.entries').map((raw, i) => {
+    const where = `vocabulary.entries[${i}]`;
+    const row = object(raw, where);
+    if (row.type !== 'reason') fail(`${where}.type`);
+    const said = (name: string): string => {
+      const value = str(row[name], `${where}.${name}`);
+      return value.trim() && !/[\r\n]/.test(value) ? value : fail(`${where}.${name}`);
+    };
+    return {
+      cite: said('cite'),
+      summary: said('summary'),
+      full_text: said('full_text'),
+      write: said('write'),
+      source: said('source'),
+    };
+  });
+  if (new Set(rows.map((r) => r.write)).size !== rows.length) fail('vocabulary.entries repeat');
+  return rows;
+}
+
 export function parseNativeProposalsJson(text: string, maxBytes: number): NativeProposals {
   const where = 'proposals';
   const reply = object(parseJson(text, maxBytes), where);

@@ -36,9 +36,10 @@ import {
   writeConfirmationToken,
   acceptedReplacements,
   isArtifact,
+  settledField,
 } from '@knitli/marque-kit-core/state';
 import { GATE, rung, waits, artRung, artWaits, sections, type Sections } from '@knitli/marque-kit-core/attention';
-import { cite, hasTip, tips, closeWithin } from './help.ts';
+import { cite, describe, hasTip, tips, closeWithin } from './help.ts';
 import { check, watch, release } from './theme.ts';
 import type {
   Act,
@@ -49,6 +50,7 @@ import type {
   ActValue,
   Anchor,
   ArtifactField,
+  FieldChoice,
   ArtifactView,
   Doc,
   DocumentIntake,
@@ -94,6 +96,7 @@ interface Draft {
   asked: string | undefined;
   value: string | undefined;
   radio: boolean;
+  ticked?: boolean;
   focused: boolean;
 }
 export type { HistoryDisclosure } from '@knitli/marque-kit-core/types';
@@ -140,17 +143,23 @@ export interface Mounted {
 
 let uid = 0;
 const draftContext = new WeakMap<HTMLElement, { asked: string; reading?: string }>();
+const picks = (x: HTMLInputElement): boolean => x.type === 'radio' || x.type === 'checkbox';
 const drafts = (body: HTMLElement, acting: string | null = null): Draft[] =>
   [...body.querySelectorAll<HTMLInputElement>('[data-draft]')]
     .filter((x) => draftContext.has(x) && (!acting || !x.dataset.draft?.startsWith(`${acting}:`)))
     .filter((x) =>
-      x.type === 'radio' ? x.checked : x.dataset.opened || (x.value.trim() && x.value !== x.defaultValue),
+      x.type === 'radio'
+        ? x.checked
+        : x.type === 'checkbox'
+          ? x.checked !== x.defaultChecked || x.dataset.opened
+          : x.dataset.opened || (x.value.trim() && x.value !== x.defaultValue),
     )
     .map((x) => ({
       key: x.dataset.draft ?? '',
       asked: draftContext.get(x)?.asked,
-      value: x.type === 'radio' ? draftContext.get(x)?.reading : x.value,
+      value: picks(x) ? draftContext.get(x)?.reading : x.value,
       radio: x.type === 'radio',
+      ...(x.type === 'checkbox' && { ticked: x.checked }),
       focused: x === document.activeElement,
     }));
 function restore(body: HTMLElement, list: Draft[], reopen = true): void {
@@ -159,7 +168,7 @@ function restore(body: HTMLElement, list: Draft[], reopen = true): void {
       (x) =>
         x.dataset.draft === d.key &&
         draftContext.get(x)?.asked === d.asked &&
-        (d.radio ? x.type === 'radio' && draftContext.get(x)?.reading === d.value : x.type !== 'radio'),
+        (d.radio || d.ticked !== undefined ? picks(x) && draftContext.get(x)?.reading === d.value : !picks(x)),
     );
     return matches.length === 1 ? matches[0] : undefined;
   };
@@ -172,8 +181,8 @@ function restore(body: HTMLElement, list: Draft[], reopen = true): void {
       n = find(d);
     }
     if (!n) continue;
-    if (d.radio) {
-      n.checked = true;
+    if (picks(n)) {
+      n.checked = d.ticked ?? true;
       n.dispatchEvent(new Event('change'));
     } else {
       n.value = d.value ?? '';
@@ -1291,6 +1300,14 @@ export function sourceList(
   return section;
 }
 
+const CHOICE_JOIN = '; ';
+function pickedIn(fld: ArtifactField): FieldChoice[] {
+  const among = `${CHOICE_JOIN}${fld.value ?? ''}${CHOICE_JOIN}`;
+  const found = (fld.choices ?? []).filter((c) => among.includes(`${CHOICE_JOIN}${c.write}${CHOICE_JOIN}`));
+  return found.map((c) => c.write).join(CHOICE_JOIN) === fld.value ? found : [];
+}
+const named = (field: string): string => field.replace(/_/g, ' ').replace(/^\w/, (ch) => ch.toUpperCase());
+
 export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HTMLElement {
   const r = artRung(a, host.moment);
   const must = r === 'blocking' || r === 'action';
@@ -1332,7 +1349,7 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
         value.setAttribute('aria-label', `${k.replace(/_/g, ' ')}: ${fld.value || 'not provided'}`);
         return value;
       }
-      const v = el('span', 'v blank mq-field');
+      const v = el(fld.choices ? 'div' : 'span', 'v blank mq-field');
       const inp = el('input', 'mono');
       inp.type = 'text';
       inp.id = `${a.id}-${k}-${++uid}`;
@@ -1348,8 +1365,47 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
       err.id = `${inp.id}-err`;
       err.setAttribute('role', 'alert');
       inp.setAttribute('aria-describedby', err.id);
+      const boxes = (fld.choices ?? []).map((choice): [FieldChoice, HTMLInputElement] => {
+        const box = el('input');
+        box.type = 'checkbox';
+        box.defaultChecked = pickedIn(fld).includes(choice);
+        box.dataset.draft = inp.dataset.draft;
+        draftContext.set(box, { asked: draftContext.get(inp)!.asked, reading: choice.write });
+        box.addEventListener('change', () => {
+          if (box.checked) inp.value = '';
+        });
+        return [choice, box];
+      });
+      if (boxes.length) {
+        const set = el('fieldset', 'mq-opts mq-picks');
+        set.append(el('legend', null, 'Pick each reason that applies'));
+        for (const [choice, box] of boxes) {
+          const holder = el('div', 'mq-pick');
+          const lab = el('label', 'mq-opt');
+          const txt = el('span', 'mq-txt');
+          txt.append(el('span', 'mq-pick-cite', choice.label), el('span', 'mq-pr', choice.summary));
+          lab.append(box, txt);
+          holder.append(lab);
+          describe(box, holder, choice.full_text, choice.source);
+          set.append(holder);
+        }
+        v.append(set);
+        inp.removeAttribute('aria-labelledby');
+        if (pickedIn(fld).length) inp.defaultValue = '';
+        inp.addEventListener('input', () => {
+          if (inp.value.trim()) for (const [, box] of boxes) box.checked = false;
+        });
+        const typed = el('label', null, 'Or type the reason');
+        typed.htmlFor = inp.id;
+        v.append(typed);
+      }
       const fill = () => {
-        const t = inp.value.trim();
+        const t =
+          inp.value.trim() ||
+          boxes
+            .filter(([, box]) => box.checked)
+            .map(([choice]) => choice.write)
+            .join(CHOICE_JOIN);
         if (!t || t === fld.value) return;
         if (!fits(fld.format, t)) {
           v.classList.add('bad');
@@ -1373,13 +1429,38 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
       v.append(button('ghost', 'Fill in', fill), err);
       return v;
     };
-    for (const [k, fld] of Object.entries(a.fields)) {
-      const key = el(
-        'span',
-        'k',
-        k.replace(/_/g, ' ').replace(/^\w/, (ch) => ch.toUpperCase()),
-      );
+    const fields = a.fields;
+    const opener = (label: string, k: string, fld: ArtifactField, key: HTMLElement, v: HTMLElement) => {
+      const open = button('ghost', label, () => {
+        const n = entry(k, fld, key);
+        v.replaceWith(n);
+        const i = n.querySelector('input')!;
+        i.dataset.opened = '1';
+        i.focus();
+      });
+      open.dataset.change = `${a.id}:${k}`;
+      draftContext.set(open, {
+        asked: canon({ ...fld, evaluationBasis: fld.evaluationBasis && disclosedBasis(fld.evaluationBasis) }),
+      });
+      return open;
+    };
+    for (const [k, fld] of Object.entries(fields)) {
+      const key = el('span', 'k', named(k));
       dl.append(key);
+      const settled = settledField(fields, k);
+      if (fld.state === 'blank' && fld.instead_of && (settled || fld.choices)) {
+        const v = el(
+          'span',
+          'v mq-ui-input',
+          settled
+            ? `Not needed: ${named(fld.instead_of)} is filled in.`
+            : `Only in place of ${named(fld.instead_of)}, if you classified this yourself.`,
+        );
+        if (canWriteDocument(host))
+          v.append(' ', opener(fld.choices ? 'Pick a reason' : 'Use this instead', k, fld, key, v));
+        dl.append(v);
+        continue;
+      }
       if (fld.state === 'blank') {
         dl.append(entry(k, fld, key));
         continue;
@@ -1391,24 +1472,14 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
         has
           ? (fld.value ?? '')
           : fld.state === 'waiting'
-            ? `Waits on ${(fld.waits_on ?? '').replace(/_/g, ' ')}`
+            ? `Waits on ${[fld.waits_on, fields[fld.waits_on ?? '']?.instead_of]
+                .filter((x) => x != null)
+                .map(named)
+                .join(' or ')}`
             : fld.format || '',
       );
       if (fld.hint) v.title = fld.hint;
-      if (has) {
-        const change = button('ghost', 'Change', () => {
-          const n = entry(k, fld, key);
-          v.replaceWith(n);
-          const i = n.querySelector('input')!;
-          i.dataset.opened = '1';
-          i.focus();
-        });
-        change.dataset.change = `${a.id}:${k}`;
-        draftContext.set(change, {
-          asked: canon({ ...fld, evaluationBasis: fld.evaluationBasis && disclosedBasis(fld.evaluationBasis) }),
-        });
-        v.append(' ', change);
-      }
+      if (has) v.append(' ', opener('Change', k, fld, key, v));
       dl.append(v);
     }
     c.append(dl);

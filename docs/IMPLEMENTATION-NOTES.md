@@ -93,6 +93,8 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 - An offer equal to what is already written is dropped: it could never be done.
 - A banner line or authority block Marque added belongs to the document once written. Only a correction goes back.
 - A filled authority block is written once every line has a value. A block Marque didn't write, or that someone edited since, is left alone.
+- **Reasons for classification come from the engine.** When the whole block is missing, `review()` asks `vocabulary` for `{"list":"reasons"}` once per engine and gives the Reason field its `choices`. The kit holds no copy of the list. A build without the call, or one that refuses it or answers with something else, gets the older card: no Reason field, and a sentence that says to write the block by hand.
+- Derived From and Reason stand in for each other (`instead_of`). The later answer counts and clears the earlier one, so a block never gets both.
 
 ## packages/core/src/session.ts
 
@@ -123,12 +125,14 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 - **Theme on mount.** The kit root carries the tokens. When a theme is set above the mount on an element that isn't a kit root, the root `mount()` makes follows it, because its own light defaults would otherwise win over what it inherits. A theme the host later sets on the root itself stops that mirroring.
 - Every mount is its own container-query container, so a card's narrow rules follow its pane, not a wider ancestor.
 - **Host acknowledgements.** A refusal belongs to the document and basis it was issued against; if those moved while the host worked, it is left alone for the person to retry. A committed acknowledgement that arrives after the view lost write authority stays in history but triggers no write. A concurrent acknowledgement can carry an older snapshot; the newer history is kept unless the incoming log contains it exactly.
+- **Picking reasons.** The list stays closed until the person asks for it, because most documents are derived from a source. Picks are joined with `; `, and a typed reason replaces them. The full clause is tied to its checkbox with `aria-describedby` whether or not it shows, and it sits outside the label, so the checkbox's name stays short.
 - A read-only host can write nothing, so a required artifact nobody can write holds the document.
 
 ## packages/kit/src/help.ts
 
 - The tier-1 tooltip is hoverable (WCAG 1.4.13): leaving the token gives the pointer a moment to reach the tip, and the tip keeps itself open.
 - The tooltip is placed inside the token's landmark, so a screen reader finds it where the token is. It opens below the marking, or above when there is no room.
+- `describe()` shows a control's longer words on hover and on focus. Escape puts them away and does nothing else, so the card stays open. They go beside the control, or above it in a narrow pane, so they never cover the next choice in the list.
 - `float()` measures where a fixed overlay lands. A `.mq` root is a container, and a container is the containing block for its fixed children, so their origin can't be assumed to be the viewport.
 - The manual's tables carry `<b>` and `<br>`. They are built as nodes and never parsed as HTML.
 - The lookup's spelling match counts an edit distance of at most 2, so a long paste never builds the full matrix.

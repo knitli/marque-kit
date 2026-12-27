@@ -901,17 +901,36 @@ function overlay(f: Subject, state: State): Subject {
   }
 }
 
+const filledIn = (fl: ArtifactField | undefined): boolean => fl?.state === 'known' || fl?.state === 'derived';
+export const settledField = (fields: Record<string, ArtifactField>, key: string): boolean => {
+  const other = fields[key]?.instead_of;
+  return filledIn(fields[key]) || (other != null && filledIn(fields[other]));
+};
+export function latestFields(
+  log: readonly LogEntry[],
+  insteadOf: (key: string) => string | undefined,
+): Record<string, string> {
+  const latest: Record<string, string> = {};
+  for (const e of log)
+    for (const [key, value] of Object.entries(e.value?.fields ?? {})) {
+      const other = insteadOf(key);
+      if (other) delete latest[other];
+      latest[key] = value;
+    }
+  return latest;
+}
+
 function artifactView(a: ArtifactView, state: State): ArtifactView {
   let out = a;
   const ops = since(state).filter((e) => e.id === a.id);
   let valid = ops.filter((e) => !staleOp(e, out));
-  const typedOf = (list: LogEntry[]): Record<string, string> =>
-    Object.assign({}, ...list.map((e) => e.value?.fields).filter(Boolean));
+  const typedOf = (list: LogEntry[]): Record<string, string> => latestFields(list, (k) => a.fields?.[k]?.instead_of);
   for (let keep = valid; ; valid = keep) {
     const t = typedOf(valid);
     const now = (j: string) => {
       const fl = out.fields?.[j];
-      return t[j] ?? (fl?.state === 'known' || fl?.state === 'derived' ? fl.value : null);
+      if (t[j] == null && fl?.instead_of && t[fl.instead_of] != null) return null;
+      return t[j] ?? (filledIn(fl) ? fl?.value : null);
     };
     keep = valid.filter((e) =>
       Object.keys(e.value?.fields || {}).every((k) => {
@@ -927,15 +946,18 @@ function artifactView(a: ArtifactView, state: State): ArtifactView {
     const fields: Record<string, ArtifactField> = Object.fromEntries(
       Object.entries(a.fields).map(([k, fl]): [string, ArtifactField] => [
         k,
-        typed[k] ? { ...fl, state: 'known', value: typed[k], source: 'person', from: source(fl) } : fl,
+        typed[k]
+          ? { ...fl, state: 'known', value: typed[k], source: 'person', from: source(fl) }
+          : fl.instead_of && typed[fl.instead_of] && filledIn(fl)
+            ? { ...fl, state: 'blank', value: null, source: null, from: source(fl) }
+            : fl,
       ]),
     );
-    const has = (fl: ArtifactField | undefined): boolean => fl?.state === 'known' || fl?.state === 'derived';
     for (const [k, fl] of Object.entries(fields)) {
-      if (fl.state === 'waiting' && fl.waits_on != null && has(fields[fl.waits_on]))
+      if (fl.state === 'waiting' && fl.waits_on != null && settledField(fields, fl.waits_on))
         fields[k] = { ...fl, state: 'blank', from: source(fl) };
     }
-    const open = Object.values(fields).some((fl) => !has(fl));
+    const open = Object.keys(fields).some((k) => !settledField(fields, k));
     out = { ...out, fields, needs_person: open ? a.needs_person : 'none' };
   }
   const asked = (ops.length ? valid[valid.length - 1] : live(state, a.id))?.value;

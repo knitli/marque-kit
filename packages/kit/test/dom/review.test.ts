@@ -237,3 +237,46 @@ test('every part of it stands in one kit root, with a theme of its own', async (
   await s.live.finalize();
   expect(s.root.querySelector('.mq-last-look')?.closest('.mq')).toBe(s.root);
 });
+
+test('the reasons are picked from a list, with the full clause on focus, and written with their summaries', async () => {
+  const s = await open(await tape('reasons'), 'SECRET//NOFORN\n\n(S//NF) One.\n\nSECRET//NOFORN\n');
+  s.row('authority-block').click();
+  const card = () => s.root.querySelector<HTMLElement>('.mq-card[data-artifact="authority-block"]')!;
+  const press = (label: string) => [...card().querySelectorAll('button')].find((b) => b.textContent === label)!.click();
+  const boxes = () => [...card().querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
+  expect(card().textContent).toContain('Waits on Derived from or Reason');
+  expect(boxes()).toHaveLength(0);
+
+  press('Pick a reason');
+  expect(boxes()).toHaveLength(9);
+  expect(document.activeElement).toBe(boxes()[0]);
+  const c = boxes()[2]!;
+  const tip = document.getElementById(c.getAttribute('aria-describedby')!)!;
+  expect(c.labels![0]!.textContent).toContain('intelligence activities, sources or methods');
+  expect(c.labels![0]!.contains(tip)).toBe(false);
+  expect(tip.textContent).toContain('including covert action');
+  expect(tip.textContent).toContain('E.O. 13526, section 1.4');
+  expect(tip.hidden).toBe(true);
+  c.focus();
+  expect(tip.hidden).toBe(false);
+  boxes()[3]!.focus();
+  expect([...card().querySelectorAll('.mq-pick .mq-tip:not([hidden])')]).toHaveLength(1);
+  c.focus();
+  c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  expect(tip.hidden).toBe(true);
+  expect(card()).not.toBeNull();
+
+  boxes()[3]!.click();
+  c.click();
+  await s.live.check();
+  expect(boxes().map((b) => b.checked)).toEqual([false, false, true, true, ...Array(5).fill(false)]);
+  [...c.closest('.mq-field')!.querySelectorAll('button')].find((b) => b.textContent === 'Fill in')!.click();
+  await vi.waitFor(() => expect(s.live.session.state.log).toHaveLength(1));
+  await s.live.check();
+  expect(s.live.session.state.log[0]!.value?.fields?.reason).toBe(
+    '1.4(c), intelligence activities, sources or methods, or cryptology; 1.4(d), foreign relations or foreign activities of the United States',
+  );
+  expect(card().textContent).toContain('Not needed: Reason is filled in.');
+  [...card().querySelectorAll<HTMLElement>('[data-change="authority-block:reason"]')][0]!.click();
+  expect(boxes().filter((b) => b.checked)).toHaveLength(2);
+});

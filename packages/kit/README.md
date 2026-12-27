@@ -91,7 +91,7 @@ With Marque's browser build, `mountReview()` runs the whole loop. Here the docum
 import { applyEdits } from '@knitli/marque-kit-core/engine';
 import { mountReview } from '@knitli/marque-kit/review';
 const live = mountReview(el, {
-  calls,                          // { check, proposals }: the browser build, or a worker that runs it
+  calls,                          // { check, proposals, vocabulary }: the browser build, or a worker that runs it
   document: { chain_id, source_id, contribution_id, viewer_id },
   read: () => text,
   write: (edits, reviewed) => {
