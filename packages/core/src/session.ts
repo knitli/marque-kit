@@ -4,6 +4,7 @@
 
 import {
   editsFor,
+  shareEdits,
   review,
   type EngineCalls,
   type EngineDocument,
@@ -66,7 +67,8 @@ export class ReviewSession {
       );
       const taken = this.state.log.length;
       if (edits.length) {
-        const written = await this.host.write(edits, reviewed);
+        const { once, record } = shareEdits(edits);
+        const written = record(await this.host.write(once, reviewed));
         const count = (all: readonly TextEdit[], id: string): number => all.filter((e) => e.id === id).length;
         this.put.push(...written);
         this.partly.push(...edits.map((e) => e.id).filter((id) => count(written, id) < count(edits, id)));

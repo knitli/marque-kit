@@ -674,6 +674,86 @@ void test('a second portion mark, NOFORN written twice and a U.S. control on NAT
   );
 });
 
+const BORROWED = page('TOP SECRET//REL TO USA, GBR', '(S//REL) One.', '(S//NF) Two.');
+
+void test('a banner line a person agrees to change leaves its countries on the portions that took them', async () => {
+  const s = await Session.open(await tape('borrowed-list'), BORROWED);
+  const lines = s.review.doc.findings.filter((f) => f.outcome.result?.text === 'SECRET//NOFORN');
+  assert.equal(lines.length, 2, 'the banner line at the top and at the bottom');
+  for (const f of lines) {
+    assert.ok(!s.review.sure.includes(f.id));
+    assert.match(f.says.text, /also writes the countries on them/);
+    assert.deepEqual(
+      s.review.edits[f.id]?.map((e) => e.text),
+      ['SECRET//NOFORN', '(S//REL TO USA, GBR)'],
+    );
+  }
+  for (const f of lines) s.act(f.id, { apply: true });
+  await s.write();
+  assert.equal(s.text, page('SECRET//NOFORN', '(S//REL TO USA, GBR) One.', '(S//NF) Two.'));
+  assert.equal(s.ready, true);
+  const [top, bottom] = lines.map((f) => f.id);
+  const written = (id?: string): string[] => s.review.written.filter((w) => w.id === id).map((w) => w.text);
+  assert.deepEqual(written(top), ['SECRET//NOFORN', '(S//REL TO USA, GBR)']);
+  assert.deepEqual(new Set(written(bottom)), new Set(written(top)));
+  s.act(top!, null);
+  await s.write();
+  assert.ok(s.text.startsWith('TOP SECRET//REL TO USA, GBR\n\n(S//REL TO USA, GBR) One.'), s.text);
+  s.act(bottom!, null);
+  await s.write();
+  assert.equal(s.text, BORROWED);
+});
+
+void test('two banner lines both depend on the countries written for them', async () => {
+  const s = await Session.open(await tape('borrowed-list'), BORROWED);
+  for (const f of s.review.doc.findings.filter((x) => x.outcome.result)) s.act(f.id, { apply: true });
+  await s.write();
+  const before = s.review.doc.document.undone?.length ?? 0;
+  await s.type(s.text.replace('(S//REL TO USA, GBR)', '(S//REL)'));
+  assert.equal((s.review.doc.document.undone?.length ?? 0) - before, 2);
+});
+
+void test('a banner line kept as written leaves the portions that take its countries alone', async () => {
+  const s = await Session.open(await tape('borrowed-list'), BORROWED);
+  for (const f of s.review.doc.findings.filter((x) => x.outcome.result)) s.act(f.id, null, 'kept_as_written');
+  await s.write();
+  assert.equal(s.text, BORROWED);
+});
+
+void test('the texts that go with a banner line are held to their shape', async () => {
+  const calls = await tape('borrowed-list');
+  const request = JSON.stringify({ ask: 'one', document: DOCUMENT });
+  const reply = (change: (line: Record<string, unknown>) => void): string => {
+    const said = JSON.parse(calls.proposals(BORROWED, request) as string);
+    change(said.banners[0].lines[0]);
+    return JSON.stringify(said);
+  };
+  const text = { span: { start: '29', end: '37' }, becomes: '(S//REL TO USA, GBR)' };
+  assert.deepEqual(
+    parseNativeProposalsJson(
+      reply(() => {}),
+      1 << 20,
+    ).banners[0]?.lines[0]?.with,
+    [text],
+  );
+  for (const wrong of [
+    { with: [] },
+    { with: [{ ...text, change: 'sure' }] },
+    { with: [{ span: text.span }] },
+    { with: text },
+    { change: 'sure' },
+  ])
+    assert.throws(
+      () =>
+        parseNativeProposalsJson(
+          reply((line) => Object.assign(line, wrong)),
+          1 << 20,
+        ),
+      TypeError,
+      JSON.stringify(wrong),
+    );
+});
+
 const REASON_C = '1.4(c), intelligence activities, sources or methods, or cryptology';
 const REASON_D = '1.4(d), foreign relations or foreign activities of the United States';
 const cabFields = (s: Session) => s.doc.document.artifacts.find((a) => a.id === 'authority-block')?.fields ?? {};

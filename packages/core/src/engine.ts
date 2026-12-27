@@ -16,6 +16,7 @@ import {
   type NativeDeploymentMode,
   type NativeHoldAnswer,
   type NativeMarkingFinding,
+  type NativeLinkedText,
   type NativeProposals,
   type NativeSentAnswer,
   type NativeUsInformationAnswer,
@@ -138,6 +139,32 @@ const rank = (e: Span & { text: string }): number => (e.start < e.end ? 2 : e.te
 const inOrder = <T extends Span & { text: string }>(edits: readonly T[]): T[] =>
   edits.toSorted((a, b) => a.start - b.start || rank(a) - rank(b));
 
+const samePlace = (a: Span, b: Span): boolean => a.start === b.start && a.end === b.end;
+const sameEdit = (a: TextEdit, b: TextEdit): boolean => a.start < a.end && samePlace(a, b) && a.text === b.text;
+
+export function shareEdits(edits: readonly TextEdit[]): {
+  once: TextEdit[];
+  record: (written: readonly WrittenEdit[]) => WrittenEdit[];
+} {
+  const once = edits.filter((e, i) => edits.findIndex((o) => sameEdit(o, e)) === i || e.start === e.end);
+  const again = edits.filter((e) => !once.includes(e));
+  const inPlace = (all: readonly WrittenEdit[], id: string): WrittenEdit[] =>
+    all.filter((w) => w.id === id).toSorted((a, b) => a.start - b.start);
+  return {
+    once,
+    record: (written) => [
+      ...written,
+      ...again.flatMap((e) => {
+        const first = once.find((o) => sameEdit(o, e))!;
+        const own = once.filter((o) => o.id === first.id).toSorted((a, b) => a.start - b.start);
+        const put = inPlace(written, first.id);
+        const row = put.length === own.length ? put[own.indexOf(first)] : undefined;
+        return row ? [{ ...row, id: e.id }] : [];
+      }),
+    ],
+  };
+}
+
 export function applyEdits(text: string, edits: readonly TextEdit[]): { text: string; written: WrittenEdit[] } {
   const bytes = new Bytes(text);
   const written: WrittenEdit[] = [];
@@ -148,7 +175,8 @@ export function applyEdits(text: string, edits: readonly TextEdit[]): { text: st
     out += s;
     length += encoder.encode(s).length;
   };
-  for (const e of inOrder(edits)) {
+  const { once, record } = shareEdits(edits);
+  for (const e of inOrder(once)) {
     if (e.start < at || e.end > bytes.all.length) continue;
     put(bytes.slice(at, e.start));
     const start = length;
@@ -157,11 +185,12 @@ export function applyEdits(text: string, edits: readonly TextEdit[]): { text: st
     at = e.end;
   }
   put(bytes.slice(at, bytes.all.length));
-  return { text: out, written };
+  return { text: out, written: record(written) };
 }
 
 function moves(from: Bytes, to: Bytes, written: readonly WrittenEdit[]): (s: Span) => Span | null {
   const edits = written
+    .filter((w, i) => written.findIndex((o) => sameEdit(o, w)) === i || w.start === w.end)
     .map((w) => ({ ...w, length: encoder.encode(w.was).length }))
     .toSorted((a, b) => a.start - b.start);
   const grown = edits.reduce((n, e) => n + (e.end - e.start) - e.length, 0);
@@ -246,6 +275,8 @@ const CAB_FIELD: Record<NativeAuthorityLine, string> = {
   declassify_on: 'declassify_on',
 };
 const CAB = 'authority-block';
+const KEEPS_THE_LIST =
+  'Portions on this page say REL and take their countries from this line. Applying this also writes the countries on them, so they keep their list.';
 const INSTEAD_OF: Record<string, string> = { derived_from: 'reason', reason: 'derived_from' };
 
 const WITHHELD: Record<NonNullable<NativeProposals['withheld']>, string> = {
@@ -333,7 +364,9 @@ function answersThis(
 
   const loose = [...offered.repairs, ...offered.authority, ...offered.banner_edges];
   if (loose.length && !views.length) refuse('another version of the document');
-  const spans = [...loose, ...offered.portions, ...offered.banners.flatMap((b) => b.lines)].map((x) => spanOf(x.span));
+  const lines = offered.banners.flatMap((b) => b.lines);
+  const linked = lines.flatMap((l) => l.with ?? []);
+  const spans = [...loose, ...offered.portions, ...lines, ...linked].map((x) => spanOf(x.span));
   if (spans.some((s) => s.start > s.end || s.end > bytes.all.length)) refuse('another version of the document');
   for (const { span, marking } of offered.portions) {
     const { start, end } = spanOf(span);
@@ -683,7 +716,14 @@ class Reader {
   private corrections(take: (test: (r: NativeMarkingFinding) => boolean) => NativeMarkingFinding[]): void {
     const asked = [...this.questions.values()].filter((q) => q.finding.asks?.kind !== 'us_information');
     const busy = (s: Span): boolean => asked.some((q) => q.places.some((p) => overlaps(p, s)));
-    const add = (key: string, s: Span, becomes: MarkingInput, sure: boolean, fallback: string): void => {
+    const add = (
+      key: string,
+      s: Span,
+      becomes: MarkingInput,
+      sure: boolean,
+      fallback: string,
+      linked: readonly NativeLinkedText[] = [],
+    ): void => {
       if (busy(s) || becomes.text === this.bytes.slice(s.start, s.end)) return;
       const rows = take((r) => {
         const at = spanOf(r.anchor.span);
@@ -707,6 +747,7 @@ class Reader {
                   'Write the value here now in the source list first, beside its source. Applying this removes it from the line.',
                 ]
               : []),
+            ...(linked.length ? [KEEPS_THE_LIST] : []),
           ].join(' '),
           template: rows[0]?.template ?? key,
         },
@@ -714,7 +755,10 @@ class Reader {
         asks: null,
         ...attention(rows),
       });
-      this.edits[id] = [{ id, ...s, text: becomes.text }];
+      this.edits[id] = [
+        { id, ...s, text: becomes.text },
+        ...linked.map((w) => ({ id, ...spanOf(w.span), text: w.becomes })),
+      ];
       if (sure) this.sure.push(id);
     };
     for (const r of this.offered.repairs)
@@ -753,6 +797,7 @@ class Reader {
             { text: l.becomes },
             l.change === 'sure',
             'This is how this banner line should be written.',
+            l.with,
           );
     for (const e of this.offered.authority)
       add(
@@ -1161,14 +1206,24 @@ export function editsFor(reviewed: Review, state: State): TextEdit[] {
   const out: TextEdit[] = [];
   const since = state.log.slice(reviewed.linted);
   const ids = [...new Set(since.map((e) => e.id))];
+  const latest = (id: string): (typeof since)[number] | undefined =>
+    since.findLast((x) => x.id === id && x.act !== 'deferred' && x.act !== 'declined');
+  const takenBack = (id: string): boolean => {
+    const e = latest(id);
+    return e !== undefined && e.act !== 'kept_as_written' && e.value === null;
+  };
   for (const id of ids) {
-    const e = since.findLast((x) => x.id === id && x.act !== 'deferred' && x.act !== 'declined');
+    const e = latest(id);
     if (!e || e.act === 'kept_as_written') continue;
     if (e.value === null) {
       const back = reviewed.written.filter((w) => w.id === id);
       const bytes = new Bytes(reviewed.text);
       if (back.every((w) => bytes.slice(w.start, w.end) === w.text))
-        out.push(...back.map((w) => ({ id, start: w.start, end: w.end, text: w.was })));
+        out.push(
+          ...back
+            .filter((w) => !reviewed.written.some((o) => o.id !== id && !takenBack(o.id) && sameEdit(o, w)))
+            .map((w) => ({ id, start: w.start, end: w.end, text: w.was })),
+        );
       continue;
     }
     if (id === CAB) {

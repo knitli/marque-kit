@@ -2011,6 +2011,7 @@ export type NativeEdit = {
   change: 'sure' | 'needs_person';
   becomes: string;
 };
+export type NativeLinkedText = { span: NativeFindingSpan; becomes: string };
 export type NativeRepair = NativeEdit & { choices?: string[]; sentry_pick?: true };
 const MAX_CHOICES = 4;
 const NO_CORRECTIONS = ['processing_limit', 'hides_a_marking', 'changes_do_not_settle'] as const;
@@ -2019,7 +2020,7 @@ export type NativeProposals = {
   repairs: NativeRepair[];
   portions: { span: NativeFindingSpan; change: NativeChange; marking: NativeSourceMarkingViewV3 }[];
   banners: {
-    lines: { span: NativeFindingSpan; change: NativeChange; becomes?: string }[];
+    lines: { span: NativeFindingSpan; change: NativeChange; becomes?: string; with?: NativeLinkedText[] }[];
     banner: NativePageBannerView;
   }[];
   authority: NativeEdit[];
@@ -2108,11 +2109,27 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
           const row = object(r, `${at}.line ${n}`);
           const change = oneOf(row.change, CHANGES, `${at}.line ${n}.change`);
           const writes = change === 'sure' || change === 'needs_person';
-          const l = keys(r, ['span', 'change', ...(writes ? ['becomes'] : [])], `${at}.line ${n}`);
+          const linked = change === 'needs_person' && 'with' in row;
+          const names = ['span', 'change', ...(writes ? ['becomes'] : []), ...(linked ? ['with'] : [])];
+          const l = keys(r, names, `${at}.line ${n}`);
+          const together = linked ? arr(l.with, `${at}.line ${n}.with`) : [];
+          if (linked && !together.length) fail(`${at}.line ${n}.with`);
           return {
             span: findingSpan(l.span, `${at}.line ${n}.span`),
             change,
             ...(writes ? { becomes: str(l.becomes, `${at}.line ${n}.becomes`) } : {}),
+            ...(linked
+              ? {
+                  with: together.map((w, k) => {
+                    const place = `${at}.line ${n}.with ${k}`;
+                    const text = keys(w, ['span', 'becomes'], place);
+                    return {
+                      span: findingSpan(text.span, `${place}.span`),
+                      becomes: str(text.becomes, `${place}.becomes`),
+                    };
+                  }),
+                }
+              : {}),
           };
         }),
         banner: parseNativePageBannerJson(JSON.stringify(object(b.banner, at)), maxBytes),
