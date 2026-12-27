@@ -761,6 +761,7 @@ const MARKING_FINDING_TEMPLATES = [
   'drops_extra_controls',
   'missing_controls',
   'controls_kept_out_of_banner',
+  'programs_not_matched',
   'no_banner_at_edge',
   'fgi_banner_over_joint_page',
   'foreign_banner_over_us_page',
@@ -778,6 +779,7 @@ const MARKING_FINDING_TEMPLATES = [
   'missing_portion_mark',
   'country_name',
   'house_list_name',
+  'banner_line_wrapped',
   'likely_recipient',
   'likely_owner',
   'unusual_release',
@@ -810,6 +812,7 @@ const MARKING_FINDING_TEMPLATES = [
   'joint_without_co_owner',
   'unknown_control',
   'unlisted_compartment',
+  'name_not_allowed',
   'waived_without_program',
   'programs_not_named',
   'control_set_aside',
@@ -831,6 +834,7 @@ const MARKING_FINDING_TEMPLATES = [
   'authority_label_informal',
   'reason_unrecognized',
   'reason_beside_derived_from',
+  'source_list_not_read',
 ] as const;
 const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'declassify_on_shorter',
@@ -847,6 +851,7 @@ const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'authority_label_informal',
   'reason_unrecognized',
   'reason_beside_derived_from',
+  'source_list_not_read',
 ];
 const FIRST_PORTION_TEMPLATE = MARKING_FINDING_TEMPLATES.indexOf('missing_opening_parenthesis');
 const findingLane = (template: NativeMarkingFindingTemplate): NativeMarkingFinding['lane'] =>
@@ -1194,7 +1199,7 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
     if (write.length === 0 || new Set(write).size !== write.length) fail(`${where}.write`);
     return;
   }
-  if (template === 'reason_unrecognized') {
+  if (template === 'reason_unrecognized' || template === 'source_list_not_read') {
     findingSpan(keys(x, ['written'], where).written, `${where}.written`);
     return;
   }

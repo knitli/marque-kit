@@ -231,6 +231,25 @@ void test('an owner beside FGI, a compartment off the published list and WAIVED 
   }
 });
 
+void test('a name that is itself a marking word needs a person and holds the document', () => {
+  const says = '`GBR` is a country code, so it cannot also be the name of a program, compartment or subcompartment.';
+  const text = edited('wrong-markings', (w) => {
+    const row = w.items.find((f: { template: string }) => f.template === 'release_lists_differ');
+    Object.assign(row, {
+      template: 'name_not_allowed',
+      facts: { name: row.anchor.span, cause: 'country' },
+      says: { text: says },
+    });
+  });
+  const row = read(text).items.find((f) => f.template === 'name_not_allowed')!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'error');
+  assert.deepEqual(row.attention, { outcome: 'needs_fact', needs_person: 'required', blocks: 'finalize' });
+  assert.deepEqual(row.facts.name, row.anchor.span);
+  assert.equal(row.facts.cause, 'country');
+  assert.equal(row.says.text, says);
+});
+
 void test('findings about a page and its banner line are read in the banner lane', () => {
   for (const template of [
     'no_banner_at_edge',
@@ -245,6 +264,29 @@ void test('findings about a page and its banner line are read in the banner lane
     });
     assert.equal(read(text).items.find((f) => f.template === template)?.lane, 'banner');
   }
+});
+
+void test('program names the engine cannot match are a note on the banner line that holds nothing', () => {
+  const says =
+    'the portions on this page carry SAR-XY, and this banner line carries SAR-BUTTER POPCORN. marque cannot tell whether they are the same program.';
+  const text = edited('release-lists', (w) => {
+    const row = w.items.find((f: { lane: string }) => f.lane === 'banner');
+    Object.assign(row, {
+      template: 'programs_not_matched',
+      severity: 'info',
+      attention: { outcome: 'needs_fact', needs_person: 'optional', blocks: 'never' },
+      facts: { banner: row.anchor.span, written: ['SAR-BUTTER POPCORN'], held: ['SAR-XY'] },
+      says: { text: says },
+      asks: null,
+    });
+  });
+  const row = read(text).items.find((f) => f.template === 'programs_not_matched')!;
+  assert.equal(row.lane, 'banner');
+  assert.equal(row.severity, 'info');
+  assert.deepEqual(row.attention, { outcome: 'needs_fact', needs_person: 'optional', blocks: 'never' });
+  assert.deepEqual(row.facts.written, ['SAR-BUTTER POPCORN']);
+  assert.deepEqual(row.facts.held, ['SAR-XY']);
+  assert.equal(row.says.text, says);
 });
 
 void test('a banner line whose release could not be checked is a warning that holds the document', () => {
@@ -266,6 +308,25 @@ void test('a release marking on a control that is rarely released is an optional
   assert.deepEqual(row.attention, { outcome: 'withheld', needs_person: 'optional', blocks: 'never' });
   assert.deepEqual(row.facts.control, { start: '34', end: '37' });
   assert.match(row.says.text, /is cleared for release\./);
+});
+
+void test('a banner line read across a line break is an optional warning over the lines it joined', () => {
+  const says = 'This banner line runs over more than one line, and marque read it as one line.';
+  const row = read(
+    edited('unusual-release', (w) => {
+      Object.assign(w.items[0], {
+        template: 'banner_line_wrapped',
+        facts: { written: w.items[0].anchor.span },
+        says: { text: says },
+      });
+    }),
+  ).items[0]!;
+  assert.equal(row.template, 'banner_line_wrapped');
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'warning');
+  assert.deepEqual(row.attention, { outcome: 'withheld', needs_person: 'optional', blocks: 'never' });
+  assert.deepEqual(row.facts.written, row.anchor.span);
+  assert.equal(row.says.text, says);
 });
 
 void test('a portion below the level its control requires is an error that names both levels', () => {
@@ -1072,6 +1133,7 @@ void test('a line apart, a short label, a Reason with no category and a Reason b
     ['authority_line_apart', apart],
     ['authority_label_informal', informal],
     ['reason_unrecognized', { written }],
+    ['source_list_not_read', { written }],
     ['reason_beside_derived_from', both],
   ] as const) {
     const row = authorityRow(read(made(template, facts)).items)!;
