@@ -248,6 +248,37 @@
 .mq-field.bad input {
   border-color: var(--mq-error-ink);
 }
+.mq-picks legend {
+  position: static;
+  width: auto;
+  height: auto;
+  clip: auto;
+  padding: 0 0 calc(var(--mq-unit) * 1.5);
+  font: 600 var(--mq-size-sm)/1.4 var(--mq-font-body);
+  color: var(--mq-text);
+}
+.mq-pick .mq-opt {
+  padding: calc(var(--mq-unit) * 1.75) calc(var(--mq-unit) * 2);
+}
+.mq-field .mq-pick input {
+  width: 17px;
+  padding: 0;
+}
+.mq-pick .mq-pr {
+  font-family: var(--mq-font-body);
+  font-size: var(--mq-size-sm);
+  letter-spacing: 0;
+}
+.mq-field:has(.mq-picks) > label {
+  font-family: var(--mq-font-body);
+  letter-spacing: 0;
+}
+.mq-pick-cite {
+  font-family: var(--mq-font-mark), ui-monospace, monospace;
+  font-size: var(--mq-size-sm);
+  font-weight: 600;
+  color: var(--mq-text);
+}
 
 .mq-pane {
   background: var(--mq-ground);
@@ -559,6 +590,9 @@
 .mq-cab .v.derived {
   border-bottom: 1px solid var(--mq-act-ink);
   padding-bottom: 1px;
+}
+.mq-cab .v:has(.mq-picks) {
+  grid-column: 1 / -1;
 }
 .mq-cab .v.mq-ui-input {
   font-family: var(--mq-font-body);
@@ -946,6 +980,9 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+.mq-tip[hidden] {
+  display: none;
 }
 .mq-tip .mq-src {
   color: inherit;

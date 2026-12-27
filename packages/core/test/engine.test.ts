@@ -673,3 +673,82 @@ void test('a second portion mark, NOFORN written twice and a U.S. control on NAT
     [['nato_owner_sets_aside_sci_requirement', ['implied_confidential']]],
   );
 });
+
+const REASON_C = '1.4(c), intelligence activities, sources or methods, or cryptology';
+const REASON_D = '1.4(d), foreign relations or foreign activities of the United States';
+const cabFields = (s: Session) => s.doc.document.artifacts.find((a) => a.id === 'authority-block')?.fields ?? {};
+
+void test('the reasons for classification come from the engine, and one written block passes its checks', async () => {
+  const s = await Session.open(await tape('reasons'), 'SECRET//NOFORN\n\n(S//NF) One.\n\nSECRET//NOFORN\n');
+  const { choices, instead_of } = cabFields(s).reason!;
+  assert.equal(instead_of, 'derived_from');
+  assert.deepEqual(
+    choices?.map((c) => c.label),
+    [...'abcdefgh'].map((x) => `1.4(${x})`).concat('Atomic Energy Act of 1954, as amended'),
+  );
+  assert.equal(choices?.[2]?.write, REASON_C);
+  assert.match(choices![2]!.full_text, /including covert action/);
+
+  s.act('authority-block', { fields: { classified_by: 'J. Doe, Director' } });
+  await s.write();
+  assert.equal(cabFields(s).declassify_on?.state, 'waiting');
+  s.act('authority-block', { fields: { reason: `${REASON_C}; ${REASON_D}` } });
+  assert.equal(cabFields(s).declassify_on?.state, 'blank');
+  await s.write();
+  assert.equal(cabFields(s).declassify_on?.state, 'blank');
+  s.act('authority-block', { fields: { declassify_on: '20490101' } });
+  await s.write();
+  assert.match(
+    s.text,
+    /\n\nClassified By: J\. Doe, Director\nReason: 1\.4\(c\), .*; 1\.4\(d\), .*\nDeclassify On: 20490101\n\n/,
+  );
+  assert.doesNotMatch(s.text, /Derived From/);
+  assert.deepEqual(
+    s.doc.findings.map((f) => f.rule.predicate),
+    ['date'],
+  );
+  assert.equal(s.ready, true);
+});
+
+void test('a source and a reason stand in for each other, and the later answer counts', async () => {
+  const s = await Session.open(await tape('reasons'), 'SECRET//NOFORN\n\n(S//NF) One.\n\nSECRET//NOFORN\n');
+  const states = () => [cabFields(s).derived_from, cabFields(s).reason].map((f) => [f?.state, f?.value ?? null]);
+  s.act('authority-block', { fields: { derived_from: 'Example Guide, dated 20200101' } });
+  await s.write();
+  s.act('authority-block', { fields: { reason: REASON_C } });
+  const onlyReason = [
+    ['blank', null],
+    ['known', REASON_C],
+  ];
+  assert.deepEqual(states(), onlyReason);
+  await s.write();
+  assert.deepEqual(states(), onlyReason);
+  s.act('authority-block', { fields: { derived_from: 'Example Guide, dated 20200101' } });
+  await s.write();
+  s.act('authority-block', { fields: { classified_by: 'J. Doe, Analyst' } });
+  await s.write();
+  s.act('authority-block', { fields: { declassify_on: '20450101' } });
+  await s.write();
+  assert.ok(s.text.includes(CAB));
+  assert.doesNotMatch(s.text, /Reason:/);
+});
+
+void test('an engine that serves no list of reasons leaves the block as it was', async () => {
+  const said = await tape('reasons');
+  const text = 'SECRET//NOFORN\n\n(S//NF) One.\n\nSECRET//NOFORN\n';
+  const refuses = (vocabulary?: EngineCalls['vocabulary']): EngineCalls => ({
+    check: (t, r) => said.check(t, r),
+    proposals: (t, r) => said.proposals(t, r),
+    ...(vocabulary && { vocabulary }),
+  });
+  for (const calls of [
+    refuses(),
+    refuses(() => Promise.reject(new Error('unknown list'))),
+    refuses(() => '{"entries":[]}'),
+    refuses(() => '{"entries":[{"type":"reason","cite":"1.4(c)"}]}'),
+  ]) {
+    const s = await Session.open(calls, text);
+    assert.deepEqual(Object.keys(cabFields(s)), ['classified_by', 'derived_from', 'declassify_on']);
+    assert.match(s.doc.document.artifacts.find((a) => a.id === 'authority-block')!.says.text, /with a Reason line/);
+  }
+});

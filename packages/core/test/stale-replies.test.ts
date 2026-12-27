@@ -15,7 +15,7 @@ const FIXED = PAGE.replace('(S//NF/REL TO USA, GBR)', '(S//NF)');
 const NEWER = FIXED.replace('One.', 'One, and a good deal more.');
 const ORCON = `SECRET//ORCON/NOFORN\n\n(S//NF) One.\n\n(C//NF) Two.\n\n${CAB}\n\nSECRET//ORCON/NOFORN\n`;
 
-type Call = keyof EngineCalls;
+type Call = 'check' | 'proposals';
 type Meddle = (call: Call, reply: string, asked: number, earlier: string[]) => string;
 
 async function open(name: string, text: string, { settings, meddle }: { settings?: EngineSettings; meddle?: Meddle }) {
