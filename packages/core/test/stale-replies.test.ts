@@ -404,3 +404,24 @@ void test('a reply that names no request is refused, and so is a name that is no
   for (const ask of ['""', '"a b"', '7', 'null', `"${'x'.repeat(65)}"`])
     assert.throws(() => parseNativeCheckJson(reply.replace('"ask":"x"', `"ask":${ask}`), 1 << 20), TypeError, ask);
 });
+
+void test('corrections that never settle are told in words', async () => {
+  const { h, view } = await open('take-back', PAGE, {
+    meddle: (call, reply) =>
+      call === 'proposals'
+        ? JSON.stringify({
+            ...JSON.parse(reply),
+            withheld: 'changes_do_not_settle',
+            repairs: [],
+            portions: [],
+            banners: [],
+            authority: [],
+            banner_edges: [],
+          })
+        : reply,
+  });
+  assert.equal(h.error, '');
+  const told = view().findings.filter((f) => f.id === 'document-corrections-withheld');
+  assert.equal(told.length, 1);
+  assert.match(told[0]!.says.text, /never came to an end/);
+});

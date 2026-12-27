@@ -253,6 +253,8 @@ const WITHHELD: Record<NonNullable<NativeProposals['withheld']>, string> = {
     'Marque offers no corrections, because this text takes too much work to check whole. Check it in smaller pieces.',
   hides_a_marking:
     'Marque offers no corrections here. With them in place, it could no longer read another marking. Correct the text by hand, then check again.',
+  changes_do_not_settle:
+    'Marque offers no corrections here. Each one it made led to another, and they never came to an end. Correct the text by hand, then check again.',
 };
 
 type AnyAnswer = NativeHoldAnswer | NativeUsInformationAnswer;
