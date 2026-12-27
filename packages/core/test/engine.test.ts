@@ -673,3 +673,64 @@ void test('a second portion mark, NOFORN written twice and a U.S. control on NAT
     [['nato_owner_sets_aside_sci_requirement', ['implied_confidential']]],
   );
 });
+
+const BORROWED = page('TOP SECRET//REL TO USA, GBR', '(S//REL) One.', '(S//NF) Two.');
+
+void test('a banner line a person agrees to change leaves its countries on the portions that took them', async () => {
+  const s = await Session.open(await tape('borrowed-list'), BORROWED);
+  const lines = s.review.doc.findings.filter((f) => f.outcome.result?.text === 'SECRET//NOFORN');
+  assert.equal(lines.length, 2, 'the banner line at the top and at the bottom');
+  for (const f of lines) {
+    assert.ok(!s.review.sure.includes(f.id));
+    assert.match(f.says.text, /also writes the countries on them/);
+    assert.deepEqual(
+      s.review.edits[f.id]?.map((e) => e.text),
+      ['SECRET//NOFORN', '(S//REL TO USA, GBR)'],
+    );
+  }
+  for (const f of lines) s.act(f.id, { apply: true });
+  await s.write();
+  assert.equal(s.text, page('SECRET//NOFORN', '(S//REL TO USA, GBR) One.', '(S//NF) Two.'));
+  assert.equal(s.ready, true);
+});
+
+void test('a banner line kept as written leaves the portions that take its countries alone', async () => {
+  const s = await Session.open(await tape('borrowed-list'), BORROWED);
+  for (const f of s.review.doc.findings.filter((x) => x.outcome.result)) s.act(f.id, null, 'kept_as_written');
+  await s.write();
+  assert.equal(s.text, BORROWED);
+});
+
+void test('the texts that go with a banner line are held to their shape', async () => {
+  const calls = await tape('borrowed-list');
+  const request = JSON.stringify({ ask: 'one', document: DOCUMENT });
+  const reply = (change: (line: Record<string, unknown>) => void): string => {
+    const said = JSON.parse(calls.proposals(BORROWED, request) as string);
+    change(said.banners[0].lines[0]);
+    return JSON.stringify(said);
+  };
+  const text = { span: { start: '29', end: '37' }, becomes: '(S//REL TO USA, GBR)' };
+  assert.deepEqual(
+    parseNativeProposalsJson(
+      reply(() => {}),
+      1 << 20,
+    ).banners[0]?.lines[0]?.with,
+    [text],
+  );
+  for (const wrong of [
+    { with: [] },
+    { with: [{ ...text, change: 'sure' }] },
+    { with: [{ span: text.span }] },
+    { with: text },
+    { change: 'sure' },
+  ])
+    assert.throws(
+      () =>
+        parseNativeProposalsJson(
+          reply((line) => Object.assign(line, wrong)),
+          1 << 20,
+        ),
+      TypeError,
+      JSON.stringify(wrong),
+    );
+});

@@ -14,6 +14,7 @@ import {
   type NativeDeploymentMode,
   type NativeHoldAnswer,
   type NativeMarkingFinding,
+  type NativeLinkedText,
   type NativeProposals,
   type NativeSentAnswer,
   type NativeUsInformationAnswer,
@@ -242,6 +243,8 @@ const CAB_FIELD: Record<NativeAuthorityLine, string> = {
   declassify_on: 'declassify_on',
 };
 const CAB = 'authority-block';
+const KEEPS_THE_LIST =
+  'Portions on this page say REL and take their countries from this line. Applying this also writes the countries on them, so they keep their list.';
 
 const WITHHELD: Record<NonNullable<NativeProposals['withheld']>, string> = {
   processing_limit:
@@ -328,7 +331,9 @@ function answersThis(
 
   const loose = [...offered.repairs, ...offered.authority, ...offered.banner_edges];
   if (loose.length && !views.length) refuse('another version of the document');
-  const spans = [...loose, ...offered.portions, ...offered.banners.flatMap((b) => b.lines)].map((x) => spanOf(x.span));
+  const lines = offered.banners.flatMap((b) => b.lines);
+  const linked = lines.flatMap((l) => l.with ?? []);
+  const spans = [...loose, ...offered.portions, ...lines, ...linked].map((x) => spanOf(x.span));
   if (spans.some((s) => s.start > s.end || s.end > bytes.all.length)) refuse('another version of the document');
   for (const { span, marking } of offered.portions) {
     const { start, end } = spanOf(span);
@@ -678,7 +683,14 @@ class Reader {
   private corrections(take: (test: (r: NativeMarkingFinding) => boolean) => NativeMarkingFinding[]): void {
     const asked = [...this.questions.values()].filter((q) => q.finding.asks?.kind !== 'us_information');
     const busy = (s: Span): boolean => asked.some((q) => q.places.some((p) => overlaps(p, s)));
-    const add = (key: string, s: Span, becomes: MarkingInput, sure: boolean, fallback: string): void => {
+    const add = (
+      key: string,
+      s: Span,
+      becomes: MarkingInput,
+      sure: boolean,
+      fallback: string,
+      linked: readonly NativeLinkedText[] = [],
+    ): void => {
       if (busy(s) || becomes.text === this.bytes.slice(s.start, s.end)) return;
       const rows = take((r) => {
         const at = spanOf(r.anchor.span);
@@ -702,6 +714,7 @@ class Reader {
                   'Write the value here now in the source list first, beside its source. Applying this removes it from the line.',
                 ]
               : []),
+            ...(linked.length ? [KEEPS_THE_LIST] : []),
           ].join(' '),
           template: rows[0]?.template ?? key,
         },
@@ -709,7 +722,10 @@ class Reader {
         asks: null,
         ...attention(rows),
       });
-      this.edits[id] = [{ id, ...s, text: becomes.text }];
+      this.edits[id] = [
+        { id, ...s, text: becomes.text },
+        ...linked.map((w) => ({ id, ...spanOf(w.span), text: w.becomes })),
+      ];
       if (sure) this.sure.push(id);
     };
     for (const r of this.offered.repairs)
@@ -748,6 +764,7 @@ class Reader {
             { text: l.becomes },
             l.change === 'sure',
             'This is how this banner line should be written.',
+            l.with,
           );
     for (const e of this.offered.authority)
       add(
@@ -1135,7 +1152,9 @@ export function editsFor(reviewed: Review, state: State): TextEdit[] {
       continue;
     }
     if (e.value.apply) {
-      out.push(...(reviewed.edits[id] ?? []));
+      const written = (n: TextEdit): boolean =>
+        out.some((o) => o.start === n.start && o.end === n.end && o.text === n.text);
+      out.push(...(reviewed.edits[id] ?? []).filter((n) => !written(n)));
       continue;
     }
     const f = reviewed.doc.findings.find((x) => x.id === id);
