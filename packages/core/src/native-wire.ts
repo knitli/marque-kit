@@ -834,6 +834,7 @@ const MARKING_FINDING_TEMPLATES = [
   'authority_label_informal',
   'reason_unrecognized',
   'reason_beside_derived_from',
+  'source_list_not_read',
 ] as const;
 const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'declassify_on_shorter',
@@ -850,6 +851,7 @@ const AUTHORITY_TEMPLATES: readonly NativeMarkingFindingTemplate[] = [
   'authority_label_informal',
   'reason_unrecognized',
   'reason_beside_derived_from',
+  'source_list_not_read',
 ];
 const FIRST_PORTION_TEMPLATE = MARKING_FINDING_TEMPLATES.indexOf('missing_opening_parenthesis');
 const findingLane = (template: NativeMarkingFindingTemplate): NativeMarkingFinding['lane'] =>
@@ -1197,7 +1199,7 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
     if (write.length === 0 || new Set(write).size !== write.length) fail(`${where}.write`);
     return;
   }
-  if (template === 'reason_unrecognized') {
+  if (template === 'reason_unrecognized' || template === 'source_list_not_read') {
     findingSpan(keys(x, ['written'], where).written, `${where}.written`);
     return;
   }

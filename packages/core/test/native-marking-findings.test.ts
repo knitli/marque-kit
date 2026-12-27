@@ -1133,6 +1133,7 @@ void test('a line apart, a short label, a Reason with no category and a Reason b
     ['authority_line_apart', apart],
     ['authority_label_informal', informal],
     ['reason_unrecognized', { written }],
+    ['source_list_not_read', { written }],
     ['reason_beside_derived_from', both],
   ] as const) {
     const row = authorityRow(read(made(template, facts)).items)!;
