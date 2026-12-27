@@ -108,6 +108,7 @@ test('a correction already written is taken back from History', async () => {
   await vi.waitFor(() => expect(s.live.session.state.log.at(-1)?.value).toBeNull());
   await s.live.check();
   expect(s.text()).toBe(start);
+  expect(s.live.sure()).toEqual([]);
   expect(s.said).toEqual([]);
   press('[role=tab]', 'History');
   expect(s.seen('.mq-history button')).toEqual([]);

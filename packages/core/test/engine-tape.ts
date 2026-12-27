@@ -11,6 +11,9 @@ import type { Act, ActValue, Doc, FindingView } from '../src/types.ts';
 
 const repeated = (ask: string): string => `,"ask":${JSON.stringify(ask)}`;
 
+const sameTime = (reply: string): string =>
+  reply.replace(/(?<at>\\?"on\\?":\\?")[^"\\]+/g, '$<at>2026-12-27T00:00:00Z');
+
 const packages: Record<'any' | 'secret', string | undefined> = {
   any: process.env.MARQUE_ENGINE,
   secret: process.env.MARQUE_ENGINE_SECRET,
@@ -47,7 +50,7 @@ export async function tape(name: string, build: keyof typeof packages = 'any'): 
       const { ask, ...rest } = JSON.parse(request) as { ask: string };
       const key = JSON.stringify([call, text, rest]);
       if (live && !calls.has(key)) {
-        const said = live[call](text, request) as string;
+        const said = sameTime(live[call](text, request) as string);
         if (said.split(repeated(ask)).length !== 2)
           throw new Error(`the engine's ${call} did not repeat the request's ask`);
         calls.set(key, said.replace(repeated(ask), ''));
@@ -84,12 +87,13 @@ export class Session {
   text: string;
   engine: unknown;
   private readonly turns: ReviewSession;
-  private constructor(calls: EngineCalls, text: string, settings?: EngineSettings) {
+  private constructor(calls: EngineCalls, text: string, settings?: EngineSettings, decisions?: string | null) {
     this.text = text;
     this.turns = new ReviewSession({
       calls,
       document: { chain_id: 'review', source_id: 'memo', contribution_id: 'body', viewer_id: 'author' },
       ...(settings ? { settings } : {}),
+      ...(decisions ? { decisions } : {}),
       read: () => this.text,
       write: (edits, reviewed) => {
         const { text: next, written } = applyEdits(reviewed.text, edits);
@@ -101,8 +105,13 @@ export class Session {
       },
     });
   }
-  static async open(calls: EngineCalls, text: string, settings?: EngineSettings): Promise<Session> {
-    const s = new Session(calls, text, settings);
+  static async open(
+    calls: EngineCalls,
+    text: string,
+    settings?: EngineSettings,
+    decisions?: string | null,
+  ): Promise<Session> {
+    const s = new Session(calls, text, settings, decisions);
     await s.turns.check();
     return s.settled();
   }

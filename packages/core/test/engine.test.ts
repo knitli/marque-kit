@@ -472,8 +472,8 @@ void test('a damaged marking that could mean several things is asked about, and 
   assert.deepEqual(
     options.map((o) => [o.result?.text, o.asserts]),
     [
-      ['(S//XD)', undefined],
-      ['(S//ND)', undefined],
+      ['(S//NF//XD)', undefined],
+      ['(S//NF//ND)', undefined],
       [undefined, { says: 'sign_off' }],
     ],
   );
@@ -482,7 +482,7 @@ void test('a damaged marking that could mean several things is asked about, and 
   assert.equal(s.ready, false);
   s.pick(q!, 1);
   await s.write();
-  assert.match(s.text, /\(S\/\/ND\) One/);
+  assert.match(s.text, /\(S\/\/NF\/\/ND\) One/);
 });
 
 void test('a marking with several guesses can be left as it is written too', async () => {

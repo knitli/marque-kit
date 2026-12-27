@@ -20,6 +20,7 @@ export interface ReviewHost {
   calls: EngineCalls;
   document: Omit<EngineDocument, 'revision_id'>;
   settings?: EngineSettings;
+  decisions?: string | null;
   read(): string | Promise<string>;
   write(edits: TextEdit[], reviewed: Review): WrittenEdit[] | Promise<WrittenEdit[]>;
   show(engine: EngineState, reviewed: Review | null, error?: unknown): void;
@@ -34,6 +35,7 @@ export class ReviewSession {
   state: State = empty();
   review: Review | null = null;
   settings: EngineSettings | undefined;
+  decisions: string | null;
   private under = '';
   private readonly host: ReviewHost;
   private revision = 0;
@@ -44,6 +46,7 @@ export class ReviewSession {
   constructor(host: ReviewHost) {
     this.host = host;
     this.settings = host.settings;
+    this.decisions = host.decisions ?? null;
   }
 
   append(request: ActAppendRequest): AppendActResult {
@@ -58,7 +61,7 @@ export class ReviewSession {
       const linted = shown?.linted ?? 0;
       let text = await this.host.read();
       let reviewed = shown;
-      while (text !== reviewed?.text || sent(this.settings) !== this.under) {
+      while (!this.isAbout(reviewed, text)) {
         reviewed = await this.ask(text, linted);
         text = await this.host.read();
       }
@@ -80,10 +83,14 @@ export class ReviewSession {
       if (edits.length || reviewed === shown || taken !== linted) await this.ask(text, taken);
       for (;;) {
         const now = await this.host.read();
-        if (now === this.review!.text && sent(this.settings) === this.under) break;
+        if (this.isAbout(this.review, now)) break;
         await this.ask(now, taken);
       }
     });
+  }
+
+  private isAbout(reviewed: Review | null, text: string): reviewed is Review {
+    return text === reviewed?.text && sent(this.settings) === this.under && this.decisions === reviewed.decisions;
   }
 
   private next(turn: () => Promise<unknown>): Promise<void> {
@@ -103,6 +110,7 @@ export class ReviewSession {
     const under = sent(this.settings);
     const settings = this.settings && (JSON.parse(under) as EngineSettings);
     if (text !== this.review?.text || under !== this.under) this.revision++;
+    const { decisions } = this;
     this.review = await review(calls, {
       text,
       document: { ...document, revision_id: String(this.revision) },
@@ -112,7 +120,9 @@ export class ReviewSession {
       written: this.put,
       partly: this.partly,
       taken: linted,
+      decisions,
     });
+    if (this.decisions === decisions) this.decisions = this.review.decisions;
     this.under = under;
     this.put = [];
     this.partly = [];
