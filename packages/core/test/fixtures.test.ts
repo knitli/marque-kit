@@ -130,7 +130,6 @@ assert.equal(
   assert.deepEqual([p3.asks, p3.needs_person, p3.blocks], [null, 'none', 'never']);
   assert.ok(!doc.document.blocking.includes('f-p3-ownership'));
 }
-
 const withSession = (session: string): string => memo.replace(/^\{/, `{"session": ${session},`);
 assert.equal(
   check({
