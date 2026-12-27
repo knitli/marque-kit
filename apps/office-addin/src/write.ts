@@ -127,15 +127,7 @@ export function relint(doc: Doc, all: State): Doc {
     return answer(x) ? { ...strip(x), outcome: { ...x.outcome, ...(x.asked && { kind: 'applied' as const }) } } : f;
   });
   const nf = findings.some((f) => /\/\/(NF|NOFORN)\b/.test(shown(f as FindingView)));
-  const rebanner = (a: ArtifactView): ArtifactView => {
-    const was = textOf(a.derived_value);
-    if (a.kind !== 'front_marking' || nf || !was?.includes('//NOFORN')) return a;
-    const rel = findings
-      .filter((f) => a.depends_on?.includes(f.id) && answer(v.findings.find((x) => x.id === f.id)!))
-      .map((f) => /\/\/REL TO [^/)]+/.exec(shown(f as FindingView))?.[0])
-      .findLast(Boolean);
-    return rel ? { ...a, derived_value: { text: was.replace('//NOFORN', rel), masks: [] } } : a;
-  };
+  
 
   const artifacts = v.document.artifacts.map(put);
   return {

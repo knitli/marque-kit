@@ -6,7 +6,6 @@
 #:tombi schema.strict = false
 
 [files]
-
 extend-exclude = ["fixtures/"]
 
 [default]
@@ -32,6 +31,5 @@ wdth = "wdth"
 THA = "THA"
 
 [default.extend-identifiers]
-
 
 [type.xml.extend-words]
