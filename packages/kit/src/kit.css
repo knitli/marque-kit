@@ -714,7 +714,7 @@
 }
 .mq-receipt .ln .b > span {
   overflow-wrap: anywhere;
-};
+}
 .mq-receipt .mq-mark .mq-i {
   white-space: pre;
 } /* a before and after that differ only by a space must not look the same */
