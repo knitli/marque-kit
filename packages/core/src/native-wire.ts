@@ -2011,8 +2011,9 @@ export type NativeEdit = {
 };
 export type NativeRepair = NativeEdit & { choices?: string[]; sentry_pick?: true };
 const MAX_CHOICES = 4;
+const NO_CORRECTIONS = ['processing_limit', 'hides_a_marking', 'changes_do_not_settle'] as const;
 export type NativeProposals = {
-  withheld: 'processing_limit' | 'hides_a_marking' | null;
+  withheld: (typeof NO_CORRECTIONS)[number] | null;
   repairs: NativeRepair[];
   portions: { span: NativeFindingSpan; change: NativeChange; marking: NativeSourceMarkingViewV3 }[];
   banners: {
@@ -2058,10 +2059,7 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
     return e;
   };
   const view: NativeProposals = {
-    withheld:
-      o.withheld === null
-        ? null
-        : oneOf(o.withheld, ['processing_limit', 'hides_a_marking'] as const, `${where}.withheld`),
+    withheld: o.withheld === null ? null : oneOf(o.withheld, NO_CORRECTIONS, `${where}.withheld`),
     repairs: arr(o.repairs, `${where}.repairs`).map((raw, i) => repair(raw, `${where}.repairs ${i}`)),
     portions: arr(o.portions, `${where}.portions`).map((raw, i) => {
       const at = `${where}.portion ${i}`;
