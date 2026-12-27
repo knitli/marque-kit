@@ -130,7 +130,7 @@ assert.equal(
   assert.deepEqual([p3.asks, p3.needs_person, p3.blocks], [null, 'none', 'never']);
   assert.ok(!doc.document.blocking.includes('f-p3-ownership'));
 }
-// The answer's session record: optional, and only the two strings the engine writes.
+
 const withSession = (session: string): string => memo.replace(/^\{/, `{"session": ${session},`);
 assert.equal(
   check({
