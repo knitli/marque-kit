@@ -21,12 +21,14 @@ The reasons behind code that the design docs and the package READMEs don't cover
 
 ## .github/workflows/maintainer-decisions.yml
 
-The PR check is paused. Every `pull_request_target` run ended in `startup_failure` from 2026-12-07, with the workflow unchanged since 2026-11-23, so it checked nothing. The maintainer turned it off until the reverse path work is done. To restore it, add this trigger back under `on:`:
+The PR check is paused. Every `pull_request_target` run ended in `startup_failure` from 2026-12-07, with the workflow unchanged since 2026-11-23, so it checked nothing. The likely cause is GitHub, which [blocks that event by default in public repositories](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/) since 2026-12-02. The maintainer turned the check off until the reverse path work is done. To restore it, add this trigger back under `on:`:
 
 ```yaml
 pull_request_target:
   types: [opened, reopened, synchronize, edited]
 ```
+
+Then allow the event in a policy under Settings > Actions > Policies. Point the policy at this workflow file only, and give it an event rule for `push` and `pull_request_target`. Don't limit it by actor. A policy that did stopped every workflow on `main` on 2026-12-27, because the merge queue starts those runs as `github-merge-queue[bot]`, which wasn't on the list. The run page says "Actor is not allowed to trigger Actions workflows"; the API says only `startup_failure`.
 
 The PR-only steps are still guarded by event name. Under `pull_request_target` the workflow definition comes from the trusted base branch, and the job runs only the base branch's checker, tests and registry, never the PR's. Keep it that way when you restore it: a PR that could run its own checker could pass itself.
 
