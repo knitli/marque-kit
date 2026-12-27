@@ -774,6 +774,8 @@ const MARKING_FINDING_TEMPLATES = [
   'not_treated_as_marking',
   'not_nato_control',
   'retired_marking',
+  'separator_newer_than_document',
+  'document_before_sources',
   'repeated_token',
   'us_information_question',
   'missing_portion_mark',

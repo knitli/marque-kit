@@ -1184,6 +1184,35 @@ void test('findings under a house’s settings say how many are turned off, and 
   assert.throws(() => read(edited('house-settings', (w) => (w.items[0].lane = 'banner'))), TypeError);
 });
 
+void test('a separator newer than the document is a warning, and a document older than the rules waits for a person', () => {
+  const place = (w: any) => w.items.find((f: { lane: string }) => f.lane === 'portion');
+  const newer = edited('portions', (w) =>
+    Object.assign(place(w), {
+      template: 'separator_newer_than_document',
+      severity: 'warning',
+      attention: null,
+      facts: { written: place(w).anchor.span, date: '2004-05-03' },
+      asks: null,
+    }),
+  );
+  const separator = read(newer).items.find((f) => f.template === 'separator_newer_than_document')!;
+  assert.equal(separator.lane, 'portion');
+  assert.equal(separator.facts.date, '2004-05-03');
+  const older = edited('portions', (w) =>
+    Object.assign(place(w), {
+      template: 'document_before_sources',
+      severity: 'error',
+      attention: { outcome: 'withheld', needs_person: 'required', blocks: 'finalize' },
+      facts: { date: '1985-05-03', oldest: '1998-06-30' },
+      asks: null,
+    }),
+  );
+  const document = read(older).items.find((f) => f.template === 'document_before_sources')!;
+  assert.equal(document.lane, 'portion');
+  assert.deepEqual(document.facts, { date: '1985-05-03', oldest: '1998-06-30' });
+  assert.equal(document.attention!.blocks, 'finalize');
+});
+
 void test('findings made for Sentry say so, and an unknown mode is refused', () => {
   assert.equal(read(edited('portions', (w) => (w.mode = 'sentry'))).mode, 'sentry');
   assert.ok(!('mode' in read(raw('portions'))));
