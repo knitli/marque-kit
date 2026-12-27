@@ -88,6 +88,12 @@ describe('the count of findings that need the person agrees in number', () => {
   test('two findings need you', () => {
     expect(pane(withRequired(2)).querySelector('.mq-stamp.attn')?.textContent).toBe('2 need you');
   });
+  test.each([
+    [1, '1 needs you'],
+    [2, '2 need you'],
+  ])('the status line agrees too: %i', (n, said) => {
+    expect(pane(withRequired(n)).querySelector('.mq-status .mq-stamp.attn')?.textContent).toBe(said);
+  });
 });
 
 describe('ordinary lint transformation receipts', () => {
@@ -889,6 +895,12 @@ describe('the receipt shows only the session the engine reported', () => {
     const r = receipt({ ...doc, session: { classifier_id: 'from-answer' } }, { classifier_id: 'from-host' });
     expect(r.querySelector('.hd .who')?.textContent).toBe('from-host');
   });
+  test('each member falls back to the answer’s own session separately', () => {
+    const answered = { ...doc, session: { classifier_id: 'from-answer', engine_version: '1.0.0-rc.1' } };
+    const r = receipt(answered, { classifier_id: '', session_root: 'abc123' });
+    expect(r.querySelector('.hd .who')?.textContent).toBe('from-answer');
+    expect(r.querySelector('.ft')?.textContent).toContain('Marque engine 1.0.0-rc.1');
+  });
   test('only the answer’s own string members count', () => {
     const inherited = Object.create({ classifier_id: 'inherited' });
     const r = receipt({ ...doc, session: inherited });
@@ -897,6 +909,24 @@ describe('the receipt shows only the session the engine reported', () => {
     expect(odd.querySelector('.hd .who')?.textContent).toBe('classifier id not set');
     expect(odd.querySelector('.ft')?.textContent).not.toContain('Marque engine');
   });
+});
+
+test('the receipt keeps a marking’s written spaces under the kit stylesheet', () => {
+  const style = document.createElement('style');
+  style.textContent = readFileSync(join(import.meta.dirname, '../../src/kit.css'), 'utf8');
+  const root = receipt(doc);
+  document.head.append(style);
+  document.body.append(root);
+  try {
+    const written = [...root.querySelectorAll('.mq-mark')].find((m) => m.textContent?.includes(',  GBR'))!;
+    expect(written).toBeDefined();
+    const tokens = [...written.querySelectorAll('.mq-i')];
+    expect(tokens.map((t) => t.textContent)).toContain(' ');
+    expect(tokens.map((t) => getComputedStyle(t).whiteSpace)).toEqual(tokens.map(() => 'pre'));
+  } finally {
+    style.remove();
+    root.remove();
+  }
 });
 
 test('the receipt counts one finding as one', () => {
