@@ -232,6 +232,37 @@ test('a banner that is too high waits for finalize, and typing goes back to writ
   expect(live.review.pane.host.moment).toBe('editing');
 });
 
+async function doubting(text: string) {
+  const calls = await tape('live');
+  const start = text.indexOf('(//DEU');
+  const place = { contribution_id: 'body', start: `${start}`, end: `${start + '(//DEU please S)'.length}` };
+  const says = { text: 'This looks like it could be a marking.' };
+  const doubtful_text = { template: 'doubtful_text', severity: 'info', says, places: [place] };
+  const check = async (...sent: [string, string]): Promise<string> =>
+    JSON.stringify({ ...JSON.parse(await calls.check(...sent)), doubtful_text });
+  return open({ ...calls, check }, text);
+}
+
+test('text that only looks like a marking gets the quiet line, and its card says what to check', async () => {
+  const text = page('SECRET//NOFORN', '(S//NF) One (//DEU please S) two.');
+  const { paper, live, card, said } = await doubting(text);
+  expect(paper.text).toBe(text);
+  expect(paper.drawn).toEqual([['unsure', '(//DEU please S)']]);
+  paper.move(text.indexOf('please'));
+  await vi.waitFor(() => expect(said()).toContain('This looks like it could be a marking.'));
+  expect(card()!.querySelector('.mq-mark')).toBe(null);
+  expect(card()!.querySelector('.mq-at-parts')).toBe(null);
+  expect(live.next()).toBe(false);
+});
+
+test('where the paragraph also has no portion mark, one line says both', async () => {
+  const { paper, said } = await doubting(page('SECRET//NOFORN', '(S//NF) One.', '(//DEU please S) Two.'));
+  expect(paper.drawn).toEqual([['absent', '(//DEU please S)']]);
+  paper.point('(//DEU');
+  await vi.waitFor(() => expect(said()).toContain('This looks like it could be a marking.'));
+  expect(said()).toMatch(/portion mark/);
+});
+
 test('stopping removes everything Live added', async () => {
   const { paper, live } = await open(await tape('live'), TWO);
   live.destroy();

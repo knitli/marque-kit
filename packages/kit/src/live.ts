@@ -171,10 +171,12 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
       made.push(item);
       return item;
     };
-    for (const f of view()) {
+    const isDoubtful = (f: FindingView): boolean => f.rule.predicate === 'doubtful_text';
+    for (const f of view().toSorted((a, b) => +isDoubtful(b) - +isDoubtful(a))) {
       const s = f.anchor?.span;
-      if (!s || !f.marking) continue;
-      const absent = f.marking.shape === 'absent';
+      const doubtful = isDoubtful(f);
+      if (!s || (!f.marking && !doubtful)) continue;
+      const absent = f.marking?.shape === 'absent';
       const start = here({ start: s[0], end: s[1] });
       if (!start) continue;
       if (absent) {
@@ -186,6 +188,10 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
       }
       const item = at(start);
       item.findings.push(f);
+      if (doubtful) {
+        item.line = strongest([item.line, 'unsure']);
+        continue;
+      }
       const shape = markClass(f, moment).replace('mq-', '') as Line | '';
       const offer = shape === 'changed' && f.outcome.kind === 'generated' && !answered(f);
       item.line = strongest([item.line, offer ? 'can-act' : shape || null]);
@@ -324,14 +330,18 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     if (!first) return;
     const { node } = open;
     const { clientWidth: vw, clientHeight: vh } = document.documentElement;
-    const below = first.bottom + 8;
-    const fits = below + node.offsetHeight <= vh - 8;
-    const above = first.top - 8 - node.offsetHeight;
+    const under = vh - first.bottom - 16;
+    const above = first.top - 16;
+    const { scrollTop } = node;
+    node.style.maxHeight = '';
+    const below = node.offsetHeight <= under || under >= above;
+    if (node.offsetHeight > Math.max(under, above)) node.style.maxHeight = `${Math.max(120, below ? under : above)}px`;
     place(
       node,
       Math.max(8, Math.min(first.left, vw - node.offsetWidth - 8)),
-      fits || above < 8 ? Math.min(below, Math.max(8, vh - node.offsetHeight - 8)) : above,
+      below ? first.bottom + 8 : first.top - 8 - node.offsetHeight,
     );
+    node.scrollTop = scrollTop;
   }
 
   const meaning = (term: string): Promise<HelpRow | null> => {
@@ -461,7 +471,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     const title = item.findings[0]?.asks?.text ?? node.querySelector('.mq-q, .mq-p')?.textContent ?? 'Marque';
     node.setAttribute('aria-label', title);
     const foot = node.lastElementChild!;
-    if (!item.findings.some((f) => f.marking?.shape === 'absent')) foot.append(parts(text));
+    if (!item.findings.some((f) => !f.marking || f.marking.shape === 'absent')) foot.append(parts(text));
     foot.append(search());
     node.addEventListener('pointerenter', () => ((over = true), clearTimeout(leaveSoon)));
     node.addEventListener('pointerleave', () => ((over = false), leave()));

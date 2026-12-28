@@ -132,6 +132,7 @@ What a person sees:
 | Type `(S//REL TO USA GBR` | A lavender dashed line: not final. Marque changes nothing yet. |
 | Type `)` | The text becomes `(S//REL TO USA, GBR)`, with a thin line under it. |
 | Type `(S//REL TO USA, ` and move on | A gold double line. The card asks which country is missing. |
+| Type `(//DEU please S)` | A thin dotted line, quieter than the others: this looks like a marking, but Marque didn't read it as one. It never holds the document. |
 | Point at a marking or its paragraph, or rest the cursor in the marking for 2 seconds | A card says what the marking is, what changed and why, what each part means, and lets them search the help. |
 | Keep typing, or move away | The card goes away by itself. |
 

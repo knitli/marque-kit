@@ -1978,6 +1978,28 @@ export type NativeDocumentDateNote = {
   says: { text: string };
 };
 const DATE_NOTES = ['missing_document_date', 'document_dates_differ', 'document_date_not_checked'] as const;
+export type NativeDoubtfulText = {
+  template: 'doubtful_text';
+  severity: 'info';
+  says: { text: string };
+  places: (NativeFindingSpan & { contribution_id: string })[];
+};
+const doubtfulText = (x: unknown): NativeDoubtfulText => {
+  const d = keys(x, ['template', 'severity', 'says', 'places'], 'doubtful text');
+  const places = filled(d.places, 'doubtful text.places').map((place, i) => {
+    const at = `doubtful text.places[${i}]`;
+    const { contribution_id, ...span } = keys(place, ['contribution_id', 'start', 'end'], at);
+    const { start, end } = findingSpan(span, at);
+    if (start === end) fail(`${at} empty`);
+    return { contribution_id: str(contribution_id, `${at}.contribution_id`), start, end };
+  });
+  return {
+    template: oneOf(d.template, ['doubtful_text'] as const, 'doubtful text.template'),
+    severity: oneOf(d.severity, ['info'] as const, 'doubtful text.severity'),
+    says: { text: str(keys(d.says, ['text'], 'doubtful text.says').text, 'doubtful text.says.text') },
+    places,
+  };
+};
 export type NativeSession = {
   marque: string;
   commit: string | null;
@@ -1998,6 +2020,7 @@ export type NativeCheck = {
   findings: NativeMarkingFindingsView;
   readiness: NativeDocumentReadiness;
   document_date: NativeDocumentDateNote | null;
+  doubtful_text?: NativeDoubtfulText | null;
   session?: NativeSession;
   ask?: string;
 };
@@ -2009,7 +2032,8 @@ const asked = (reply: Record<string, unknown>, where: string): { ask?: string } 
 };
 export function parseNativeCheckJson(text: string, maxBytes: number): NativeCheck {
   const reply = object(parseJson(text, maxBytes), 'check');
-  const more = [...askKey(reply), ...('session' in reply ? ['session'] : [])];
+  const added = ['session', 'doubtful_text'].filter((key) => key in reply);
+  const more = [...askKey(reply), ...added];
   const o = keys(reply, ['findings', 'readiness', 'document_date', ...more], 'check');
   const part = (x: unknown): string => JSON.stringify(object(x, 'check part'));
   let document_date: NativeDocumentDateNote | null = null;
@@ -2025,6 +2049,9 @@ export function parseNativeCheckJson(text: string, maxBytes: number): NativeChec
     findings: parseNativeMarkingFindingsJson(part(o.findings), maxBytes),
     readiness: parseNativeDocumentReadinessJson(part(o.readiness), maxBytes),
     document_date,
+    ...('doubtful_text' in reply
+      ? { doubtful_text: reply.doubtful_text === null ? null : doubtfulText(reply.doubtful_text) }
+      : {}),
     ...('session' in reply ? { session: session(reply.session) } : {}),
     ...asked(reply, 'check'),
   };
