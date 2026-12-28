@@ -783,6 +783,53 @@ void test('a note that the date was not looked for in full is read', async () =>
   );
 });
 
+const DOUBTFUL = {
+  template: 'doubtful_text',
+  severity: 'info',
+  says: { text: 'This text looks like it could be a marking.' },
+};
+
+async function withDoubtfulText(places: unknown): Promise<{ text: string; calls: EngineCalls }> {
+  const calls = await tape('higher-banner');
+  const text = page('TOP SECRET//NOFORN', '(S//NF) One.');
+  const check = (...sent: [string, string]): string => {
+    const said = JSON.parse(calls.check(...sent) as string);
+    return JSON.stringify({ ...said, doubtful_text: places && { ...DOUBTFUL, places } });
+  };
+  return { text, calls: { ...calls, check } };
+}
+
+void test('text that may be a marking is an info note at its place that never blocks and is never quoted', async () => {
+  const place = { contribution_id: DOCUMENT.contribution_id, start: '30', end: '40' };
+  const { text, calls } = await withDoubtfulText([place, { ...place, start: '45', end: '50' }]);
+  const s = await Session.open(calls, text);
+  const notes = s.doc.findings.filter((f) => f.rule.predicate === 'doubtful_text');
+  assert.deepEqual(
+    notes.map((f) => [f.severity, f.anchor?.span, f.needs_person, f.blocks, f.marking, f.says.text]),
+    [
+      ['info', [30, 40], 'optional', 'never', undefined, DOUBTFUL.says.text],
+      ['info', [45, 50], 'optional', 'never', undefined, DOUBTFUL.says.text],
+    ],
+  );
+  const none = await withDoubtfulText(null);
+  const without = await Session.open(none.calls, none.text);
+  assert.equal(without.doc.findings.length, s.doc.findings.length - 2);
+  assert.equal(without.ready, s.ready);
+});
+
+void test('a note on doubtful text with no place, or a place in another text, is refused', async () => {
+  const place = { contribution_id: DOCUMENT.contribution_id, start: '30', end: '40' };
+  for (const [places, why] of [
+    [[], /doubtful text.places empty/],
+    [[{ ...place, end: '30' }], /doubtful text.places\[0\] empty/],
+    [[{ ...place, contribution_id: 'another' }], /another version/],
+    [[{ ...place, end: '4000' }], /another version/],
+  ] as const) {
+    const { text, calls } = await withDoubtfulText(places);
+    await assert.rejects(Session.open(calls, text), why);
+  }
+});
+
 void test('a second portion mark, NOFORN written twice and a U.S. control on NATO information are all read', async () => {
   const calls = await tape('newer-findings');
   const twice = await Session.open(calls, page('SECRET//NOFORN', '(S//NF) (C//NF) One.'));

@@ -402,7 +402,9 @@ function answersThis(
   if (loose.length && !views.length) refuse('another version of the document');
   const lines = offered.banners.flatMap((b) => b.lines);
   const linked = lines.flatMap((l) => l.with ?? []);
-  const spans = [...loose, ...offered.portions, ...lines, ...linked].map((x) => spanOf(x.span));
+  const doubtful = checked.doubtful_text?.places ?? [];
+  if (doubtful.some((place) => place.contribution_id !== contribution_id)) refuse('another version of the document');
+  const spans = [...[...loose, ...offered.portions, ...lines, ...linked].map((x) => x.span), ...doubtful].map(spanOf);
   if (spans.some((s) => s.start > s.end || s.end > bytes.all.length)) refuse('another version of the document');
   for (const { span, marking } of offered.portions) {
     const { start, end } = spanOf(span);
@@ -891,6 +893,7 @@ class Reader {
       !implied_not_written?.length &&
       !missing_pieces.some((m) => m.piece === 'page_banner');
     if (withheld && !unneeded) note('corrections-withheld', WITHHELD[withheld]);
+    this.doubtfulText();
     if (this.checked.document_date) note('date', this.checked.document_date.says.text);
     if (turned_off)
       note(
@@ -899,6 +902,24 @@ class Reader {
           ? 'Your settings turn off one finding in this document. It is not shown here.'
           : `Your settings turn off ${turned_off} findings in this document. They are not shown here.`,
       );
+  }
+
+  private doubtfulText(): void {
+    const found = this.checked.doubtful_text;
+    for (const place of found?.places ?? []) {
+      const { start, end } = spanOf(place);
+      this.findings.push({
+        id: this.id('doubtful_text', { start, end }),
+        rule: { scheme: 'capco', predicate: 'doubtful_text' },
+        severity: 'info',
+        anchor: { kind: 'page', page: this.page(start), span: [start, end] },
+        says: { text: found!.says.text, template: 'doubtful_text' },
+        outcome: { kind: 'withheld', result: null },
+        asks: null,
+        needs_person: 'optional',
+        blocks: 'never',
+      });
+    }
   }
 
   lacksAuthorityBlock(): boolean {
