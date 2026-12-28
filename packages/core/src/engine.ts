@@ -26,6 +26,7 @@ import {
   type NativeUsInformationAnswer,
 } from './native-wire.ts';
 import {
+  answersCountry,
   canon,
   canWriteMarking,
   latestFields,
@@ -34,6 +35,7 @@ import {
   view,
   writeConfirmationToken,
   writeToken,
+  isCountryList,
   keptHigherBanner,
 } from './state.ts';
 import type {
@@ -1374,10 +1376,11 @@ function answer(sent: Answers, q: Question, asserts: Asserts | undefined, docume
   }
 }
 
-const CODES = /^[A-Za-z]{3,4}(?:[ ,]+[A-Za-z]{3,4})*$/;
-function withCountry(f: FindingView | undefined, free: string): string {
+function withCountry(f: FindingView | undefined, free: string): string | undefined {
   const written = f?.marking?.as_written?.text;
-  if (f?.asks?.field?.format !== 'country' || !written || !CODES.test(free)) return free;
+  if (f?.asks?.field?.format !== 'country' || !written) return free;
+  if (!answersCountry(free, written)) return undefined;
+  if (!isCountryList(free)) return free;
   const codes = free.toUpperCase().split(/[ ,]+/).join(', ');
   return written.replace(/,\s*(?=\)|\/\/|$)/, `, ${codes}`);
 }
@@ -1416,7 +1419,7 @@ export function editsFor(reviewed: Review, state: State): TextEdit[] {
     }
     const f = reviewed.doc.findings.find((x) => x.id === id);
     const typed =
-      (e.value.free && withCountry(f, e.value.free)) ??
+      (e.value.free ? withCountry(f, e.value.free) : undefined) ??
       (canWriteMarking(e.value.reading?.result) ? e.value.reading?.result?.text : undefined);
     const put = f ? undefined : reviewed.written.filter((w) => w.id === id);
     if (typed && (f || put?.length === 1))

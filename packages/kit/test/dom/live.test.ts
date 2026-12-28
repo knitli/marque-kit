@@ -208,6 +208,52 @@ test('F8 goes to the question, and a typed country answers it', async () => {
   expect(paper.text).toContain('(S//REL TO USA, GBR) Two.');
 });
 
+test('a country answer that is not a code is refused at the field', async () => {
+  const text = page('SECRET//REL TO USA, GBR', '(S//REL TO USA, GBR) One.', '(S//REL TO USA, ) Two.');
+  const { paper, card, press, quiet } = await open(await tape('live'), text);
+  paper.key('F8');
+  const field = card()!.querySelector<HTMLInputElement>('.mq-field input')!;
+  for (const typed of ['UK', 'GBR,']) {
+    field.value = typed;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    press('Answer');
+    expect(card()!.querySelector('.err')!.textContent).toContain('three-letter code');
+  }
+  await quiet();
+  expect(paper.text).toBe(text);
+});
+
+test('a read-only document is checked and never written', async () => {
+  const { paper, live, quiet } = await open(await tape('live'), TWO, { readOnly: true });
+  expect(live.waiting).toBe(0);
+  expect(await live.step()).toBe(false);
+  await live.finalize();
+  await quiet();
+  expect(paper.text).toBe(TWO);
+});
+
+test('a check that fails says so on the page, and goes away when one works', async () => {
+  const calls = await tape('live');
+  let broken = false;
+  const check = (...sent: [string, string]): Promise<string> | string => {
+    if (broken) throw new Error('stopped');
+    return calls.check(...sent);
+  };
+  const { paper, live } = await open({ ...calls, check } as EngineCalls, TWO, { onReview: undefined });
+  const down = (): HTMLElement | null => paper.root.querySelector('.mq-live-down');
+  expect(down()).toBe(null);
+  const { text } = paper;
+  broken = true;
+  paper.text = `${text}More.`;
+  await live.check();
+  expect(down()!.textContent).toContain('Marque couldn’t check this text.');
+  expect(down()!.closest('[role="alert"]')).not.toBe(null);
+  broken = false;
+  paper.text = text;
+  down()!.querySelector('button')!.click();
+  await vi.waitFor(() => expect(down()).toBe(null));
+});
+
 test('a paused page waits, and each step makes one correction', async () => {
   const { paper, live, said } = await open(await tape('live'), TWO, { paused: true });
   expect(paper.text).toBe(TWO);

@@ -117,6 +117,13 @@ export const canWriteMarking = (marking: MarkingLike | null | undefined): boolea
   marking == null ||
   typeof marking === 'string' ||
   !((marking.masks?.length ?? 0) || marking.layers?.some((layer) => layer.tokens.some((token) => token.mask)));
+const CODES = /^[A-Za-z]{3,4}(?:[ ,]+[A-Za-z]{3,4})*$/;
+const WHOLE_PORTION = /^\([A-Z0-9/ ,_-]+\)$/;
+const WHOLE_LINE = /^(?:(?=.*\/\/)[A-Z0-9/ ,_-]+|TOP SECRET|SECRET|CONFIDENTIAL|UNCLASSIFIED)$/;
+export const isCountryList = (free: string): boolean => CODES.test(free);
+export function answersCountry(free: string, written: string): boolean {
+  return isCountryList(free) || (written.startsWith('(') ? WHOLE_PORTION : WHOLE_LINE).test(free);
+}
 export const canWriteAct = (value: ActValue | null): boolean => canWriteMarking(value?.reading?.result);
 
 const appendRequestValue = (request: ActAppendRequest) => ({

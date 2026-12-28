@@ -1096,7 +1096,7 @@
 }
 .mq-line-must-act {
   text-decoration-style: double;
-  text-decoration-thickness: 2px;
+  text-decoration-thickness: 3px;
   text-decoration-color: var(--mq-attn-ink);
   background: var(--mq-attn-tint);
 }
@@ -1141,6 +1141,14 @@
 }
 .mq-live-gate {
   overflow: auto;
+}
+.mq-live-down {
+  position: fixed;
+  z-index: 2;
+  right: calc(var(--mq-unit) * 4);
+  bottom: calc(var(--mq-unit) * 4);
+  width: min(360px, calc(100vw - 16px));
+  box-shadow: var(--mq-shadow-overlay);
 }
 .mq-at-parts summary {
   cursor: pointer;

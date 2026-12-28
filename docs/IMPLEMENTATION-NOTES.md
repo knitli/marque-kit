@@ -139,6 +139,7 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 - **The card never traps anyone.** It closes on typing, on leaving, and on Escape. After Escape it stays away until the cursor goes to another marking. Tab from its last control goes back to the text.
 - **No line under a missing portion mark in the paragraph being written.** The person may be about to type it.
 - The gate opens in a window only when there is no pane, and typing closes it: the text changed, so its answer no longer stands.
+- **A failed check is said out loud.** Lines go away when a check fails, and text with no lines looks finished. The pane says so where there is one; without one, the notice does.
 - `--mq-draft-ink` has only the 3:1 line floor. No words are written in it.
 
 ## packages/kit/src/render.ts

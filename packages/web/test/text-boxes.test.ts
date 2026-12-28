@@ -78,6 +78,53 @@ test('selected words are not a cursor, and neither is a box without focus', () =
   expect(surface.cursor()).toBe(null);
 });
 
+const silent: SurfaceEvents = {
+  typed: () => {},
+  moved: () => {},
+  key: () => {},
+  pointed: () => {},
+  left: () => {},
+  shifted: () => {},
+};
+
+test('focus goes back to the box the person was in, not the first one', () => {
+  const { surface, boxes, root } = pages('(S) One.', '(U) Two.');
+  const stop = surface.watch(silent);
+  boxes()[1]!.focus();
+  const card = root.appendChild(document.createElement('button'));
+  card.focus();
+  surface.focus();
+  expect(document.activeElement).toBe(boxes()[1]);
+  stop();
+});
+
+test('a box the person resizes has its lines laid again', () => {
+  const watched = new Set<Element>();
+  let resized = (): void => {};
+  const real = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(done: () => void) {
+      resized = done;
+    }
+    observe = (e: Element): unknown => watched.add(e);
+    unobserve = (e: Element): unknown => watched.delete(e);
+    disconnect = (): void => watched.clear();
+  } as unknown as typeof ResizeObserver;
+  try {
+    const { surface, boxes } = pages('(S) One.');
+    let shifted = 0;
+    const stop = surface.watch({ ...silent, shifted: () => shifted++ });
+    surface.draw([]);
+    expect([...watched]).toEqual(boxes());
+    resized();
+    expect(shifted).toBe(1);
+    stop();
+    expect(watched.size).toBe(0);
+  } finally {
+    globalThis.ResizeObserver = real;
+  }
+});
+
 test('typing is told apart from a write, and stopping leaves nothing behind', () => {
   const { surface, boxes, root } = pages('(S) One.');
   const said: string[] = [];

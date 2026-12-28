@@ -50,6 +50,16 @@ void test('a whole marking typed as the answer is written as it stands', async (
   assert.match(s.text, /\(S\/\/NF\) Two/);
 });
 
+void test('a country answer that is not a code writes nothing', async () => {
+  const start = page('SECRET//NOFORN', '(S//NF) One.', '(S//REL TO USA, ) Two.');
+  for (const free of ['UK', 'GBR,', 'SECRET', 'the British']) {
+    const s = await Session.open(await tape('at-the-cursor'), start);
+    s.act(s.doc.findings.find((x) => x.asks?.field?.format === 'country')!.id, { free });
+    await s.write();
+    assert.match(s.text, /\(S\/\/REL TO USA, \) Two/, free);
+  }
+});
+
 void test('the review lists every marking it read, in order', async () => {
   const s = await Session.open(await tape('at-the-cursor'), TWO);
   const { markings, text } = s.review;

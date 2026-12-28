@@ -46,6 +46,8 @@ export interface TextBoxOptions {
 export function textBoxes(root: HTMLElement, { boxes, resized }: TextBoxOptions): MarkSurface {
   const sheets = new Map<HTMLTextAreaElement, Sheet>();
   let writing = false;
+  let sizes: ResizeObserver | null = null;
+  let latest: HTMLTextAreaElement | null = null;
 
   const starts = (): { box: HTMLTextAreaElement; start: number }[] => {
     let start = 0;
@@ -70,6 +72,7 @@ export function textBoxes(root: HTMLElement, { boxes, resized }: TextBoxOptions)
     box.after(over);
     const made = { box, over, drawn: '' };
     sheets.set(box, made);
+    sizes?.observe(box);
     return made;
   }
 
@@ -90,6 +93,7 @@ export function textBoxes(root: HTMLElement, { boxes, resized }: TextBoxOptions)
       if (!now.some((s) => s.box === box)) {
         over.remove();
         sheets.delete(box);
+        sizes?.unobserve(box);
       }
     for (const { box, start } of now) {
       const sheet = sheetOf(box);
@@ -183,8 +187,9 @@ export function textBoxes(root: HTMLElement, { boxes, resized }: TextBoxOptions)
     },
     focus(at) {
       if (!at) {
-        const last = starts().find((s) => s.box === document.activeElement) ?? starts()[0];
-        last?.box.focus({ preventScroll: true });
+        const all = boxes();
+        const back = latest && all.includes(latest) ? latest : all[0];
+        back?.focus({ preventScroll: true });
         return;
       }
       const place = boxAt(at.start);
@@ -202,7 +207,15 @@ export function textBoxes(root: HTMLElement, { boxes, resized }: TextBoxOptions)
       const on: [EventTarget, string, (e: Event) => void, boolean?][] = [
         [root, 'input', (e) => mine(e) && !writing && events.typed()],
         [document, 'selectionchange', () => !writing && events.moved()],
-        [root, 'focusin', (e) => mine(e) && events.moved()],
+        [
+          root,
+          'focusin',
+          (e) => {
+            if (!mine(e)) return;
+            latest = e.target as HTMLTextAreaElement;
+            events.moved();
+          },
+        ],
         [root, 'focusout', (e) => mine(e) && events.moved()],
         [root, 'keydown', (e) => mine(e) && events.key(e as KeyboardEvent)],
         [
@@ -219,7 +232,11 @@ export function textBoxes(root: HTMLElement, { boxes, resized }: TextBoxOptions)
         [window, 'resize', () => events.shifted()],
       ];
       for (const [to, name, fn, capture] of on) to.addEventListener(name, fn, capture);
+      sizes = new ResizeObserver(() => events.shifted());
+      for (const box of sheets.keys()) sizes.observe(box);
       return () => {
+        sizes?.disconnect();
+        sizes = null;
         for (const [to, name, fn, capture] of on) to.removeEventListener(name, fn, capture);
         for (const { over } of sheets.values()) over.remove();
         sheets.clear();

@@ -139,7 +139,8 @@ What a person sees:
 From the keyboard, Alt and the down arrow opens the card, Tab goes into it, Escape puts it away, and F8 goes to the next thing that needs an answer. Opening a card from the cursor is announced, and so is every correction.
 
 - Only a correction that replaces text goes in while the person writes. A new banner line, a lower banner and an authority block wait for `finalize()`.
-- `pane` takes an element for the pane. Without one, `finalize()` opens the gate in a window.
+- `pane` takes an element for the pane. Without one, `finalize()` opens the gate in a window. If a check fails and there is no pane, a small notice on the page says so, with **Try again**. It goes away after the next check that works.
+- `readOnly: true` checks and explains, and never writes, not even at finalize.
 - `pause(true)` holds every correction, and `step()` makes the next one. They are for demonstrations.
 - `times` changes how long each wait is, in milliseconds; `LIVE_TIMES` has the shipped ones.
 - `mountLive()` returns `{ review, paused, waiting, check(), finalize(), next(), pause(on), step(), destroy() }`. `review` is what `mountReview()` returns.

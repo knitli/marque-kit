@@ -79,6 +79,8 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
   const layer = (themed ?? surface.root).appendChild(el('div', 'mq-live mq-mount'));
   const aloud = layer.appendChild(el('div', 'mq-sr'));
   aloud.setAttribute('aria-live', 'polite');
+  const down = layer.appendChild(el('div'));
+  down.setAttribute('role', 'alert');
 
   let paused = !!startPaused;
   let typing: TypedMark | null = null;
@@ -130,7 +132,8 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
   }
 
   const replaces = (id: string): boolean => !!reviewed?.edits[id]?.every((e) => e.start < e.end);
-  const waiting = (): string[] => review.sure().filter(replaces);
+  const mayCorrect = (): string[] => (review.pane.host.readOnly ? [] : review.sure());
+  const waiting = (): string[] => mayCorrect().filter(replaces);
 
   async function correct(ids: string[]): Promise<void> {
     remember(ids);
@@ -142,7 +145,21 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     aloud.textContent = text;
   }
 
+  function showDown(): void {
+    const failed = !paneRoot && review.pane.host.engine === 'failed';
+    if (!failed) return down.replaceChildren();
+    if (down.childElementCount) return;
+    const card = el('article', 'mq-card mq-live-down');
+    card.append(
+      el('p', 'mq-q', 'Marque couldn’t check this text.'),
+      el('p', 'mq-p', 'Text without a line may still need a fix.'),
+      button('ghost', 'Try again', () => void review.check()),
+    );
+    down.append(card);
+  }
+
   async function settled(): Promise<void> {
+    showDown();
     redraw();
     const sure = paused || typing ? [] : waiting();
     if (!sure.length || rounds >= ROUNDS) return;
@@ -563,7 +580,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     close();
     clearTimeout(checkSoon);
     await review.check();
-    const sure = review.sure();
+    const sure = mayCorrect();
     if (sure.length && !paused) await correct(sure);
     await review.finalize();
     redraw();
