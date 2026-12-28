@@ -34,6 +34,7 @@ const config: UserConfig = defineConfig({
   plugins: [devLog, engine()],
   resolve: { conditions: ['source', ...defaultClientConditions] },
   server: { port: 3000, strictPort: true, ...(https && { https }) },
+  test: { environment: 'happy-dom', include: ['test/dom/*.test.ts'] },
   build: { rollupOptions: { input: 'taskpane.html' } },
 });
 

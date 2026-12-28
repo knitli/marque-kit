@@ -10,13 +10,14 @@ import {
   type DrawnLine,
   type Line,
   type MarkSurface,
+  type Offer,
   type TypedMark,
 } from '@knitli/marque-kit-core/cursor';
 import { followed, type Review, type Span } from '@knitli/marque-kit-core/engine';
 import { lookUpTerm, searchHelp, type HelpRow } from '@knitli/marque-kit-core/lookup';
 import { bare, parse } from '@knitli/marque-kit-core/marking';
 import type { ReviewHost } from '@knitli/marque-kit-core/session';
-import { answered } from '@knitli/marque-kit-core/state';
+import { answered, canWriteMarking } from '@knitli/marque-kit-core/state';
 import type { FindingView, Reading } from '@knitli/marque-kit-core/types';
 import { cite, float, place } from './help.ts';
 import { button, el, render as mark, settle } from './marking.ts';
@@ -105,7 +106,11 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
   const root = paneRoot ?? el('div');
   const review = mountReview(
     root,
-    { ...host, read: () => surface.read(), write: (edits, r) => (dead ? [] : surface.write(edits, r)) },
+    {
+      ...host,
+      read: () => surface.load?.() ?? surface.read(),
+      write: (edits, r) => (dead ? [] : surface.write(edits, r)),
+    },
     {
       ...rest,
       live: true,
@@ -133,7 +138,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
   }
 
   const replaces = (id: string): boolean => !!reviewed?.edits[id]?.every((e) => e.start < e.end);
-  const mayCorrect = (): string[] => (review.pane.host.readOnly ? [] : review.sure());
+  const mayCorrect = (): string[] => (review.pane.host.readOnly || surface.holds?.() ? [] : review.sure());
   const waiting = (): string[] => mayCorrect().filter(replaces);
 
   async function correct(ids: string[]): Promise<void> {
@@ -228,10 +233,38 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     return made.filter((i) => !typing || !meets(i.span, typing)).toSorted((a, b) => a.span.start - b.span.start);
   }
 
+  function offers({ findings, changed }: Item): Offer[] {
+    const { host } = review.pane;
+    if (host.readOnly) return [];
+    const made: Offer[] = [];
+    const add = (text: string | undefined, choose: () => void): void => {
+      if (text && !made.some((o) => o.text === text)) made.push({ text, choose });
+    };
+    const read = (f: FindingView, act: 'answered' | 'changed', readings: readonly Reading[]): void => {
+      for (const [index, reading] of readings.entries())
+        if (canWriteMarking(reading.result)) add(reading.result?.text, () => host.onAct?.(f, act, { reading, index }));
+    };
+    const readings = (f: FindingView): readonly Reading[] =>
+      'readings' in f.outcome ? (f.outcome.readings ?? []) : [];
+    for (const f of findings) {
+      if (answered(f)) continue;
+      if (f.outcome.kind === 'generated' && reviewed?.edits[f.id])
+        add(f.outcome.result?.text, () => host.onAct?.(f, 'answered', { apply: true }));
+      read(f, 'answered', Array.isArray(f.asks?.options) ? f.asks.options : readings(f));
+    }
+    if (changed) {
+      read(changed.before, 'changed', readings(changed.before));
+      add(changed.was, () => host.onAct?.(changed.before, 'changed', null));
+    }
+    return made;
+  }
+
   function redraw(): void {
     if (dead) return;
     items = find();
-    const lines: DrawnLine[] = items.flatMap((i) => (i.line ? [{ ...i.span, line: i.line }] : []));
+    const lines: DrawnLine[] = items.flatMap((i) =>
+      i.line ? [{ ...i.span, line: i.line, ...(surface.popups ? { offers: offers(i) } : {}) }] : [],
+    );
     if (typing && typing.end > typing.start) lines.push({ start: typing.start, end: typing.end, line: 'unfinished' });
     surface.draw(lines);
     if (open && open.by === 'pointer' && !items.some((i) => i.key === open?.key)) close();
@@ -285,7 +318,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
   }
   function restAt(): void {
     clearTimeout(restSoon);
-    if (last === null) return;
+    if (last === null || surface.popups) return;
     restSoon = setTimeout(() => {
       const item = last === null ? null : here(last);
       if (item && item.key !== dismissed && !open) show(item, 'cursor');

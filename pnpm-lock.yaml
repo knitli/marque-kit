@@ -218,6 +218,9 @@ importers:
       '@types/office-js':
         specifier: 'catalog:'
         version: 1.0.617
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

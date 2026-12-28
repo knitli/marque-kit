@@ -17,17 +17,43 @@ The add-in a Word or Outlook user installs. It is an app, not a library: it ship
 With Marque's browser build beside it (see [tools/engine](../../tools/engine/README.md)), the pane checks the document that is open. Everything runs inside the pane; no text leaves Word.
 
 - **Reads** each section as one page: its main header, its body, its main footer. Word repeats a header on every page, so one banner line in the header is a banner line on each of them. When sections share a header, a change to it is written once, and only if it is right for every one of them.
-- **Writes** only what the person agreed to: a correction they applied, a marking they typed, a banner line, an authority block. `(S//REL TO USA FVEY)` becomes `(S//REL TO USA, FVEY)` in place, with its formatting. A banner line goes in the header and the footer. An authority block goes at the start of the text, because Word doesn't say where the first page ends.
+- **Corrects as the person types.** A marking Marque is sure of is corrected by itself once it is closed: `(S//REL TO USA GBR)` becomes `(S//REL TO USA, GBR)`. Nothing is corrected while a marking is half typed, while the cursor is in a header, a footer or anywhere else Marque can't follow it, or while Track Changes is on. A new banner line, a lower banner and an authority block wait for the person.
+- **Underlines the marking, with Word's own pop-up.** See [At the marking](#at-the-marking).
+- **Writes** nothing else without the person: a correction they applied, a marking they typed, a banner line, an authority block. `(S//REL TO USA FVEY)` becomes `(S//REL TO USA, FVEY)` in place, with its formatting. A banner line goes in the header and the footer. An authority block goes at the start of the text, because Word doesn't say where the first page ends.
 - **Never writes over newer text.** The document is read again just before each write. If it changed, nothing is written and the card is offered again. After each write it is read once more, to see that it says what it should.
 - **Checks again** when the person stops typing, and when they press **Check again**. **Check before sending** looks once more and shows what still stands in the way.
 - **Jump.** A row selects its marking in Word.
 - **Cursor-follow** (MD-0008). The cursor landing in a paragraph with a finding opens that finding's card.
 
+### At the marking
+
+Word lets an add-in underline part of a paragraph and show a pop-up there with up to three choices. The pop-up needs WordApi 1.8, which needs Microsoft 365. An older Word gets the corrections and the pane, without underlines. That includes WordApi 1.7, which has underlines and no pop-up: there, only the color would say what an underline means.
+
+| Underline | It means | The pop-up offers |
+|---|---|---|
+| Berry | Marque needs you, or a portion mark is missing | The readings to pick from, if there are any |
+| Blue | You can change this, or this may be a marking | The other readings |
+| Green | Marque changed this | What it said before, which puts it back, and any other reading |
+| Lavender | Still being typed, not final | Nothing to pick. It says the marking isn't final yet |
+
+Word has five colors, and no gold and no neutral one. So berry stands in for gold, and green for the thin neutral line (MD-0002). The pop-up's title says the same thing in words. Dismissing a pop-up decides nothing: the finding stays in the pane, and the underline comes back when the paragraph changes.
+
+Most answers that have to be typed can be typed in the text itself: a marking, a portion mark, a missing country. These still need the pane:
+
+- The reason in full, the citation and its manual page, what each part means, and the help search. A pop-up's words are fixed in `manifest.xml`, so they can't name the marking or the rule.
+- The fourth choice and any after it.
+- "Keep as written", "Not my call" and "Ask me at finalize".
+- A banner line or an authority block that isn't there yet.
+- The last look before the document goes out.
+- Anything about a finished marking that has no underline.
+
+This extends MD-0008, which says that in Office the pane follows the cursor. It is a choice made while building, not a new ruling, and it is easy to change: the colors are `LOOKS` in `src/word-surface.ts`.
+
 The person's answers, the history and which corrections they refused last as long as the pane is open. Until then, a correction someone undid is not among the ones the button applies at once. Nothing is stored in the document, so a pane opened again starts fresh.
 
 Not read: text boxes, footnotes, comments, and a separate header or footer for the first page or the even pages. The pane says so when a document has separate headers. It also says so when a document has tracked changes, because Word may give deleted words along with the new ones.
 
-`src/document.ts` turns the document into the text Marque reads, and Marque's edits into changes to paragraphs. `src/word-host.ts` does the reading and writing. `src/live.ts` puts the pane on them. `test/live.test.ts` drives all but the last against `test/fake-word.ts`, a stand-in that says nothing about how Word itself behaves.
+`src/document.ts` turns the document into the text Marque reads, and Marque's edits into changes to paragraphs. `src/word-host.ts` does the reading and writing. `src/word-surface.ts` is Word as a surface for the kit's `mountLive()`: it reads, writes, follows the cursor and draws the underlines. `src/live.ts` puts the pane on it. `test/live.test.ts` and `test/dom/word-live.test.ts` drive them against `test/fake-word.ts`, a stand-in that says nothing about how Word itself behaves.
 
 Without the browser build, the pane shows the fictional memo's findings, read-only, and never writes to the open document.
 
@@ -44,7 +70,7 @@ Each of these broke, or would break, a read or a write. Keep them when you chang
 - Word gives a page break inside a section as a break character. The pane reads one section as one page, so that break reads as a space. Empty paragraphs in a header or footer are left out of the text Marque reads.
 - Word drops the empty paragraphs it is given when text is inserted, such as the memo's blank lines. The sample memo and the open document are matched on their non-empty paragraphs.
 - Word can't compare ranges in different parts of the document, so cursor-follow works in the body only. A cursor in a header or footer opens no card.
-- Word says the selection moved on every keystroke. The pane waits for a pause before it looks. It speaks a status line again only when it changes, so a screen reader isn't told the same thing after every check.
+- Word says the selection moved on every keystroke. The pane waits for a pause before it looks, and corrects nothing until it has. The same goes for the moment the pane opens, before it knows where the cursor is. It speaks a status line again only when it changes, so a screen reader isn't told the same thing after every check.
 - `manifest.xml` asks for WordApi 1.3: cursor-follow and jump use `Range.compareLocationWith` and `getRange('Start')`. Office.js loads from Microsoft's CDN, as every add-in loads it; it isn't bundled.
 - Office loads a task pane over HTTPS only, and only from the origin `manifest.xml` names (`https://localhost:3000` in development).
 
@@ -64,7 +90,11 @@ No test here runs Word. After a change to `word-host.ts`, check these in the des
 5. Click a row, and the marking is selected. Click in paragraph 5, and its card opens.
 6. In a document with two sections whose headers are linked, apply a missing banner. The line appears once in each header, not twice. Then make the second section unclassified, so the two need different lines: nothing is written, and the pane says the sections share a header.
 7. Turn on Track Changes and apply a correction. The pane says there are tracked changes.
-8. Turn on "Different first page". The pane says the first page's header isn't checked once that header has text in it.
+8. Turn Track Changes off. Type `(S//NF/REL TO USA, GBR) Test.` in a new paragraph, slowly. The marking gets a lavender underline while it is open, and its pop-up says it isn't final yet. After the `)` it becomes `(S//NF)`, the underline turns green, and the cursor stays where you were typing.
+9. Point at that marking. Word's pop-up says Marque changed it. Pick `(S//NF/REL TO USA, GBR)`: the text goes back once, not twice, and stays back. Microsoft's documents don't say whether Word writes the picked text itself. The code writes it, and checks the document again first in case Word already has.
+10. Type `(S//REL TO USA, ) Test.` and move away. The underline is berry. See whether the pop-up opens when it has no choices to offer.
+11. Close the pane, then save and open the document again. No underline is left.
+12. Turn on "Different first page". The pane says the first page's header isn't checked once that header has text in it.
 
 ## Run it in Word
 

@@ -77,9 +77,23 @@ SPDX-License-Identifier: AGPL-3.0-only
       <bt:ShortStrings>
         <bt:String id="Marque.Group.Label" DefaultValue="Marque" />
         <bt:String id="Marque.Open.Label" DefaultValue="Markings" />
+        <bt:String id="Marque.Popup.needs_you" DefaultValue="Marque needs you here" />
+        <bt:String id="Marque.Popup.missing" DefaultValue="Portion mark missing" />
+        <bt:String id="Marque.Popup.can_change" DefaultValue="You can change this marking" />
+        <bt:String id="Marque.Popup.changed" DefaultValue="Marque changed this marking" />
+        <bt:String id="Marque.Popup.unsure" DefaultValue="This may be a marking" />
+        <bt:String id="Marque.Popup.unfinished" DefaultValue="Not final yet" />
       </bt:ShortStrings>
       <bt:LongStrings>
         <bt:String id="Marque.Open.Tip" DefaultValue="Open the Marque pane: what's marked, what changed, and what needs you." />
+        <bt:String id="Marque.Popup.needs_you.says" DefaultValue="Pick the marking you mean, or correct it in the text." />
+        <bt:String id="Marque.Popup.missing.says" DefaultValue="Type the portion mark at the start of this paragraph." />
+        <bt:String id="Marque.Popup.can_change.says" DefaultValue="Pick another marking, or leave this one as it is." />
+        <bt:String id="Marque.Popup.changed.says" DefaultValue="Pick what it said before to put it back." />
+        <bt:String id="Marque.Popup.unsure.says" DefaultValue="If you mean it as a marking, check it for mistakes." />
+        <bt:String id="Marque.Popup.unfinished.says" DefaultValue="Marque checks this marking when you finish it or move away." />
+        <bt:String id="Marque.Popup.fix_in_text" DefaultValue="Correct it in the text. The Marque pane says why." />
+        <bt:String id="Marque.Popup.more" DefaultValue="Word shows three choices. The rest are in the Marque pane." />
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>

@@ -51,8 +51,13 @@ export function textIndex(text: string): (byte: number) => number {
 }
 
 export type Line = 'unfinished' | 'must-act' | 'can-act' | 'changed' | 'absent' | 'unsure';
+export interface Offer {
+  text: string;
+  choose(): void;
+}
 export interface DrawnLine extends Span {
   line: Line;
+  offers?: readonly Offer[];
 }
 
 export interface SurfaceEvents {
@@ -66,8 +71,11 @@ export interface SurfaceEvents {
 
 export interface MarkSurface {
   readonly root: HTMLElement;
+  readonly popups?: boolean;
   read(): string;
-  write(edits: TextEdit[], reviewed: Review): WrittenEdit[];
+  load?(): Promise<string>;
+  holds?(): boolean;
+  write(edits: TextEdit[], reviewed: Review): WrittenEdit[] | Promise<WrittenEdit[]>;
   cursor(): number | null;
   focus(at?: Span): void;
   draw(lines: readonly DrawnLine[]): void;
