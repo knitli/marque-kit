@@ -278,7 +278,14 @@ importers:
         version: 1.6.0(@types/node@26.6.6)(@vitest/ui@5.1.0)(happy-dom@21.0.4)(typescript@7.0.2)
 
   packages/web:
+    dependencies:
+      '@knitli/marque-kit-core':
+        specifier: workspace:^
+        version: link:../core
     devDependencies:
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

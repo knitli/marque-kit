@@ -37,6 +37,9 @@ export const PAIRS: readonly (readonly [fg: string, bg: string, floor: number])[
   ['focus', 'act-tint', 3.0],
   ['focus', 'attn-tint', 3.0],
   ['act-ink', 'attn-tint', 4.5],
+  ['draft-ink', 'surface', 3.0],
+  ['draft-ink', 'ground', 3.0],
+  ['draft-ink', 'draft-tint', 3.0],
 ];
 export const SIZES: readonly (readonly [token: string, floor: number])[] = [
   ['size-xs', 12],

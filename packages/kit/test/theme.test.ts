@@ -76,6 +76,8 @@ for (const [name, t] of [
     'act-hover': 'the action button hovered; its label is act-on, measured as act-on/act-hover',
     'act-ink': 'the arrow drawn in a derivation step, not a surface',
     rule: 'the status strip separator, a hairline',
+    'draft-tint':
+      'behind a marking still being typed, under the host’s own letters; its line is measured as draft-ink/draft-tint',
   };
   const LINES = ['rule-strong', 'focus'];
   const EDGES: Record<string, string> = {

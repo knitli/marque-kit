@@ -24,6 +24,9 @@
   --mq-attn-on: #2f3732;
   --mq-attn-tint: rgba(205, 168, 36, 0.12);
 
+  --mq-draft-ink: #6b4fa0;
+  --mq-draft-tint: rgba(107, 79, 160, 0.13);
+
   --mq-error: #8f4f38;
   --mq-error-ink: #8f4f38;
   --mq-error-on: #ffffff;
@@ -76,6 +79,9 @@
   --mq-attn-on: #2f3732;
   --mq-attn-tint: rgba(205, 168, 36, 0.12);
 
+  --mq-draft-ink: #c3b1e8;
+  --mq-draft-tint: rgba(195, 177, 232, 0.18);
+
   --mq-error: #8f4f38;
   --mq-error-ink: #d4907a;
   --mq-error-on: #ffffff;
@@ -108,6 +114,8 @@
     --mq-attn-ink: #e3cd7c;
     --mq-attn-on: #2f3732;
     --mq-attn-tint: rgba(205, 168, 36, 0.12);
+    --mq-draft-ink: #c3b1e8;
+    --mq-draft-tint: rgba(195, 177, 232, 0.18);
     --mq-error: #8f4f38;
     --mq-error-ink: #d4907a;
     --mq-error-on: #ffffff;

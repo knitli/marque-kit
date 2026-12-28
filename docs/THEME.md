@@ -134,7 +134,7 @@ ok text / surface 15.11 · act-ink / surface 11.48 · focus / surface 11.48
 
 ---
 
-## The theme layer — 32 tokens, and the part that isn't tokens
+## The theme layer — 34 tokens, and the part that isn't tokens
 The whole surface a host can touch is this table. Values are Knitli's, vendored into kit/marque-theme.css; the kit depends on Knitli's values, not its component bundle, so an Office add-in carries no React. Four values depart from Knitli for contrast on dark and say so. Everything under "Fixed" is behavior the kit keeps regardless of theme — including how a marking fits its container (T3) and the control states (T4).
 
 token
@@ -226,6 +226,17 @@ yes
 the review marking's background
 rgba(205,168,36,.12)
 rgba(205,168,36,.12)
+yes
+Not final — a marking still being typed
+--mq-draft-ink
+the dashed line under a marking that isn't finished; not an attention color, because nobody has to act yet
+#6b4fa0
+#c3b1e8
+yes
+--mq-draft-tint
+behind that marking
+rgba(107,79,160,.13)
+rgba(195,177,232,.18)
 yes
 Error — the engine, not the marking
 --mq-error
@@ -333,6 +344,7 @@ attn-ink / surface4.5 · 5.21 · 7.88 — also the double rule
 attn-ink / attn-tint4.5 · 4.77 · 6.35 — the review marking
 error-ink / surface4.5 · 6.28 · 4.78
 focus / surface3.0 · 5.72 · 5.86
+draft-ink / surface3.0 · 6.46 · 6.39 — the dashed line under an unfinished marking
 fonts, sizesmark font resolves to a monospace or falls back; size-xs ≥ 12px, size-sm ≥ 13px. |
 
 **Where the gate lives in code.** The pairs and their floors are `PAIRS` in `packages/kit/src/theme.ts`: 4.5 for text, 3.0 for lines and focus. A tint is laid over the surface before it is measured. The font floors are `SIZES`: `size-xs` at least 12px, `size-sm` and `size-md` at least 13px, and the mark font must measure as a monospace. The width floor is 240px (`FLOOR`). The gate reads the shipped values from `theme.css` itself, so no color is written in `theme.ts`. Under forced colors the system palette stands and only the sizes and the mark font are measured. `packages/kit/test/theme.test.ts` reads `theme.css` and `kit.css` and fails on any color pairing they paint that `PAIRS` doesn't measure and the test doesn't excuse with a reason. When you add a color use, decide which; an unmeasured pairing lets a host theme render text nobody can read.

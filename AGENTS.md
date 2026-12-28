@@ -15,8 +15,9 @@ A UI kit for hosts that show Marque findings to a person: a web page, a Word or 
 | Path | Package | What it is |
 |---|---|---|
 | `packages/core` | `@knitli/marque-kit-core` | The logic with no DOM: the contract as types (`types.ts`), the state log (`state.ts`), the rungs and sections (`attention.ts`), the marking's structure and HTML string (`marking.ts`), and readers for the engine's native wire (`native-wire.ts`, `native-proposal.ts`). |
-| `packages/kit` | `@knitli/marque-kit` | The DOM and the CSS: `render.ts` (card, pane, gate, receipt, `mount()`), `marking.ts`, `help.ts`, `theme.ts`, `theme.css`, `kit.css`. |
-| `packages/web`, `packages/word`, `packages/outlook` | `@knitli/marque-kit-{web,word,outlook}` | Host adapters for inline marks. Placeholders: published, but export nothing yet. |
+| `packages/kit` | `@knitli/marque-kit` | The DOM and the CSS: `live.ts` (Marque while a person types), `render.ts` (card, pane, gate, receipt, `mount()`), `marking.ts`, `help.ts`, `theme.ts`, `theme.css`, `kit.css`. |
+| `packages/web` | `@knitli/marque-kit-web` | Marque's lines on a web page's own text boxes, for the kit's `mountLive()`. |
+| `packages/word`, `packages/outlook` | `@knitli/marque-kit-{word,outlook}` | Host adapters for inline marks. Placeholders: published, but export nothing yet. |
 | `apps/office-addin` | private | The Word task pane: it checks the open document with Marque's browser build, and shows the sample memo without one. See its README. |
 
 Each package has a README; keep it current when its exports change. `docs/` is the design the code implements. `fixtures/` is the memo every example uses. `demo/` renders it. `evidence/` holds the verification notes for engine-paired runs (local inputs, hashes, commands); they record a past run and are not rerun by CI.
@@ -27,7 +28,7 @@ These are not style preferences. Each is a binding maintainer decision, recorded
 
 - **Five rungs, computed in the kit.** `rung()` in `packages/core/src/attention.ts` is the published derivation ([docs/DERIVATION.md](docs/DERIVATION.md)): `needs_person` × `blocks` × host moment. The engine never emits a rung; severity never sets one.
 - **Gold = must act. Blue = can act.** Nothing else is gold. Gold appears on Action required and Blocking only.
-- **Shape carries meaning, color rides along.** Thin underline = changed; 2px dotted act-ink = can act; 3px double attn-ink = must act; dashed = absent. On cards: `.mq-card.can-act / .must-act / .absent`. A greyscale print and forced-colors mode still read.
+- **Shape carries meaning, color rides along.** Thin underline = changed; 2px dotted act-ink = can act; 3px double attn-ink = must act; dashed = absent. While a marking is still being typed: lavender dashed, "not final", which is not an attention color. On cards: `.mq-card.can-act / .must-act / .absent`. A greyscale print and forced-colors mode still read.
 - **Question first.** When a finding asks, the question is the card's heading; the marking is context; `says.text` explains; `Why?` and the citation sit in the footer.
 - **A free answer is always possible. "Not my call" is always there.** Every prompt has the typed field and the routing button, whatever the options.
 - **No Undo on a fix the person must own. An override is recorded.** "Keep as written" exists on Noticeable and Advisory, and on any rung for a banner line whose only fault is a level higher than its portions need (MD-0029). The audit reports the finding as-is.

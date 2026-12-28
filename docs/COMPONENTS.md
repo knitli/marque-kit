@@ -930,6 +930,10 @@ What is drawn, by rung
 ·Advisory — dotted, 2px, act-ink (¶5: Marque wrote the safe reading, (S//NF), and the dotted rule says the other reading is one click away).
 ·Action required and Blocking — double rule, attn-ink (¶3).
 ·Absent — dashed outline around a placeholder: ( ) for a portion mark, the derived value for a banner, greyed.
+·Not final (while typing) — dashed line and tint, draft-ink: the marking has no end yet, such as (S//REL TO USA,. Marque says and changes nothing until it is closed or the cursor leaves it.
+·Unsure — thin dotted, text-muted: text that looks like a marking but may not be one. Reserved; the engine doesn't send it yet.
+·A correction Marque made keeps its thin line until the person has seen its card. After that, no line.
+On a web page's text boxes these are drawn by @knitli/marque-kit-web on a see-through copy of the text, because the highlight API can't reach inside a textarea. Pointing at a marking or its paragraph, or resting the cursor in it, opens the finding's own card there, as a popover (mountLive).
 Word host · built from Word's own formattingcontent controls for tracking and the title tab; underline styles for the shape
 Marque · banner (generated)SECRET//FGI AUS GBR//NOFORN
 

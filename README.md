@@ -18,7 +18,7 @@ It is an embeddable widget, not a box of parts. The model is Stripe Elements: on
 |---|---|---|---|
 | [`@knitli/marque-kit-core`](packages/core/README.md) | `packages/core` | published | The logic with no DOM: the contract as types, the state log, the rungs, markings as HTML strings, and readers for the engine's native wire. Runs on a server or in Outlook's send handler. |
 | [`@knitli/marque-kit`](packages/kit/README.md) | `packages/kit` | published | The DOM and the CSS: `mount()`, the components, help, the theme gate, `theme.css` and `kit.css`. |
-| [`@knitli/marque-kit-web`](packages/web/README.md) | `packages/web` | placeholder | Inline marks on a page's own text. |
+| [`@knitli/marque-kit-web`](packages/web/README.md) | `packages/web` | text boxes only | Marque's lines on the text of a page's own text boxes. |
 | [`@knitli/marque-kit-word`](packages/word/README.md) | `packages/word` | placeholder | Inline marks in Word: content controls, selection-follow. |
 | [`@knitli/marque-kit-outlook`](packages/outlook/README.md) | `packages/outlook` | placeholder | Marks in the compose body, classification headers, the send gate. |
 | [Office add-in](apps/office-addin/README.md) | `apps/office-addin` | private | The Word task pane: it checks the open document with Marque's browser build. |

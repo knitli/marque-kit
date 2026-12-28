@@ -5,12 +5,15 @@
 import type { Review } from '@knitli/marque-kit-core/engine';
 import { ReviewSession, type ReviewHost } from '@knitli/marque-kit-core/session';
 import { newActRequestId, snapshot } from '@knitli/marque-kit-core/state';
-import type { FindingView } from '@knitli/marque-kit-core/types';
-import { float, tips, why } from './help.ts';
+import { manualFor } from '@knitli/marque-kit-core/lookup';
+import type { Citation, FindingView } from '@knitli/marque-kit-core/types';
+import { float, passage, tips, why } from './help.ts';
 import { button, el } from './marking.ts';
 import { mount, showGate, type Mounted, type MountOptions } from './render.ts';
 
 export interface ReviewOptions extends Omit<MountOptions, 'doc' | 'state' | 'onAppend' | 'onGate'> {
+  live?: boolean;
+  onLeave?: () => void;
   onReview?: (reviewed: Review | null, error?: unknown) => void;
 }
 
@@ -20,14 +23,15 @@ export interface MountedReview {
   check(): Promise<void>;
   finalize(): Promise<void>;
   sure(): string[];
-  applySure(): Promise<void>;
+  applySure(ids?: readonly string[]): Promise<void>;
+  edit(): void;
   destroy(): void;
 }
 
 export function mountReview(
   root: HTMLElement,
   host: Omit<ReviewHost, 'show'>,
-  { onReview, onChange, ...options }: ReviewOptions = {},
+  { onReview, onChange, onLeave, live = false, ...options }: ReviewOptions = {},
 ): MountedReview {
   const bar = el('div', 'mq-do');
   const last = el('div', 'mq-last');
@@ -56,6 +60,8 @@ export function mountReview(
         close = float(why(req.finding as FindingView, pane.host, req.rung), req.anchor, {
           onClose: () => (close = null),
         });
+      if ((req.kind === 'citation' || req.kind === 'section') && host.calls.vocabulary)
+        void read(req.citation, 'anchor' in req ? req.anchor : root);
     },
     ...options,
     onAppend: async (request) => session.append(request),
@@ -67,13 +73,22 @@ export function mountReview(
     },
   });
 
+  async function read(citation: Citation, anchor: HTMLElement): Promise<void> {
+    const manual = await manualFor(host.calls, citation).catch(() => null);
+    if (!anchor.isConnected) return;
+    close = float(passage(citation, manual, { onClose: () => close?.() }), anchor, {
+      kind: 'window',
+      onClose: () => (close = null),
+    });
+  }
+
   root.prepend(bar, last);
   const untips = options.vocab ? tips(last, options.vocab, pane.host) : () => {};
 
   const sure = (): FindingView[] =>
     pane.view()?.findings.filter((f) => session.review?.sure.includes(f.id) && !f.person && !f.overridden) ?? [];
-  async function applySure(): Promise<void> {
-    for (const f of sure())
+  async function applySure(ids?: readonly string[]): Promise<void> {
+    for (const f of sure().filter((x) => ids?.includes(x.id) ?? true))
       session.append({
         requestId: newActRequestId(),
         id: f.id,
@@ -94,15 +109,19 @@ export function mountReview(
     heading?.setAttribute('tabindex', '-1');
     heading?.focus();
   }
-  function leave(): void {
+  function edit(): void {
     atGate = false;
     pane.update({ moment: options.moment ?? 'editing' });
     draw();
+  }
+  function leave(): void {
+    edit();
+    if (onLeave) return onLeave();
     root.querySelector<HTMLElement>('.mq-pane :is(.mq-row-item, button)')?.focus();
   }
   function draw(): void {
     const view = pane.host.engine === 'ok' ? pane.view() : null;
-    const n = view && !pane.host.readOnly ? sure().length : 0;
+    const n = view && !live && !pane.host.readOnly ? sure().length : 0;
     const held = bar.contains(document.activeElement);
     bar.replaceChildren(
       ...(n
@@ -134,6 +153,7 @@ export function mountReview(
     finalize,
     sure: () => sure().map((f) => f.id),
     applySure,
+    edit,
     destroy() {
       close?.();
       untips();

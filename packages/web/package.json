@@ -1,7 +1,7 @@
 {
   "name": "@knitli/marque-kit-web",
   "version": "0.2.0",
-  "description": "The web adapter for inline marks: the four shapes on a page's own text.",
+  "description": "The web adapter: Marque's lines drawn on the text of a page's own text boxes, with nothing inserted in the text.",
   "license": "AGPL-3.0-only",
   "author": "Knitli Inc.",
   "repository": {
@@ -26,9 +26,14 @@
   },
   "scripts": {
     "build": "vp pack --clean --dts",
+    "test": "vp test",
     "prepack": "vp pack --clean --dts"
   },
+  "dependencies": {
+    "@knitli/marque-kit-core": "workspace:^"
+  },
   "devDependencies": {
+    "happy-dom": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"

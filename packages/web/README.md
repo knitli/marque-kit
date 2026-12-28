@@ -6,15 +6,21 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 # @knitli/marque-kit-web
 
-The web adapter: inline marks on a page's own text.
+The web adapter: Marque's lines on the text of a page's own text boxes. Use it with [`mountLive()`](https://github.com/knitli/marque-kit/blob/main/packages/kit/README.md) from `@knitli/marque-kit`.
 
-**Not built yet.** This package is published to hold its name and version line; it exports nothing. For a working pane today, use [`@knitli/marque-kit`](https://www.npmjs.com/package/@knitli/marque-kit).
+```js
+import { textBoxes } from '@knitli/marque-kit-web';
 
-Planned (see [docs/COMPONENTS.md](https://github.com/knitli/marque-kit/blob/main/docs/COMPONENTS.md), "Inline mark"):
+const surface = textBoxes(el, { boxes: () => [...el.querySelectorAll('textarea')] });
+```
 
-- The four shapes drawn on the host's own text with the CSS Custom Highlight API, one highlight per shape class from core's `markClass()`.
-- Where that API is missing, an overlay positioned from `Range.getClientRects()`.
-- Nothing inserted into the host's text for a mark.
+- **Nothing goes into the text for a line.** A textarea can't hold markup, so each box gets a see-through copy of its text on top, and the lines are drawn there. It takes no clicks and screen readers skip it.
+- **Each box is one page.** Marque reads them joined by a page break, so two boxes are a two-page document.
+- **Corrections can be undone.** A correction in the box the person is typing in goes in the way typing does, so Ctrl+Z takes it back, and the cursor stays with the words it was in.
+- `boxes` is asked every time, so the page may add and remove boxes. `resized(box)` runs after Marque writes, for a page that fits a box to its text.
+- The box's parent must be positioned (`position: relative`), because the copy is placed inside it. Load `theme.css` and `kit.css` from `@knitli/marque-kit` for the lines.
+
+Not built yet: text a page edits with `contenteditable`, and drawing with the CSS Custom Highlight API ([docs/COMPONENTS.md](https://github.com/knitli/marque-kit/blob/main/docs/COMPONENTS.md), "Inline mark").
 
 Part of the [Marque UI kit](https://github.com/knitli/marque-kit). Needs Node 24 or later.
 

@@ -297,7 +297,7 @@ export function passage(
   w.setAttribute('aria-label', `CAPCO-2016 §${c.section}`);
   const head = el('div', 'mq-window-head');
   const pages = s ? (s.pages[0] === s.pages[1] ? `p${s.pages[0]}` : `p${s.pages[0]}–${s.pages[1]}`) : `p${c.page}`;
-  head.append(el('h3', 'mq-src', `CAPCO-2016 · §${c.section}${s ? ` · ${s.title}` : ''} · ${pages}`));
+  head.append(el('h3', 'mq-src', `CAPCO-2016 · §${c.section}${s?.title ? ` · ${s.title}` : ''} · ${pages}`));
   head.append(button('ghost', 'Close', () => host.onClose?.()));
   const body = el('div', 'mq-window-body');
   body.tabIndex = 0;
@@ -510,7 +510,7 @@ function onEsc(e: KeyboardEvent): void {
   stack[stack.length - 1]?.close();
 }
 
-function place(n: HTMLElement, x: number, y: number): void {
+export function place(n: HTMLElement, x: number, y: number): void {
   n.style.left = n.style.top = '0px';
   const o = n.getBoundingClientRect();
   n.style.left = `${x - o.left}px`;
@@ -546,7 +546,9 @@ export function float(
         ? pane.left - 16 - content.offsetWidth
         : pane && vw - pane.right >= need
           ? pane.right + 16
-          : 16;
+          : anchor?.closest('.mq-live')
+            ? Math.max(16, vw - need + 16)
+            : 16;
     place(content, x, 24);
   }
   const back = document.activeElement;

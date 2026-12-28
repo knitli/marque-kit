@@ -309,7 +309,9 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
       err.textContent =
         a.field?.format === 'portion'
           ? 'That isn’t a portion marking. Type it in capitals, in parentheses, as it should appear.'
-          : 'That isn’t a marking. Type it in capitals, as it should appear.';
+          : a.field?.format === 'country'
+            ? 'Type the country code in capitals, such as GBR.'
+            : 'That isn’t a marking. Type it in capitals, as it should appear.';
       free.focus();
       return;
     }
@@ -357,7 +359,12 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
   form.append(fs);
 
   const fld = el('div', 'mq-field');
-  const type = a.field?.type === 'marking' ? 'ype the marking' : 'ype your answer';
+  const type =
+    a.field?.format === 'country'
+      ? 'ype the country code'
+      : a.field?.type === 'marking'
+        ? 'ype the marking'
+        : 'ype your answer';
   const lab = el('label', null, Array.isArray(a.options) && !a.options.length ? `T${type}` : `Or t${type}`);
   lab.htmlFor = `${name}-free`;
   const free = el('input', 'mono');
@@ -475,7 +482,7 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
 
   if (
     canWriteDocument(host) &&
-    f.outcome?.kind === 'chosen_over' &&
+    (f.outcome?.kind === 'chosen_over' || f.outcome?.kind === 'generated') &&
     f.outcome.readings?.length &&
     !f.overridden &&
     !answered(f)

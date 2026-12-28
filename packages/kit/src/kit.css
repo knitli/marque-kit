@@ -1070,3 +1070,112 @@
   text-decoration-color: var(--mq-act-ink);
   outline: none;
 }
+
+.mq-over {
+  position: absolute;
+  margin: 0;
+  border-style: solid;
+  border-color: transparent;
+  overflow: hidden;
+  background: transparent;
+  color: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+.mq-over > [class^='mq-line-'] {
+  text-decoration-line: underline;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 4px;
+}
+.mq-line-unfinished {
+  text-decoration-style: dashed;
+  text-decoration-thickness: 2px;
+  text-decoration-color: var(--mq-draft-ink);
+  background: var(--mq-draft-tint);
+}
+.mq-line-must-act {
+  text-decoration-style: double;
+  text-decoration-thickness: 2px;
+  text-decoration-color: var(--mq-attn-ink);
+  background: var(--mq-attn-tint);
+}
+.mq-line-can-act {
+  text-decoration-style: dotted;
+  text-decoration-thickness: 2px;
+  text-decoration-color: var(--mq-act-ink);
+}
+.mq-line-changed {
+  text-decoration-style: solid;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--mq-text);
+}
+.mq-line-absent {
+  outline: 1.5px dashed var(--mq-text-muted);
+  outline-offset: 1px;
+  text-decoration-color: transparent;
+}
+.mq-line-unsure {
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--mq-text-muted);
+}
+@media (forced-colors: active) {
+  .mq-over > [class^='mq-line-'] {
+    text-decoration-color: CanvasText;
+    background: transparent;
+  }
+}
+
+.mq-at {
+  position: fixed;
+  z-index: 2;
+  width: min(400px, calc(100vw - 16px));
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  box-shadow: var(--mq-shadow-overlay);
+  background: var(--mq-surface);
+}
+.mq-live > .mq-float {
+  z-index: 3;
+}
+.mq-live-gate {
+  overflow: auto;
+}
+.mq-at-parts summary {
+  cursor: pointer;
+  color: var(--mq-act-ink);
+  font-size: var(--mq-size-sm);
+  font-weight: 600;
+}
+.mq-at-row {
+  border-top: var(--mq-border-hair) solid var(--mq-rule);
+  padding: calc(var(--mq-unit) * 2) 0;
+  font-size: var(--mq-size-sm);
+}
+.mq-at-code {
+  font-family: var(--mq-font-mark), ui-monospace, monospace;
+}
+.mq-at-more {
+  color: var(--mq-text-muted);
+}
+.mq-at-search {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--mq-unit);
+  font-size: var(--mq-size-sm);
+}
+.mq-at-search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 calc(var(--mq-unit) * 2.5);
+  border: var(--mq-border) solid var(--mq-rule-strong);
+  border-radius: var(--mq-radius);
+  background: var(--mq-surface);
+  color: var(--mq-text);
+  font: inherit;
+}
+.mq-at-found {
+  width: 100%;
+}
