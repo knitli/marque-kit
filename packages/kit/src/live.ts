@@ -105,10 +105,11 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
   const root = paneRoot ?? el('div');
   const review = mountReview(
     root,
-    { ...host, read: () => surface.read(), write: (edits, r) => surface.write(edits, r) },
+    { ...host, read: () => surface.read(), write: (edits, r) => (dead ? [] : surface.write(edits, r)) },
     {
       ...rest,
       live: true,
+      overlays: layer,
       onLeave: paneRoot ? undefined : () => closeGate?.(),
       onReview(r, error) {
         reviewed = r;
@@ -140,6 +141,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     const said = view().filter((f) => ids.includes(f.id));
     await review.applySure(ids);
     const text = said
+      .filter((f) => reviewed?.written.some((w) => w.id === f.id))
       .map((f) => `Marque changed ${f.marking?.as_written?.text ?? 'a line'} to ${f.outcome.result?.text ?? ''}.`)
       .join(' ');
     aloud.textContent = text;
@@ -578,13 +580,14 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     typing = null;
     rounds = 0;
     close();
+    closeGate?.();
     clearTimeout(checkSoon);
     await review.check();
     const sure = mayCorrect();
     if (sure.length && !paused) await correct(sure);
     await review.finalize();
     redraw();
-    if (paneRoot || review.pane.host.engine !== 'ok') return;
+    if (dead || paneRoot || review.pane.host.engine !== 'ok') return;
     closeGate?.();
     const gate = el('div', 'mq-window mq-live-gate');
     gate.setAttribute('aria-label', 'Before this goes out');

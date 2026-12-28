@@ -108,7 +108,7 @@ await live.finalize();            // checks once more, then shows the gate
 
 For example, `(S//REL TO USA FVEY)` comes back as a card marked "Correction". Nothing is written until the person presses Apply; then `write` gets one edit, `(S//REL TO USA, FVEY)`, and the document is checked again. History is in memory only: a host that has to keep it uses `mount()` and its own workspace. A correction the person undid or kept as written is not applied by `applySure()` again while the pane is open. To remember that longer, save `live.session.decisions` and give it back as `decisions` ([core's README](../core/README.md), "Remember what a person refused").
 
-`mountReview()` returns `{ pane, session, check(), finalize(), sure(), applySure(ids?), edit(), destroy() }`. `sure()` lists the ids of corrections Marque is sure of that nobody has settled; `applySure()` applies them as pressing Apply on each would, or only the ones you name. `edit()` goes back from the gate to writing. A citation opens the page of the manual it names when the engine has the `vocabulary` call. `onReview(review, error?)` runs after each review is on screen, or after one failed.
+`mountReview()` returns `{ pane, session, check(), finalize(), sure(), applySure(ids?), edit(), destroy() }`. `sure()` lists the ids of corrections Marque is sure of that nobody has settled; `applySure()` applies them as pressing Apply on each would, or only the ones you name. `edit()` goes back from the gate to writing. A citation opens the page of the manual it names when the engine has the `vocabulary` call. `overlays` names an element to open it in when the pane is not on the page. `onReview(review, error?)` runs after each review is on screen, or after one failed.
 
 ## Check while a person types
 

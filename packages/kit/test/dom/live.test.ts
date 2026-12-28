@@ -309,6 +309,52 @@ test('where the paragraph also has no portion mark, one line says both', async (
   expect(said()).toMatch(/portion mark/);
 });
 
+test('asking to finalize twice still shows what stands in the way', async () => {
+  const { paper, live } = await open(await tape('live'), page('TOP SECRET//NOFORN', '(S//NF) One.'));
+  await live.finalize();
+  await live.finalize();
+  const gates = paper.root.querySelectorAll('.mq-live-gate');
+  expect(gates).toHaveLength(1);
+  expect(gates[0]!.querySelector('.mq-last-look')).not.toBe(null);
+  expect(live.review.pane.host.moment).toBe('finalize');
+});
+
+test('nothing is written after Live is stopped, or announced when the page refuses it', async () => {
+  const stopped = new Paper(TWO);
+  const document_ = { chain_id: 'review', source_id: 'memo', contribution_id: 'body', viewer_id: 'author' };
+  const live = mountLive({ calls: await tape('live'), document: document_ }, { surface: stopped, times: TIMES });
+  const checking = live.check();
+  live.destroy();
+  await checking;
+  await new Promise((r) => setTimeout(r, 30));
+  expect(stopped.text).toBe(TWO);
+
+  const refusing = new Paper(TWO);
+  refusing.write = () => {
+    throw new Error('no');
+  };
+  up = mountLive({ calls: await tape('live'), document: document_ }, { surface: refusing, times: TIMES });
+  await up.check();
+  await vi.waitFor(() => expect(refusing.root.querySelector('.mq-live-down')).not.toBe(null));
+  expect(refusing.root.querySelector('.mq-sr')!.textContent).toBe('');
+});
+
+test('the manual opens from the reason on a card, by its button and by its citation', async () => {
+  const text = page('SECRET//NOFORN', '(S//NF) One.', 'Two has no mark.');
+  const calls = await tape('live');
+  const { paper } = await open({ ...calls, vocabulary: () => Promise.reject(new Error('none')) }, text);
+  const find = (what: string): HTMLElement | null => paper.root.querySelector<HTMLElement>(what);
+  for (const link of ['.mq-pop.mq-float .mq-cite', '.mq-pop.mq-float > .mq-btn']) {
+    paper.key('F8');
+    find('.mq-at .mq-why')!.click();
+    find(link)!.click();
+    await vi.waitFor(() => expect(find('.mq-float.window')).not.toBe(null));
+    expect(find('.mq-pop.mq-float')).toBe(null);
+    find('.mq-float.window')!.dispatchEvent(new Event('mq-close'));
+    expect(find('.mq-float.window')).toBe(null);
+  }
+});
+
 test('stopping removes everything Live added', async () => {
   const { paper, live } = await open(await tape('live'), TWO);
   live.destroy();

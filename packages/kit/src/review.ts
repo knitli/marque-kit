@@ -13,6 +13,7 @@ import { mount, showGate, type Mounted, type MountOptions } from './render.ts';
 
 export interface ReviewOptions extends Omit<MountOptions, 'doc' | 'state' | 'onAppend' | 'onGate'> {
   live?: boolean;
+  overlays?: HTMLElement;
   onLeave?: () => void;
   onReview?: (reviewed: Review | null, error?: unknown) => void;
 }
@@ -31,12 +32,13 @@ export interface MountedReview {
 export function mountReview(
   root: HTMLElement,
   host: Omit<ReviewHost, 'show'>,
-  { onReview, onChange, onLeave, live = false, ...options }: ReviewOptions = {},
+  { onReview, onChange, onLeave, live = false, overlays, ...options }: ReviewOptions = {},
 ): MountedReview {
   const bar = el('div', 'mq-do');
   const last = el('div', 'mq-last');
   let atGate = false;
   let close: (() => void) | null = null;
+  let asked: HTMLElement | null = null;
 
   const session = new ReviewSession({
     ...host,
@@ -56,12 +58,14 @@ export function mountReview(
     onRetry: () => void check(),
     onHelp(req) {
       close?.();
-      if (req.kind === 'why' && 'finding' in req && req.finding)
+      if (req.kind === 'why' && 'finding' in req && req.finding) {
+        asked = req.anchor;
         close = float(why(req.finding as FindingView, pane.host, req.rung), req.anchor, {
           onClose: () => (close = null),
         });
+      }
       if ((req.kind === 'citation' || req.kind === 'section') && host.calls.vocabulary)
-        void read(req.citation, 'anchor' in req ? req.anchor : root);
+        void read(req.citation, 'anchor' in req ? req.anchor : null);
     },
     ...options,
     onAppend: async (request) => session.append(request),
@@ -73,9 +77,11 @@ export function mountReview(
     },
   });
 
-  async function read(citation: Citation, anchor: HTMLElement): Promise<void> {
+  async function read(citation: Citation, from: HTMLElement | null): Promise<void> {
     const manual = await manualFor(host.calls, citation).catch(() => null);
-    if (!anchor.isConnected) return;
+    const anchor = [from, asked, root, overlays].find((n) => n?.isConnected);
+    if (!anchor) return;
+    close?.();
     close = float(passage(citation, manual, { onClose: () => close?.() }), anchor, {
       kind: 'window',
       onClose: () => (close = null),
