@@ -142,6 +142,7 @@ From the keyboard, Alt and the down arrow opens the card, Tab goes into it, Esca
 - `pane` takes an element for the pane. Without one, `finalize()` opens the gate in a window. If a check fails and there is no pane, a small notice on the page says so, with **Try again**. It goes away after the next check that works.
 - `readOnly: true` checks and explains, and never writes, not even at finalize.
 - `pause(true)` holds every correction, and `step()` makes the next one. They are for demonstrations.
+- A surface that shows its own pop-ups, as Word does, sets `popups`. Live then opens no card, and each line it draws carries `offers`: the markings a person can pick there. `load()` lets a surface read its text without blocking, and `holds()` says when corrections must wait.
 - `times` changes how long each wait is, in milliseconds; `LIVE_TIMES` has the shipped ones.
 - `mountLive()` returns `{ review, paused, waiting, check(), finalize(), next(), pause(on), step(), destroy() }`. `review` is what `mountReview()` returns.
 - An engine that says `(S//NF/REL TO USA, GBR)` has another possible reading gets it on the card, as "Use this instead". An older engine doesn't send it, and the card leaves it out.

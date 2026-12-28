@@ -114,7 +114,13 @@ export const selectWord = (was: readonly Part[], place: Line & { text: string; n
     await ctx.sync();
   });
 
-export const cursorWord = (): Promise<{ parts: Part[]; line: Line | null }> =>
+export interface Cursor {
+  parts: Part[];
+  line: Line | null;
+  into: number | null;
+}
+
+export const cursorWord = (): Promise<Cursor> =>
   Word.run(async (ctx) => {
     const { parts, paragraphs } = await open(ctx);
     const selection = ctx.document.getSelection();
@@ -127,12 +133,93 @@ export const cursorWord = (): Promise<{ parts: Part[]; line: Line | null }> =>
         : [],
     );
     let line: Line | null = null;
+    let into: number | null = null;
     try {
       await ctx.sync();
       line = where.find(({ is }) => ['Contains', 'Equal', 'ContainsStart'].includes(is.value))?.line ?? null;
+      if (line) {
+        const before = paragraphs[line.part]![line.paragraph]!.getRange('Start')
+          .expandTo(selection.getRange('Start'))
+          .load('text');
+        selection.load('isEmpty');
+        await ctx.sync();
+        if (selection.isEmpty) into = before.text.length;
+      }
     } catch {}
-    return { parts, line };
+    return { parts, line, into };
   });
+
+export type Popup = 'needs_you' | 'missing' | 'can_change' | 'changed' | 'unsure';
+export interface Underline extends Line {
+  start: number;
+  length: number;
+  color: 'Berry' | 'Blue' | 'Green' | 'Lavender';
+  popup?: { kind: Popup; says: string; suggestions: string[] };
+}
+
+export const canUnderline = (): boolean => Office.context.requirements.isSetSupported('WordApi', '1.7');
+export const canPopUp = (): boolean => Office.context.requirements.isSetSupported('WordApi', '1.8');
+
+export const underline = (was: readonly Part[], lines: readonly Underline[]): Promise<string[] | null> =>
+  Word.run(async (ctx) => {
+    const now = await open(ctx);
+    if (!same(now.parts, was)) return null;
+    const made = lines.map(({ part, paragraph, start, length, color, popup }) =>
+      now.paragraphs[part]![paragraph]!.insertAnnotations({
+        critiques: [
+          {
+            colorScheme: color,
+            start,
+            length,
+            ...(popup && {
+              popupOptions: {
+                brandingTextResourceId: 'Marque.Group.Label',
+                titleResourceId: `Marque.Popup.${popup.kind}`,
+                subtitleResourceId: `Marque.Popup.${popup.says}`,
+                suggestions: popup.suggestions,
+              },
+            }),
+          },
+        ],
+      }),
+    );
+    await ctx.sync();
+    return made.map((ids) => ids.value[0]!);
+  });
+
+export async function clearUnderlines(ids: readonly string[]): Promise<void> {
+  const clear = (some: readonly string[]): Promise<void> =>
+    Word.run(async (ctx) => {
+      for (const id of some) ctx.document.getAnnotationById(id).delete();
+      await ctx.sync();
+    });
+  if (!ids.length) return;
+  await clear(ids).catch(() => Promise.allSettled(ids.map((id) => clear([id]))));
+}
+
+export async function onChosen(chosen: (id: string, text: string) => void): Promise<() => void> {
+  const handler = await Word.run(async (ctx) => {
+    const added = ctx.document.onAnnotationPopupAction.add(async ({ id, action, critiqueSuggestion }) => {
+      if (action === 'Accept') chosen(id, critiqueSuggestion);
+    });
+    await ctx.sync();
+    return added;
+  });
+  return () =>
+    void (async () => {
+      handler.remove();
+      await handler.context.sync();
+    })().catch(() => {});
+}
+
+export const tracksChanges = (): Promise<boolean> =>
+  Office.context.requirements.isSetSupported('WordApi', '1.4')
+    ? Word.run(async (ctx) => {
+        const doc = ctx.document.load('changeTrackingMode');
+        await ctx.sync();
+        return doc.changeTrackingMode !== 'Off';
+      })
+    : Promise.resolve(false);
 
 export const unreadWord = (): Promise<{ ownPages: boolean; tracked: boolean }> =>
   Word.run(async (ctx) => {

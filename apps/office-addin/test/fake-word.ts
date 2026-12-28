@@ -4,6 +4,13 @@
 interface Para {
   text: string;
 }
+export interface FakeCritique {
+  colorScheme: string;
+  start: number;
+  length: number;
+  popupOptions?: { titleResourceId: string; subtitleResourceId: string; suggestions: string[] };
+}
+type Chosen = (args: { id: string; action: string; critiqueSuggestion: string }) => Promise<void>;
 type Kind = 'header' | 'body' | 'footer';
 export type FakeSection = Partial<Record<Kind, string[]>> & { firstPage?: string; linked?: true };
 
@@ -13,6 +20,12 @@ export class FakeWord {
   selected: string | null = null;
   writes = 0;
   tracked = 0;
+  into = 0;
+  trackingMode = 'Off';
+  versions = Infinity;
+  readonly annotations = new Map<string, { on: Para; critique: FakeCritique }>();
+  private annotated = 0;
+  private readonly choosers = new Set<Chosen>();
   private readonly own: (string | undefined)[];
   private readonly listeners = new Set<() => void>();
 
@@ -32,19 +45,38 @@ export class FakeWord {
   text(kind: Kind, section = 0): string[] {
     return this.sections[section]![kind].map((p) => p.text);
   }
-  move(cursor: number): void {
+  underlined(): [string, string, string[]][] {
+    return [...this.annotations.values()].map(({ on, critique: c }) => [
+      c.colorScheme,
+      on.text.slice(c.start, c.start + c.length),
+      c.popupOptions?.suggestions ?? [],
+    ]);
+  }
+  choose(suggestion: string, action = 'Accept'): void {
+    const [id] = [...this.annotations].find(([, a]) => a.critique.popupOptions?.suggestions.includes(suggestion))!;
+    for (const c of this.choosers) void c({ id, action, critiqueSuggestion: suggestion });
+  }
+  type(more: string): void {
+    const p = this.sections[0]!.body[this.cursor]!;
+    p.text = p.text.slice(0, this.into) + more + p.text.slice(this.into);
+    this.move(this.cursor, this.into + more.length);
+  }
+  move(cursor: number, into = 0): void {
     this.cursor = cursor;
+    this.into = into;
     this.listeners.forEach((l) => l());
   }
 
   install(to: Record<string, unknown>): void {
-    to.Word = { run: <T>(f: (ctx: unknown) => Promise<T>): Promise<T> => f(this.context()) };
+    to.Word = {
+      run: <T>(f: (ctx: unknown) => Promise<T>): Promise<T> => f(this.context()),
+    };
     to.Office = {
       HostType: { Word: 'Word' },
       EventType: { DocumentSelectionChanged: 'selection' },
       onReady: (f: (info: { host: string }) => unknown) => Promise.resolve({ host: 'Word' }).then(f),
       context: {
-        requirements: { isSetSupported: () => true },
+        requirements: { isSetSupported: (_: string, v: string) => Number(v.split('.')[1]) <= this.versions },
         document: {
           addHandlerAsync: (_: string, l: () => void) => this.listeners.add(l),
           removeHandlerAsync: (_: string, { handler }: { handler: () => void }) => this.listeners.delete(handler),
@@ -93,7 +125,16 @@ export class FakeWord {
         list.splice(list.indexOf(p), 1);
       },
       select: () => (this.selected = p.text),
+      insertAnnotations: ({ critiques }: { critiques: FakeCritique[] }) => ({
+        value: critiques.map((critique) => {
+          if (critique.start + critique.length > p.text.length) throw new Error('Word: no such place');
+          const id = `a${++this.annotated}`;
+          this.annotations.set(id, { on: p, critique });
+          return id;
+        }),
+      }),
       getRange: () => ({
+        expandTo: () => load({ text: p.text.slice(0, this.into) }),
         select: () => (this.selected = ''),
         compareLocationWith: () => ({
           value: this.sections[0]!.body.indexOf(p) === this.cursor ? 'Contains' : 'Before',
@@ -122,7 +163,22 @@ export class FakeWord {
           return load({ items: sections() });
         },
         body: body(this.sections[0]!.body),
-        getSelection: () => ({}),
+        load() {
+          return this;
+        },
+        changeTrackingMode: this.trackingMode,
+        getSelection: () => load({ isEmpty: true, getRange: () => ({}) }),
+        getAnnotationById: (id: string) => ({
+          delete: () => {
+            if (!this.annotations.delete(id)) throw new Error('Word: no such annotation');
+          },
+        }),
+        onAnnotationPopupAction: {
+          add: (chosen: Chosen) => {
+            this.choosers.add(chosen);
+            return { context: { sync: () => Promise.resolve() }, remove: () => this.choosers.delete(chosen) };
+          },
+        },
       },
     };
   }

@@ -74,6 +74,26 @@ export function startOf(parts: readonly Part[], line: Line): number | null {
   }
   return null;
 }
+
+export function indexOf(parts: readonly Part[], line: Line): number | null {
+  let at = 0;
+  for (const l of lines(parts)) {
+    if (l.part === line.part && l.paragraph === line.paragraph) return at;
+    at += words(parts, l).length + 1;
+  }
+  return null;
+}
+
+export function spot(parts: readonly Part[], start: number, end: number): (Line & { start: number }) | null {
+  let at = 0;
+  for (const l of lines(parts)) {
+    const { length } = words(parts, l);
+    if (start >= at && end <= at + length) return { ...l, start: start - at };
+    at += length + 1;
+  }
+  return null;
+}
+
 export const lineAt = (parts: readonly Part[], offset: number): Line | null => {
   const all = lines(parts);
   return (

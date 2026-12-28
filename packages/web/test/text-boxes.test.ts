@@ -52,11 +52,11 @@ test('the lines are laid by the box’s outer size, however the page sizes its b
   expect(root.querySelector<HTMLElement>('.mq-over')!.style.boxSizing).toBe('border-box');
 });
 
-test('a correction lands on its page, after letters that take more than one byte', () => {
+test('a correction lands on its page, after letters that take more than one byte', async () => {
   const { surface, boxes } = pages('Café (S) One.', 'é (S//NF/REL TO USA, GBR) Two.');
   const text = surface.read();
   const start = new TextEncoder().encode(text.slice(0, text.indexOf('(S//NF'))).length;
-  const written = surface.write(
+  const written = await surface.write(
     [{ id: 'a', start, end: start + '(S//NF/REL TO USA, GBR)'.length, text: '(S//NF)' }],
     about(text),
   );
