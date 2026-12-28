@@ -7,7 +7,6 @@ import { applyEdits, type Span } from '@knitli/marque-kit-core/engine';
 
 const PAGE_BREAK = '\f';
 const COPIED = [
-  'box-sizing',
   'border-top-width',
   'border-right-width',
   'border-bottom-width',
@@ -79,6 +78,7 @@ export function textBoxes(root: HTMLElement, { boxes, resized }: TextBoxOptions)
   function lay({ box, over }: Sheet): void {
     const from = getComputedStyle(box);
     for (const name of COPIED) over.style.setProperty(name, from.getPropertyValue(name));
+    over.style.boxSizing = 'border-box';
     over.style.left = `${box.offsetLeft}px`;
     over.style.top = `${box.offsetTop}px`;
     over.style.width = `${box.clientWidth + parseFloat(from.borderLeftWidth) + parseFloat(from.borderRightWidth)}px`;

@@ -45,6 +45,13 @@ test('a line is drawn over its own words and nothing goes into the text', () => 
   expect(lines()).toEqual([]);
 });
 
+test('the lines are laid by the box’s outer size, however the page sizes its boxes', () => {
+  const { surface, boxes, root } = pages('(S) One.');
+  boxes()[0]!.style.boxSizing = 'content-box';
+  surface.draw([]);
+  expect(root.querySelector<HTMLElement>('.mq-over')!.style.boxSizing).toBe('border-box');
+});
+
 test('a correction lands on its page, after letters that take more than one byte', () => {
   const { surface, boxes } = pages('Café (S) One.', 'é (S//NF/REL TO USA, GBR) Two.');
   const text = surface.read();
