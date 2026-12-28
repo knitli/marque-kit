@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { applyEdits, callOver, review, serveCalls, type CallPort, type EngineCalls } from '../src/engine.ts';
 import { parseNativeCheckJson, parseNativeProposalsJson } from '../src/native-wire.ts';
+import { ReviewSession } from '../src/session.ts';
 import { documentReadinessEvaluationBasis, empty, sameBasis } from '../src/state.ts';
 import { sections } from '../src/attention.ts';
 import type { FindingView } from '../src/types.ts';
@@ -177,6 +178,89 @@ void test('only a level that is too high can be kept', async () => {
   );
   assert.ok(s.doc.findings.some((f) => f.rule.predicate === 'above_portions'));
   assert.ok(s.doc.findings.every((f) => !f.can_keep_level));
+});
+
+const overall = (line: string): string => `Overall Classification: ${line}\n${page('SECRET//NOFORN', '(S//NF) One.')}`;
+
+void test('an overall line higher than the document can be kept, and the document can then go', async () => {
+  const s = await Session.open(await tape('higher-overall'), overall('TOP SECRET//NOFORN'));
+  const line = (): FindingView => s.find('overall_differs_from_file');
+  assert.equal(line().can_keep_level, true);
+  assert.match(line().marking?.as_written?.text ?? '', /TOP SECRET\/\/NOFORN$/);
+  assert.equal(s.ready, false);
+
+  s.act(line().id, null, 'kept_as_written');
+  await s.write();
+  assert.equal(line().overridden, true);
+  assert.equal(s.review.doc.document.native_document_readiness?.kept_banners?.length, 1);
+  assert.equal(s.ready, true);
+
+  await s.type(s.text.replace('Classification: TOP SECRET//NOFORN', 'Classification: TOP SECRET//SI//NOFORN'));
+  assert.ok(!line().overridden);
+  assert.equal(s.ready, false);
+});
+
+void test('an overall line that is too low, or wrong in more than its level, cannot be kept', async () => {
+  const calls = await tape('higher-overall-refused');
+  for (const line of ['CONFIDENTIAL//NOFORN', 'TOP SECRET//REL TO USA, GBR']) {
+    const s = await Session.open(calls, overall(line));
+    assert.ok(!s.find('overall_differs_from_file').can_keep_level, line);
+  }
+});
+
+const BLANK = page('SECRET//NOFORN', '(S//NF) One.').replace('Classified By: J. Doe, Analyst', 'Classified By:');
+const ME = { classifier_id: 'az123456' };
+
+void test('a blank Classified By line is filled with the ID the host gives', async () => {
+  const s = await Session.open(await tape('classified-by'), BLANK, undefined, null, ME);
+  const line = s.find('authority');
+  assert.deepEqual(s.review.sure, [line.id]);
+  assert.equal(line.outcome.result?.text, 'az123456');
+  assert.equal(line.says.text, 'The Classified By line is blank. This is the ID Marque was given for you.');
+  assert.deepEqual([line.needs_person, line.blocks], ['optional', 'finalize']);
+  assert.deepEqual(
+    s.doc.document.artifacts.filter((a) => a.kind === 'authority_block'),
+    [],
+  );
+  assert.equal(s.ready, false);
+  assert.match(applyEdits(BLANK, s.review.edits[line.id]!).text, /\nClassified By: az123456\nDerived From: /);
+});
+
+void test('with no ID, a blank Classified By line is still asked for', async () => {
+  const s = await Session.open(await tape('classified-by-unknown'), BLANK);
+  assert.deepEqual(s.review.sure, []);
+  assert.match(
+    s.doc.document.artifacts.find((a) => a.kind === 'authority_block')?.says.text ?? '',
+    /has no Classified By line/,
+  );
+});
+
+void test('a blank Classified By line does not take the finding of a missing banner line', async () => {
+  const s = await Session.open(
+    await tape('classified-by-edge'),
+    BLANK.replace(/\n\nSECRET\/\/NOFORN\n$/, '\n'),
+    undefined,
+    null,
+    ME,
+  );
+  assert.equal(s.find('authority').outcome.result?.text, 'az123456');
+  assert.equal(s.find('no_banner_at_edge').outcome.result?.text, 'SECRET//NOFORN');
+});
+
+void test('a new ID checks the document again', async () => {
+  const calls = await tape('classified-by-new');
+  const session = new ReviewSession({
+    calls,
+    document: { chain_id: 'review', source_id: 'memo', contribution_id: 'body', viewer_id: 'author' },
+    read: () => BLANK,
+    write: () => [],
+    show: () => {},
+  });
+  await session.check();
+  assert.deepEqual(session.review?.sure, []);
+  session.person = ME;
+  await session.check();
+  assert.equal(session.review?.sure.length, 1);
 });
 
 void test('an answer is asked again when the marking it was about changes', async () => {

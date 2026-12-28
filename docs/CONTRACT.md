@@ -77,7 +77,7 @@ _M · U_
 **needs_person** and **blocks** are separate engine statements. `needs_person` controls the person-facing rung together with the host's moment. `blocks` says whether an unmet semantic requirement prevents the requested operation. Neither is derived from severity or `outcome.kind`. Each blocker identifies its requirement, scope, supporting evidence or incompleteness, and an acceptable next action. A blocker may have `needs_person=none` when automatic host work can discharge it. A weak suspicion may need a person while `blocks=never`; failed or incomplete examination cannot establish readiness.
 _M · I_
 
-**can_keep_level** is true on a correction whose only complaint is a banner line's level being higher than its portions need. The kit then offers "Keep as written" at every moment, finalize included, and records it like any other override. `review()` sends the kept line back to the engine, and the document can go only when the engine's verdict accepts it.
+**can_keep_level** is true on a finding whose only complaint is a level that is too high: a banner line above what its portions need, or an “Overall Classification” line above what the document needs. The kit then offers "Keep as written" at every moment, finalize included, and records it like any other override. `review()` sends the kept line back to the engine, and the document can go only when the engine's verdict accepts it.
 _M · I_
 
 **depends_on[]** lists findings whose answer may change this finding's value. Artifact/field dependencies remain represented even when the banner does not change.
@@ -126,6 +126,8 @@ _K · U_
 ### F.1 · The host loop — how acts reach the document
 
 `ReviewSession` (core's `session` export) runs this loop on Marque's browser build, and `mountReview()` (the kit's `review` export) puts the pane and the gate on it. A host supplies three things: how to read the document, how to write a list of edits, and the engine. The session reads the document again before each write and leaves out an edit whose text has changed since the review the person was looking at; that card is offered again. The engine's `check` supplies the findings and the verdict, `proposals` the corrected text. The kit works out neither.
+
+A host that knows who the person is can also give `person`, with their `classifier_id`. When the authority block has a blank `Classified By:` line, Marque then offers that ID as a correction, such as `Classified By: az123456`, and nothing is written until the person applies it. With no ID, the pane asks for the line as before. A written value is never replaced.
 
 A correction a person refused stays refused. They refuse it when they take it back, type the old text again, or keep the marking as written. The session sends the engine what it wrote and what was kept, and the engine's reply carries a string, `decisions`, that goes with the next request. The correction is still on its card, but it is no longer one of the sure ones. For example, `(S//NF/REL TO USA, GBR)` was corrected to `(S//NF)` and the person put the old text back: the card stays, and "apply all" leaves it alone. A host that wants this to last keeps the string in its own private storage for that document. Like the interaction log, it does not go in the document, its metadata, a seal or a file beside it.
 

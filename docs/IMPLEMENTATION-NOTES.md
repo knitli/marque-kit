@@ -96,6 +96,8 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 - **Refused corrections.** The engine decides what counts as refused; the kit only tells it what happened. `written` lists each correction the kit put in since the last review, so text that is put back reads as undone. A correction the person took back is left out, because its text is already the old one. The authority block is left out too: it is an answer, not a correction of a marking. `kept` lists the corrections kept as written, and `offer_again` the ones where that was taken back. Both need the engine's rows first, for the place of each one, so `review()` asks once more when there is something new to say.
 - A row the person refused builds the same card as before, from `offered`, so the correction and its choices are never lost. Only `sure` leaves it out.
 - When the engine gives no corrections (`withheld`), its reply has no `decisions`. The review then hands back the string it was given, so nothing is forgotten.
+- **A blank Classified By line gets one card.** The engine lists the line as missing and also offers to fill it. The correction holds the document until it is written, so the authority block card leaves that line out. The place to fill is empty, as it is for a missing banner line, so the correction never claims a finding: it would take the missing banner's.
+- **An overall classification line is kept the way a banner line is.** The engine says how wrong the line is: a warning means only the level is too high, and an error means more. Only a warning can be kept.
 - A banner line or authority block Marque added belongs to the document once written. Only a correction goes back.
 - A filled authority block is written once every line has a value. A block Marque didn't write, or that someone edited since, is left alone.
 - **Reasons for classification come from the engine.** When the whole block is missing, `review()` asks `vocabulary` for `{"list":"reasons"}` once per engine and gives the Reason field its `choices`. The kit holds no copy of the list. A build without the call, or one that refuses it or answers with something else, gets the older card: no Reason field, and a sentence that says to write the block by hand.
@@ -106,7 +108,7 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 `ReviewSession` keeps the turns in order so a slow answer never lands on newer text and an act never lands on text it was not about.
 
 - Every turn writes. An act that lands during a turn is written by the next turn, whichever call starts it.
-- Before writing, the session checks that the document and the settings haven't moved since the review. If they have, it finds the same cards again first, and looks once more.
+- Before writing, the session checks that the document, the settings and the person haven't moved since the review. If they have, it finds the same cards again first, and looks once more.
 - Only what the person saw is written. A correction that now says something else is shown to them first.
 - It reads the document again after a write even when nothing went in: a host that tried may have changed it.
 - Edits written but not yet reviewed are kept while the engine is down, and are not written twice.

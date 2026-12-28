@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeAll, expect, test, vi } from 'vite-plus/test';
-import { applyEdits, type EngineCalls } from '@knitli/marque-kit-core/engine';
+import { applyEdits, type EngineCalls, type EnginePerson } from '@knitli/marque-kit-core/engine';
 import { render } from '../../src/marking.ts';
 import { gate } from '../../src/render.ts';
 import { mountReview, type MountedReview, type ReviewOptions } from '../../src/review.ts';
@@ -28,7 +28,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function open(calls: EngineCalls, start: string, options: ReviewOptions = {}) {
+async function open(calls: EngineCalls, start: string, options: ReviewOptions = {}, person?: EnginePerson) {
   const root = document.body.appendChild(document.createElement('div'));
   let text = start;
   const said: unknown[] = [];
@@ -37,6 +37,7 @@ async function open(calls: EngineCalls, start: string, options: ReviewOptions = 
     {
       calls,
       document: { chain_id: 'review', source_id: 'memo', contribution_id: 'body', viewer_id: 'author' },
+      ...(person ? { person } : {}),
       read: () => text,
       write(edits, reviewed) {
         const did = applyEdits(reviewed.text, edits);
@@ -203,6 +204,34 @@ test('a banner line higher than its portions can be kept at the gate, and the ch
   expect(s.seen('.mq-last .mq-q')[0]).toBe('Ready to finalize.');
   expect(s.text()).toMatch(/^TOP SECRET\/\/NOFORN\n/);
   expect(s.live.session.state.log.map((e) => e.act)).toEqual(['kept_as_written', 'kept_as_written']);
+});
+
+test('an overall line higher than the document can be kept at the gate', async () => {
+  const s = await open(
+    await tape('pane-higher-overall'),
+    `Overall Classification: TOP SECRET//NOFORN\n${page('SECRET//NOFORN', '(S//NF) One.')}`,
+  );
+  const line = s.live.pane.view()!.findings.find((f) => f.can_keep_level)!;
+  await s.press(line.id, 'Keep as written');
+  await s.live.finalize();
+  expect(s.seen('.mq-last .mq-q')[0]).toBe('Ready to finalize.');
+  expect(s.text()).toMatch(/^Overall Classification: TOP SECRET\/\/NOFORN\n/);
+});
+
+test('a blank Classified By line shows the ID to write, once', async () => {
+  const s = await open(
+    await tape('pane-classified-by'),
+    page('SECRET//NOFORN', '(S//NF) One.').replace('Classified By: J. Doe, Analyst', 'Classified By:'),
+    {},
+    { classifier_id: 'az123456' },
+  );
+  expect(s.seen('.mq-do button')).toEqual(['Apply the correction Marque is sure of']);
+  s.row(s.live.sure()[0]!).click();
+  expect(
+    s.seen('.mq-row-item, .mq-card, [data-artifact]').filter((w) => w.includes('Write it in the document')),
+  ).toEqual([]);
+  expect(s.seen('.mq-row-detail')[0]).toContain('To addaz123456Apply');
+  expect(s.gate()[0]).toBe('One thing before this can go out.');
 });
 
 test('answering the page question brings the correction that follows from it', async () => {

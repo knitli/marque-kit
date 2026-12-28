@@ -86,10 +86,16 @@ export interface WrittenEdit extends TextEdit {
   was: string;
 }
 
+export interface EnginePerson {
+  classifier_id?: string | null;
+  classification_authority?: string | null;
+}
+
 export interface ReviewRequest {
   text: string;
   document: EngineDocument;
   settings?: EngineSettings;
+  person?: EnginePerson;
   state: State;
   previous?: Review | null;
   written?: readonly WrittenEdit[];
@@ -245,6 +251,8 @@ const attention = (rows: readonly NativeMarkingFinding[]): { needs_person: Needs
 
 const onlyTooHigh = (rows: readonly NativeMarkingFinding[]): boolean =>
   rows.length > 0 && rows.every((r) => r.template === 'above_portions');
+const overallOnlyTooHigh = (r: NativeMarkingFinding): boolean =>
+  r.template === 'overall_differs_from_file' && r.severity === 'warning';
 
 const sentences = (rows: readonly NativeMarkingFinding[]): string =>
   [...new Set(rows.map((r) => r.says.text))].join(' ');
@@ -759,8 +767,10 @@ class Reader {
       linked: readonly NativeLinkedText[] = [],
     ): void => {
       if (busy(s) || becomes.text === this.bytes.slice(s.start, s.end)) return;
+      const fillsBlank = key === 'authority' && s.start === s.end;
       const rows = take((r) => {
         const at = spanOf(r.anchor.span);
+        if (fillsBlank) return false;
         return s.start === s.end
           ? r.template === 'no_banner_at_edge' && this.page(at.start) === this.page(s.start)
           : overlaps(at, s) || within(at, s);
@@ -788,7 +798,7 @@ class Reader {
         },
         outcome: { kind: 'generated', result: { ...becomes, text: becomes.text.trim() } },
         asks: null,
-        ...attention(rows),
+        ...(fillsBlank ? { needs_person: 'optional', blocks: 'finalize' } : attention(rows)),
         ...(onlyTooHigh(rows) ? { can_keep_level: true } : {}),
       });
       this.edits[id] = [
@@ -826,7 +836,15 @@ class Reader {
             l.with,
           );
     for (const e of this.offered.authority)
-      add('authority', spanOf(e.span), { text: e.becomes }, e, 'This is how this line should be written.');
+      add(
+        'authority',
+        spanOf(e.span),
+        { text: e.becomes },
+        e,
+        e.span.start === e.span.end
+          ? 'The Classified By line is blank. This is the ID Marque was given for you.'
+          : 'This is how this line should be written.',
+      );
   }
 
   private plain(r: NativeMarkingFinding): void {
@@ -834,6 +852,7 @@ class Reader {
     const s = this.whole(span);
     const quoted =
       r.lane === 'portion' ||
+      r.template === 'overall_differs_from_file' ||
       (r.lane === 'banner' && this.offered.banners.some((b) => b.lines.some((l) => within(s, spanOf(l.span)))));
     this.findings.push({
       id: this.id(r.template, span),
@@ -844,6 +863,7 @@ class Reader {
       outcome: { kind: r.attention?.outcome === 'covered_by' ? 'covered_by' : 'withheld', result: null },
       asks: null,
       ...attention([r]),
+      ...(overallOnlyTooHigh(r) ? { can_keep_level: true } : {}),
     });
   }
 
@@ -924,8 +944,15 @@ class Reader {
       };
     });
     const cab = missing.find((m) => m.piece === 'authority_block');
-    if (cab?.piece === 'authority_block') out.push(this.authorityBlock(cab.lines, reasons));
+    if (cab?.piece === 'authority_block') {
+      const lines = this.fillsClassifiedBy() ? cab.lines.filter((l) => l !== 'classified_by') : cab.lines;
+      if (lines.length) out.push(this.authorityBlock(lines, reasons));
+    }
     return out;
+  }
+
+  private fillsClassifiedBy(): boolean {
+    return this.marks.some((m) => m.key === 'authority' && m.start === m.end && this.edits[m.id]);
   }
 
   private bannerEdits(id: string, page: number, text: string): TextEdit[] {
@@ -1094,7 +1121,7 @@ function noteChoices({ findings, offers }: Reader, state: State, { kept, offer_a
 }
 
 export async function review(calls: EngineCalls, request: ReviewRequest): Promise<Review> {
-  const { text, document, settings, state } = request;
+  const { text, document, settings, person, state } = request;
   if (hasUnpairedSurrogate(text)) throw new Error('This text is not valid Unicode, so it was not checked.');
   const sent: Answers = { answers: [], us_information: [], sign_offs: [], kept_banners: [], not_markings: [] };
   const answered = new Map<string, FindingView>();
@@ -1112,6 +1139,7 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
       ask: name,
       document,
       ...(settings ? { settings } : {}),
+      ...(person ? { person } : {}),
       ...Object.fromEntries(Object.entries(sent).filter(([, rows]) => rows.length)),
       ...(Object.keys(decisions).length ? { decisions } : {}),
     });
