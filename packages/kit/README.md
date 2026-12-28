@@ -20,6 +20,7 @@ pnpm add @knitli/marque-kit
 |---|---|
 | `@knitli/marque-kit` | `mount()`: the pane wired to the kit's state, the one call most hosts need. Also each component on its own: `card`, `row`, `pane`, `status`, `artifact`, `gate`, `showGate` (the gate drawn in place, keeping focus and what was typed), `derivation`, `receipt`, `noticeCard` (a warning or notice the document needs, or might), and `sourceList(finding, text, otherParts?)` (the source list a native authority block finding generated; when a source is named in another part of the document, `otherParts` maps that part's `contribution_id` to its text, and the call throws if that text is missing); and `rung`, `markClass`, `sections` from core. |
 | `@knitli/marque-kit/review` | `mountReview()`: the pane, the gate and one button for the corrections Marque is sure of, on a live document. You bring the engine and say how the document is read and written. |
+| `@knitli/marque-kit/live` | `mountLive()`: Marque while a person types. Sure corrections go in by themselves, thin lines show what needs a look, and a card at the marking explains it. The pane is optional. |
 | `@knitli/marque-kit/marking` | `render()` a marking as DOM, `settle()` to stack one that wraps, `enhance()` for markings a server wrote with core's `html()`, `unfold()`, `relabel()`; core's pure marking functions, re-exported. |
 | `@knitli/marque-kit/help` | Help in three tiers (`tip`, `explain`, `why`, `passage`), the vocabulary `lookup`, `tips()` for tier-1 help on server markup, and `float()` for popovers. Renders the engine's help text; writes none of its own. |
 | `@knitli/marque-kit/theme` | The theme gate: `check()` measures a root's `--mq-*` tokens against the contrast and size floors (`PAIRS`, `SIZES`); `watch()` re-checks. |
@@ -105,9 +106,47 @@ await live.check();               // and again whenever the text changes
 await live.finalize();            // checks once more, then shows the gate
 ```
 
-For example, `(S//REL TO USA FVEY)` comes back as a card marked "Correction". Nothing is written until the person presses Apply; then `write` gets one edit, `(S//REL TO USA, FVEY)`, and the document is checked again. History is in memory only: a host that has to keep it uses `mount()` and its own workspace. A correction the person undid or kept as written is not applied by `applySure()` again while the pane is open. To remember that longer, save `live.session.decisions` and give it back as `decisions` ([core's README](../core/README.md), "Remember what a person refused"). `demo/live.html` in the repo is a working example.
+For example, `(S//REL TO USA FVEY)` comes back as a card marked "Correction". Nothing is written until the person presses Apply; then `write` gets one edit, `(S//REL TO USA, FVEY)`, and the document is checked again. History is in memory only: a host that has to keep it uses `mount()` and its own workspace. A correction the person undid or kept as written is not applied by `applySure()` again while the pane is open. To remember that longer, save `live.session.decisions` and give it back as `decisions` ([core's README](../core/README.md), "Remember what a person refused").
 
-`mountReview()` returns `{ pane, session, check(), finalize(), sure(), applySure(), destroy() }`. `sure()` lists the ids of corrections Marque is sure of that nobody has settled; `applySure()` applies them as pressing Apply on each would. `onReview(review, error?)` runs after each review is on screen, or after one failed.
+`mountReview()` returns `{ pane, session, check(), finalize(), sure(), applySure(ids?), edit(), destroy() }`. `sure()` lists the ids of corrections Marque is sure of that nobody has settled; `applySure()` applies them as pressing Apply on each would, or only the ones you name. `edit()` goes back from the gate to writing. A citation opens the page of the manual it names when the engine has the `vocabulary` call. `overlays` names an element to open it in when the pane is not on the page. `onReview(review, error?)` runs after each review is on screen, or after one failed.
+
+## Check while a person types
+
+`mountLive()` puts everything at the cursor. It needs a surface: an adapter that reads, writes and draws on the host's own text. For text boxes on a web page, use [`@knitli/marque-kit-web`](../web/README.md):
+
+```js
+import { mountLive } from '@knitli/marque-kit/live';
+import { textBoxes } from '@knitli/marque-kit-web';
+
+const live = mountLive(
+  { calls: engine, document: { chain_id, source_id, contribution_id, viewer_id } },
+  { surface: textBoxes(el, { boxes: () => [...el.querySelectorAll('textarea')] }) },
+);
+await live.check();
+```
+
+What a person sees:
+
+| They do this | This happens |
+|---|---|
+| Type `(S//REL TO USA GBR` | A lavender dashed line: not final. Marque changes nothing yet. |
+| Type `)` | The text becomes `(S//REL TO USA, GBR)`, with a thin line under it. |
+| Type `(S//REL TO USA, ` and move on | A gold double line. The card asks which country is missing. |
+| Type `(//DEU please S)` | A thin dotted line, quieter than the others: this looks like a marking, but Marque didn't read it as one. It never holds the document. |
+| Point at a marking or its paragraph, or rest the cursor in the marking for 2 seconds | A card says what the marking is, what changed and why, what each part means, and lets them search the help. |
+| Keep typing, or move away | The card goes away by itself. |
+
+From the keyboard, Alt and the down arrow opens the card, Tab goes into it, Escape puts it away, and F8 goes to the next thing that needs an answer. Opening a card from the cursor is announced, and so is every correction.
+
+- Only a correction that replaces text goes in while the person writes. A new banner line, a lower banner and an authority block wait for `finalize()`.
+- `pane` takes an element for the pane. Without one, `finalize()` opens the gate in a window. If a check fails and there is no pane, a small notice on the page says so, with **Try again**. It goes away after the next check that works.
+- `readOnly: true` checks and explains, and never writes, not even at finalize.
+- `pause(true)` holds every correction, and `step()` makes the next one. They are for demonstrations.
+- `times` changes how long each wait is, in milliseconds; `LIVE_TIMES` has the shipped ones.
+- `mountLive()` returns `{ review, paused, waiting, check(), finalize(), next(), pause(on), step(), destroy() }`. `review` is what `mountReview()` returns.
+- An engine that says `(S//NF/REL TO USA, GBR)` has another possible reading gets it on the card, as "Use this instead". An older engine doesn't send it, and the card leaves it out.
+
+`demo/live.html` in the repo is a working example.
 
 ## Reference
 

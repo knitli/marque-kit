@@ -10,7 +10,7 @@ import { engine } from './tools/engine/vite.ts';
 const config: UserConfig = defineConfig({
   plugins: [engine()],
   resolve: { conditions: ['source', ...defaultClientConditions] },
-  test: { projects: ['packages/kit'] },
+  test: { projects: ['packages/kit', 'packages/web'] },
   fmt: {
     ignorePatterns: [
       '**/dist/**',

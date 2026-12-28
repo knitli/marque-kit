@@ -2,9 +2,8 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { applyEdits } from '../packages/core/src/engine.ts';
-import type { Subject } from '../packages/core/src/types.ts';
-import { mountReview } from '../packages/kit/src/review.ts';
+import { mountLive } from '../packages/kit/src/live.ts';
+import { textBoxes } from '../packages/web/src/index.ts';
 import memo from '../fixtures/memo.txt?raw';
 import { openEngine } from '../tools/engine/open.ts';
 
@@ -30,10 +29,6 @@ const SAMPLES: Record<string, string> = {
 const $ = <T extends HTMLElement>(id: string): T => document.querySelector<T>(`#${id}`)!;
 const sheets = $('sheets');
 const boxes = (): HTMLTextAreaElement[] => [...sheets.querySelectorAll('textarea')];
-const text = (): string =>
-  boxes()
-    .map((b) => b.value)
-    .join('\f');
 const fit = (b: HTMLTextAreaElement): void => {
   b.style.height = 'auto';
   b.style.height = `${b.scrollHeight + 2}px`;
@@ -48,12 +43,9 @@ function show(next: string): void {
     box.spellcheck = false;
     label.htmlFor = box.id;
     label.textContent = `Page ${boxes().length + 1}`;
-    box.addEventListener('input', () => {
-      fit(box);
-      clearTimeout(soon);
-      soon = window.setTimeout(() => void live.check(), 400);
-    });
+    box.addEventListener('input', () => fit(box));
     const sheet = document.createElement('div');
+    sheet.dataset.mqTheme = 'light';
     sheet.append(label, box);
     sheets.append(sheet);
   }
@@ -62,43 +54,30 @@ function show(next: string): void {
     fit(b);
   });
 }
-let soon = 0;
-
-function jump(f: Subject): void {
-  const span = f.anchor?.span;
-  if (!span) return;
-  const before = new TextDecoder().decode(new TextEncoder().encode(text()).subarray(0, span[0]));
-  const words = new TextDecoder().decode(new TextEncoder().encode(text()).subarray(...span));
-  const box = boxes()[before.split('\f').length - 1];
-  const at = before.length - (before.lastIndexOf('\f') + 1);
-  box?.setSelectionRange(at, at + words.length);
-  box?.scrollIntoView({ block: 'nearest' });
-}
-
 const engine = await openEngine();
 const missing = async (): Promise<string> => {
   throw new Error('This page was served without Marque’s browser build. See tools/engine/README.md.');
 };
-const live = mountReview(
-  $('pane'),
+const live = mountLive(
   {
     calls: engine ?? { check: missing, proposals: missing },
     document: { chain_id: 'demo', source_id: 'document', contribution_id: 'body', viewer_id: 'author' },
-    read: text,
-    write(edits, reviewed) {
-      const did = applyEdits(reviewed.text, edits);
-      show(did.text);
-      return did.written;
-    },
   },
   {
-    onJump: jump,
+    surface: textBoxes(sheets, { boxes, resized: fit }),
     onReview(_, error) {
       if (error) console.error(error);
     },
   },
 );
 
+const presenter = $<HTMLButtonElement>('pause');
+presenter.addEventListener('click', () => {
+  void live.pause(!live.paused);
+  presenter.setAttribute('aria-pressed', String(live.paused));
+  $('step').hidden = !live.paused;
+});
+$('step').addEventListener('click', () => void live.step());
 $('finalize').addEventListener('click', () => void live.finalize());
 $('theme').addEventListener('change', ({ target }) => {
   const { value } = target as HTMLSelectElement;

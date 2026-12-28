@@ -13,7 +13,7 @@ const config: UserConfig = defineConfig({
     environment: 'happy-dom',
   },
   pack: {
-    entry: ['src/render.ts', 'src/review.ts', 'src/marking.ts', 'src/help.ts', 'src/theme.ts'],
+    entry: ['src/render.ts', 'src/review.ts', 'src/live.ts', 'src/marking.ts', 'src/help.ts', 'src/theme.ts'],
     format: ['esm'],
     platform: 'browser',
     target: 'es2023',

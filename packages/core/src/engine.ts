@@ -26,6 +26,7 @@ import {
   type NativeUsInformationAnswer,
 } from './native-wire.ts';
 import {
+  answersCountry,
   canon,
   canWriteMarking,
   latestFields,
@@ -34,6 +35,7 @@ import {
   view,
   writeConfirmationToken,
   writeToken,
+  isCountryList,
   keptHigherBanner,
 } from './state.ts';
 import type {
@@ -123,6 +125,7 @@ export interface Review {
   linted: number;
   edits: Record<string, TextEdit[]>;
   places: Record<string, Span[]>;
+  markings: Span[];
   cab: CabPlace;
   sure: string[];
   marks: Mark[];
@@ -237,6 +240,11 @@ function moves(from: Bytes, to: Bytes, written: readonly WrittenEdit[]): (s: Spa
     return same && later && shift ? null : (same ?? later);
   };
 }
+
+export function followed(from: string, to: string): (s: Span) => Span | null {
+  return from === to ? (s) => s : moves(new Bytes(from), new Bytes(to), []);
+}
+
 const breaks = (byte: number): boolean => byte === 0x0a || byte === 0x0c || byte === 0x0d;
 
 const NEEDS: readonly NeedsPerson[] = ['none', 'optional', 'required'];
@@ -287,6 +295,17 @@ const LIST_LEAD = /^(?:\(?\d{1,3}[.)]|[-*•])[ \t]+/;
 const PORTION: AskField = { type: 'marking', format: 'portion', hint: '(S//NF)' };
 const BANNER: AskField = { type: 'marking', format: 'banner', hint: 'SECRET//NOFORN' };
 const reading = (text: string, asserts: Asserts): Reading => ({ reading: text, asserts: { ...asserts } });
+const insteadOf = (rows: readonly NativeMarkingFinding[], label: string): Reading[] => {
+  const text = rows.map((r) => r.facts.instead).find((t) => typeof t === 'string');
+  return text === undefined ? [] : [{ reading: label, result: { text } }];
+};
+const lacksCountry = (rows: readonly NativeMarkingFinding[]): boolean =>
+  rows.some((r) => r.facts.missing === 'country');
+const COUNTRY: AskField = { type: 'marking', format: 'country', hint: 'GBR' };
+const MISSING_COUNTRY = {
+  text: 'Which country is missing?',
+  says: 'This list ends with a comma, so a country code may be missing after it. Type the code, or take the comma out.',
+};
 const LEAVE_IT = reading('I checked it. Leave it as it is written.', { says: 'sign_off' });
 
 const CAB_LABEL: Record<NativeAuthorityLine, string> = {
@@ -426,6 +445,7 @@ class Reader {
   readonly edits: Record<string, TextEdit[]> = {};
   readonly sure: string[] = [];
   readonly offers = new Map<string, Offer>();
+  readonly others: Record<string, Span[]> = {};
   next: number;
   private readonly taken = new Set<string>();
   private readonly grouped = new Set<NativeMarkingFinding>();
@@ -665,10 +685,10 @@ class Reader {
       whole,
       {
         kind: 'sign_off',
-        text: 'What should this marking say?',
-        says: said([r]),
-        options: [LEAVE_IT],
-        field: PORTION,
+        text: lacksCountry([r]) ? MISSING_COUNTRY.text : 'What should this marking say?',
+        says: lacksCountry([r]) ? said([r], MISSING_COUNTRY.says) : said([r]),
+        options: [...insteadOf([r], lacksCountry([r]) ? 'Take the comma out.' : 'Write it this way.'), LEAVE_IT],
+        field: lacksCountry([r]) ? COUNTRY : PORTION,
       },
       this.unreadAttention(),
     ).rows.set('row', r);
@@ -685,11 +705,12 @@ class Reader {
       s,
       {
         kind: 'portion_marking',
-        text: 'What should this marking say?',
+        text: lacksCountry(rows) ? MISSING_COUNTRY.text : 'What should this marking say?',
         says: said(
           rows,
           [
-            sentences(rows) || 'This marking is not written correctly, and Marque can only guess what it should say.',
+            (lacksCountry(rows) ? MISSING_COUNTRY.says : sentences(rows)) ||
+              'This marking is not written correctly, and Marque can only guess what it should say.',
             ...refusedBefore(repair),
           ].join(' '),
         ),
@@ -697,7 +718,7 @@ class Reader {
           ...choices.map((text) => ({ reading: 'Write it this way.', result: { text } })),
           ...(unread.length ? [LEAVE_IT] : []),
         ],
-        field: this.fieldAt(s),
+        field: lacksCountry(rows) ? COUNTRY : this.fieldAt(s),
       },
       unread.length ? this.unreadAttention() : { ...attention(rows), needs_person: 'required' },
     );
@@ -779,6 +800,7 @@ class Reader {
       });
       const id = this.id(key, s);
       const lost = key === 'authority' && asOffered(row) !== 'sure';
+      const other = insteadOf(rows, 'Use this instead');
       this.findings.push({
         id,
         rule: { scheme: 'capco', predicate: rows[0]?.template ?? key },
@@ -798,7 +820,11 @@ class Reader {
           ].join(' '),
           template: rows[0]?.template ?? key,
         },
-        outcome: { kind: 'generated', result: { ...becomes, text: becomes.text.trim() } },
+        outcome: {
+          kind: 'generated',
+          result: { ...becomes, text: becomes.text.trim() },
+          ...(other.length ? { readings: other } : {}),
+        },
         asks: null,
         ...(fillsBlank ? { needs_person: 'optional', blocks: 'finalize' } : attention(rows)),
         ...(onlyTooHigh(rows) ? { can_keep_level: true } : {}),
@@ -807,6 +833,7 @@ class Reader {
         { id, ...s, text: becomes.text },
         ...linked.map((w) => ({ id, ...spanOf(w.span), text: w.becomes })),
       ];
+      if (other.length) this.others[id] = [s];
       this.offers.set(id, { start: s.start, adds_line: key === 'edge', refused: row.change === 'none' });
       if (row.change === 'sure') this.sure.push(id);
     };
@@ -902,6 +929,18 @@ class Reader {
           ? 'Your settings turn off one finding in this document. It is not shown here.'
           : `Your settings turn off ${turned_off} findings in this document. They are not shown here.`,
       );
+  }
+
+  markings(): Span[] {
+    const all = [
+      ...this.offered.portions,
+      ...this.offered.repairs,
+      ...this.offered.banners.flatMap((b) => b.lines),
+      ...this.offered.authority,
+    ].map((x) => spanOf(x.span));
+    return all
+      .filter((s, i) => s.start < s.end && all.findIndex((o) => samePlace(o, s)) === i)
+      .toSorted((a, b) => a.start - b.start);
   }
 
   private doubtfulText(): void {
@@ -1294,7 +1333,8 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
       : [],
     linted: taken,
     edits: reader.edits,
-    places: Object.fromEntries([...reader.questions].map(([id, q]) => [id, q.places])),
+    places: { ...Object.fromEntries([...reader.questions].map(([id, q]) => [id, q.places])), ...reader.others },
+    markings: reader.markings(),
     cab: reader.cab(),
     sure: reader.sure,
     marks: [...marks.values()],
@@ -1336,6 +1376,15 @@ function answer(sent: Answers, q: Question, asserts: Asserts | undefined, docume
   }
 }
 
+function withCountry(f: FindingView | undefined, free: string): string | undefined {
+  const written = f?.marking?.as_written?.text;
+  if (f?.asks?.field?.format !== 'country' || !written) return free;
+  if (!answersCountry(free, written)) return undefined;
+  if (!isCountryList(free)) return free;
+  const codes = free.toUpperCase().split(/[ ,]+/).join(', ');
+  return written.replace(/,\s*(?=\)|\/\/|$)/, `, ${codes}`);
+}
+
 export function editsFor(reviewed: Review, state: State): TextEdit[] {
   const out: TextEdit[] = [];
   const since = state.log.slice(reviewed.linted);
@@ -1370,10 +1419,12 @@ export function editsFor(reviewed: Review, state: State): TextEdit[] {
     }
     const f = reviewed.doc.findings.find((x) => x.id === id);
     const typed =
-      e.value.free ?? (canWriteMarking(e.value.reading?.result) ? e.value.reading?.result?.text : undefined);
-    if (f && typed)
+      (e.value.free ? withCountry(f, e.value.free) : undefined) ??
+      (canWriteMarking(e.value.reading?.result) ? e.value.reading?.result?.text : undefined);
+    const put = f ? undefined : reviewed.written.filter((w) => w.id === id);
+    if (typed && (f || put?.length === 1))
       out.push(
-        ...(reviewed.places[id] ?? []).map((s) => ({
+        ...(reviewed.places[id] ?? put ?? []).map((s) => ({
           id,
           ...s,
           text: s.start === s.end ? `${typed} ` : typed,

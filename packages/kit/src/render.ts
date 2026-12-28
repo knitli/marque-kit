@@ -28,6 +28,7 @@ import {
   docView,
   decision,
   answered,
+  answersCountry,
   canon,
   sameBasis,
   sameOperativeBasis,
@@ -304,12 +305,18 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
       a.field?.format ?? ''
     ] || /^\(?[A-Z0-9/ ,_-]+\)?$/;
   const commit = () => {
-    if (chosen?.free && a.field?.type === 'marking' && !(shape.test(chosen.free) && /[A-Z]/.test(chosen.free))) {
+    const typed = chosen?.free;
+    const country = a.field?.format === 'country';
+    const fits = (t: string): boolean =>
+      country ? answersCountry(t, f.marking?.as_written?.text ?? '') : shape.test(t) && /[A-Z]/.test(t);
+    if (typed && a.field?.type === 'marking' && !fits(typed)) {
       fld.classList.add('bad');
       err.textContent =
         a.field?.format === 'portion'
           ? 'That isn’t a portion marking. Type it in capitals, in parentheses, as it should appear.'
-          : 'That isn’t a marking. Type it in capitals, as it should appear.';
+          : country
+            ? 'Type the country’s three-letter code, such as GBR, or the whole marking.'
+            : 'That isn’t a marking. Type it in capitals, as it should appear.';
       free.focus();
       return;
     }
@@ -357,7 +364,12 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
   form.append(fs);
 
   const fld = el('div', 'mq-field');
-  const type = a.field?.type === 'marking' ? 'ype the marking' : 'ype your answer';
+  const type =
+    a.field?.format === 'country'
+      ? 'ype the country code'
+      : a.field?.type === 'marking'
+        ? 'ype the marking'
+        : 'ype your answer';
   const lab = el('label', null, Array.isArray(a.options) && !a.options.length ? `T${type}` : `Or t${type}`);
   lab.htmlFor = `${name}-free`;
   const free = el('input', 'mono');
@@ -475,7 +487,7 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
 
   if (
     canWriteDocument(host) &&
-    f.outcome?.kind === 'chosen_over' &&
+    (f.outcome?.kind === 'chosen_over' || f.outcome?.kind === 'generated') &&
     f.outcome.readings?.length &&
     !f.overridden &&
     !answered(f)

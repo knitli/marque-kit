@@ -103,6 +103,14 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 - **Reasons for classification come from the engine.** When the whole block is missing, `review()` asks `vocabulary` for `{"list":"reasons"}` once per engine and gives the Reason field its `choices`. The kit holds no copy of the list. A build without the call, or one that refuses it or answers with something else, gets the older card: no Reason field, and a sentence that says to write the block by hand.
 - Derived From and Reason stand in for each other (`instead_of`). The later answer counts and clears the earlier one, so a block never gets both.
 
+- **The country a list lacks.** A list that ends in a comma, such as `(S//REL TO USA, )`, asks for the country alone. `GBR` goes after the comma; a whole marking typed there is written as it stands.
+- **The other marking the author wrote.** The engine sends it as `instead`. It stays on the card after the correction is in, so choosing it then writes over what Marque wrote.
+
+## packages/core/src/cursor.ts
+
+- **Leaving a marking alone while it is typed is the kit's job.** The engine isn't told where the cursor is: the same text must always get the same answer. The kit keeps the last answers and asks again when the marking is closed or the cursor leaves it.
+- A parenthesis starts a marking only at the start of a paragraph, after its number, or once it holds `//`. So `(known as the North Desk` in a sentence draws nothing.
+
 ## packages/core/src/session.ts
 
 `ReviewSession` keeps the turns in order so a slow answer never lands on newer text and an act never lands on text it was not about.
@@ -122,6 +130,17 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 ## packages/core/src/notices.ts
 
 `noticeString()` keeps a blank in parentheses. The engine reads a blank left in the document as missing, so the notice stays open until a person fills it.
+
+## packages/kit/src/live.ts
+
+- **What goes in by itself.** Only a sure correction that replaces text. Text that appears where the person is writing would move their words, so new lines wait for finalize. A banner line that is too high is not sure either.
+- **Five rounds.** One correction can lead to another, such as a portion and then its banner line. After five rounds without typing Live stops, so two corrections can never chase each other.
+- **A correction put back stays back.** The act is in the log and the engine is told, so it comes back as something the person can do, not as something Marque does.
+- **The card never traps anyone.** It closes on typing, on leaving, and on Escape. After Escape it stays away until the cursor goes to another marking. Tab from its last control goes back to the text.
+- **No line under a missing portion mark in the paragraph being written.** The person may be about to type it.
+- The gate opens in a window only when there is no pane, and typing closes it: the text changed, so its answer no longer stands.
+- **A failed check is said out loud.** Lines go away when a check fails, and text with no lines looks finished. The pane says so where there is one; without one, the notice does.
+- `--mq-draft-ink` has only the 3:1 line floor. No words are written in it.
 
 ## packages/kit/src/render.ts
 

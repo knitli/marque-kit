@@ -55,6 +55,16 @@
       "types": "./dist/engine.d.ts",
       "default": "./dist/engine.js"
     },
+    "./cursor": {
+      "source": "./src/cursor.ts",
+      "types": "./dist/cursor.d.ts",
+      "default": "./dist/cursor.js"
+    },
+    "./lookup": {
+      "source": "./src/lookup.ts",
+      "types": "./dist/lookup.d.ts",
+      "default": "./dist/lookup.js"
+    },
     "./session": {
       "source": "./src/session.ts",
       "types": "./dist/session.d.ts",
