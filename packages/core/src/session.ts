@@ -8,6 +8,7 @@ import {
   review,
   type EngineCalls,
   type EngineDocument,
+  type EnginePerson,
   type EngineSettings,
   type Review,
   type TextEdit,
@@ -20,13 +21,15 @@ export interface ReviewHost {
   calls: EngineCalls;
   document: Omit<EngineDocument, 'revision_id'>;
   settings?: EngineSettings;
+  person?: EnginePerson;
   decisions?: string | null;
   read(): string | Promise<string>;
   write(edits: TextEdit[], reviewed: Review): WrittenEdit[] | Promise<WrittenEdit[]>;
   show(engine: EngineState, reviewed: Review | null, error?: unknown): void;
 }
 
-const sent = (settings: EngineSettings | undefined): string => canon(settings ?? {});
+const sent = (settings: EngineSettings | undefined, person: EnginePerson | undefined): string =>
+  canon({ settings: settings ?? {}, person: person ?? {} });
 
 const same = (a: readonly TextEdit[] = [], b: readonly TextEdit[] = []): boolean =>
   a.length === b.length && a.every((e, i) => e.text === b[i]?.text);
@@ -35,6 +38,7 @@ export class ReviewSession {
   state: State = empty();
   review: Review | null = null;
   settings: EngineSettings | undefined;
+  person: EnginePerson | undefined;
   decisions: string | null;
   private under = '';
   private readonly host: ReviewHost;
@@ -46,6 +50,7 @@ export class ReviewSession {
   constructor(host: ReviewHost) {
     this.host = host;
     this.settings = host.settings;
+    this.person = host.person;
     this.decisions = host.decisions ?? null;
   }
 
@@ -90,7 +95,11 @@ export class ReviewSession {
   }
 
   private isAbout(reviewed: Review | null, text: string): reviewed is Review {
-    return text === reviewed?.text && sent(this.settings) === this.under && this.decisions === reviewed.decisions;
+    return (
+      text === reviewed?.text &&
+      sent(this.settings, this.person) === this.under &&
+      this.decisions === reviewed.decisions
+    );
   }
 
   private next(turn: () => Promise<unknown>): Promise<void> {
@@ -107,14 +116,17 @@ export class ReviewSession {
 
   private async ask(text: string, linted: number): Promise<Review> {
     const { calls, document } = this.host;
-    const under = sent(this.settings);
-    const settings = this.settings && (JSON.parse(under) as EngineSettings);
+    const under = sent(this.settings, this.person);
+    const asked = JSON.parse(under) as { settings: EngineSettings; person: EnginePerson };
+    const settings = this.settings && asked.settings;
+    const person = this.person && asked.person;
     if (text !== this.review?.text || under !== this.under) this.revision++;
     const { decisions } = this;
     this.review = await review(calls, {
       text,
       document: { ...document, revision_id: String(this.revision) },
       ...(settings ? { settings } : {}),
+      ...(person ? { person } : {}),
       state: this.state,
       previous: this.review,
       written: this.put,

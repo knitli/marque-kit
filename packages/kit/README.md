@@ -93,6 +93,7 @@ import { mountReview } from '@knitli/marque-kit/review';
 const live = mountReview(el, {
   calls,                          // { check, proposals, vocabulary }: the browser build, or a worker that runs it
   document: { chain_id, source_id, contribution_id, viewer_id },
+  person: { classifier_id: 'az123456' },  // optional: offered on a blank Classified By line
   read: () => text,
   write: (edits, reviewed) => {
     const did = applyEdits(reviewed.text, edits);

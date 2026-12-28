@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { applyEdits, type EngineCalls, type EngineSettings, type Review } from '../src/engine.ts';
+import { applyEdits, type EngineCalls, type EnginePerson, type EngineSettings, type Review } from '../src/engine.ts';
 import { ReviewSession } from '../src/session.ts';
 import { docView, effectiveReady, snapshot } from '../src/state.ts';
 import type { Act, ActValue, Doc, FindingView } from '../src/types.ts';
@@ -87,13 +87,20 @@ export class Session {
   text: string;
   engine: unknown;
   private readonly turns: ReviewSession;
-  private constructor(calls: EngineCalls, text: string, settings?: EngineSettings, decisions?: string | null) {
+  private constructor(
+    calls: EngineCalls,
+    text: string,
+    settings?: EngineSettings,
+    decisions?: string | null,
+    person?: EnginePerson,
+  ) {
     this.text = text;
     this.turns = new ReviewSession({
       calls,
       document: { chain_id: 'review', source_id: 'memo', contribution_id: 'body', viewer_id: 'author' },
       ...(settings ? { settings } : {}),
       ...(decisions ? { decisions } : {}),
+      ...(person ? { person } : {}),
       read: () => this.text,
       write: (edits, reviewed) => {
         const { text: next, written } = applyEdits(reviewed.text, edits);
@@ -110,8 +117,9 @@ export class Session {
     text: string,
     settings?: EngineSettings,
     decisions?: string | null,
+    person?: EnginePerson,
   ): Promise<Session> {
-    const s = new Session(calls, text, settings, decisions);
+    const s = new Session(calls, text, settings, decisions, person);
     await s.turns.check();
     return s.settled();
   }
