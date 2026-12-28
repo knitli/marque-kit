@@ -27,14 +27,14 @@ With Marque's browser build beside it (see [tools/engine](../../tools/engine/REA
 
 ### At the marking
 
-Word lets an add-in underline part of a paragraph (WordApi 1.7) and show a pop-up there with up to three choices (WordApi 1.8). Both need Microsoft 365. An older Word gets the corrections and the pane, without underlines.
+Word lets an add-in underline part of a paragraph and show a pop-up there with up to three choices. The pop-up needs WordApi 1.8, which needs Microsoft 365. An older Word gets the corrections and the pane, without underlines. That includes WordApi 1.7, which has underlines and no pop-up: there, only the color would say what an underline means.
 
 | Underline | It means | The pop-up offers |
 |---|---|---|
 | Berry | Marque needs you, or a portion mark is missing | The readings to pick from, if there are any |
 | Blue | You can change this, or this may be a marking | The other readings |
 | Green | Marque changed this | What it said before, which puts it back, and any other reading |
-| Lavender | Still being typed, not final | No pop-up |
+| Lavender | Still being typed, not final | Nothing to pick. It says the marking isn't final yet |
 
 Word has five colors, and no gold and no neutral one. So berry stands in for gold, and green for the thin neutral line (MD-0002). The pop-up's title says the same thing in words. Dismissing a pop-up decides nothing: the finding stays in the pane, and the underline comes back when the paragraph changes.
 
@@ -70,7 +70,7 @@ Each of these broke, or would break, a read or a write. Keep them when you chang
 - Word gives a page break inside a section as a break character. The pane reads one section as one page, so that break reads as a space. Empty paragraphs in a header or footer are left out of the text Marque reads.
 - Word drops the empty paragraphs it is given when text is inserted, such as the memo's blank lines. The sample memo and the open document are matched on their non-empty paragraphs.
 - Word can't compare ranges in different parts of the document, so cursor-follow works in the body only. A cursor in a header or footer opens no card.
-- Word says the selection moved on every keystroke. The pane waits for a pause before it looks, and corrects nothing until it has. It speaks a status line again only when it changes, so a screen reader isn't told the same thing after every check.
+- Word says the selection moved on every keystroke. The pane waits for a pause before it looks, and corrects nothing until it has. The same goes for the moment the pane opens, before it knows where the cursor is. It speaks a status line again only when it changes, so a screen reader isn't told the same thing after every check.
 - `manifest.xml` asks for WordApi 1.3: cursor-follow and jump use `Range.compareLocationWith` and `getRange('Start')`. Office.js loads from Microsoft's CDN, as every add-in loads it; it isn't bundled.
 - Office loads a task pane over HTTPS only, and only from the origin `manifest.xml` names (`https://localhost:3000` in development).
 
@@ -90,7 +90,7 @@ No test here runs Word. After a change to `word-host.ts`, check these in the des
 5. Click a row, and the marking is selected. Click in paragraph 5, and its card opens.
 6. In a document with two sections whose headers are linked, apply a missing banner. The line appears once in each header, not twice. Then make the second section unclassified, so the two need different lines: nothing is written, and the pane says the sections share a header.
 7. Turn on Track Changes and apply a correction. The pane says there are tracked changes.
-8. Turn Track Changes off. Type `(S//NF/REL TO USA, GBR) Test.` in a new paragraph, slowly. The marking gets a lavender underline while it is open. After the `)` it becomes `(S//NF)`, the underline turns green, and the cursor stays where you were typing.
+8. Turn Track Changes off. Type `(S//NF/REL TO USA, GBR) Test.` in a new paragraph, slowly. The marking gets a lavender underline while it is open, and its pop-up says it isn't final yet. After the `)` it becomes `(S//NF)`, the underline turns green, and the cursor stays where you were typing.
 9. Point at that marking. Word's pop-up says Marque changed it. Pick `(S//NF/REL TO USA, GBR)`: the text goes back once, not twice, and stays back. Microsoft's documents don't say whether Word writes the picked text itself. The code writes it, and checks the document again first in case Word already has.
 10. Type `(S//REL TO USA, ) Test.` and move away. The underline is berry. See whether the pop-up opens when it has no choices to offer.
 11. Close the pane, then save and open the document again. No underline is left.

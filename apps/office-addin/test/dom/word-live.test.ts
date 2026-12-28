@@ -124,13 +124,43 @@ test('with Track Changes on nothing is corrected by itself, and the pane says wh
   expect(word.underlined().map(([color]) => color)).toEqual(['Blue']);
 });
 
-test('an older Word gets the corrections without underlines, and one in between has no pop-up', async () => {
-  const old = await open(TWO, { versions: 6 });
-  expect(old.word.text('body')[1]).toBe('(S//NF) Two.');
-  expect(old.word.underlined()).toEqual([]);
-  up!.destroy();
-  const between = await open(TWO, { versions: 7 });
-  expect([...between.word.annotations.values()].map((a) => a.critique.popupOptions)).toEqual([undefined]);
+test('a Word without pop-ups gets the corrections and no underline, since only its color could say what it means', async () => {
+  const { word } = await open(TWO, { versions: 7 });
+  expect(word.text('body')[1]).toBe('(S//NF) Two.');
+  expect(word.underlined()).toEqual([]);
+});
+
+test('opened with the cursor where Marque can’t follow, it corrects nothing until the cursor is back', async () => {
+  const { word, quiet } = await open(TWO, { cursor: -1 });
+  expect(word.text('body')[1]).toBe('(S//NF/REL TO USA, GBR) Two.');
+  word.move(0);
+  await rest(PAUSE);
+  await quiet();
+  expect(word.text('body')[1]).toBe('(S//NF) Two.');
+});
+
+test('opened with the cursor inside a marking, it leaves that marking alone until the cursor moves away', async () => {
+  const { word, quiet } = await open(TWO, { cursor: 1, into: 8 });
+  expect(word.text('body')[1]).toBe('(S//NF/REL TO USA, GBR) Two.');
+  expect(word.underlined()).toEqual([['Lavender', '(S//NF/REL TO USA, GBR)', []]]);
+  word.move(0);
+  await rest(PAUSE);
+  await quiet();
+  expect(word.text('body')[1]).toBe('(S//NF) Two.');
+});
+
+test('a copy of a paragraph put above it gets its own underline, and each one acts on its own paragraph', async () => {
+  const { word, quiet } = await open(TWO, { trackingMode: 'TrackAll' });
+  const [, two] = word.sections[0]!.body;
+  const copy = { text: two!.text };
+  word.sections[0]!.body.splice(1, 0, copy);
+  await quiet();
+  expect([...word.annotations.values()].map((a) => a.on)).toEqual(expect.arrayContaining([copy, two]));
+  expect(new Set([...word.annotations.values()].map((a) => a.on)).size).toBe(2);
+  const [id] = [...word.annotations].find(([, a]) => a.on === two)!;
+  word.choose('(S//NF)', 'Accept', id);
+  await quiet();
+  expect(word.text('body').slice(1, 3)).toEqual(['(S//NF/REL TO USA, GBR) Two.', '(S//NF) Two.']);
 });
 
 test('closing the pane takes the underlines out', async () => {
@@ -145,7 +175,7 @@ test('every text a pop-up names is in the manifest, within Office’s limits', (
   const texts = new Map(
     [...manifest.matchAll(/<bt:String id="([^"]+)" DefaultValue="([^"]+)"/g)].map((m) => [m[1]!, m[2]!]),
   );
-  for (const kind of ['needs_you', 'missing', 'can_change', 'changed', 'unsure']) {
+  for (const kind of ['needs_you', 'missing', 'can_change', 'changed', 'unsure', 'unfinished']) {
     expect(texts.get(`Marque.Popup.${kind}`)?.length).toBeLessThanOrEqual(125);
     expect(texts.get(`Marque.Popup.${kind}.says`)?.length).toBeLessThanOrEqual(250);
   }

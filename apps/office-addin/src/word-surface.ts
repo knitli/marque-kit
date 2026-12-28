@@ -7,7 +7,6 @@
 import type { DrawnLine, Line as Drawn, MarkSurface, Offer } from '@knitli/marque-kit-core/cursor';
 import { indexOf, made, plan, spot, textOf, type Line, type Part } from './document.ts';
 import {
-  canPopUp,
   canUnderline,
   clearUnderlines,
   cursorWord,
@@ -23,13 +22,13 @@ import {
 
 const PAUSE = 400;
 const MOST_CHOICES = 3;
-const LOOKS: Record<Drawn, { color: Underline['color']; popup?: Popup }> = {
+const LOOKS: Record<Drawn, { color: Underline['color']; popup: Popup }> = {
   'must-act': { color: 'Berry', popup: 'needs_you' },
   absent: { color: 'Berry', popup: 'missing' },
   'can-act': { color: 'Blue', popup: 'can_change' },
   unsure: { color: 'Blue', popup: 'unsure' },
   changed: { color: 'Green', popup: 'changed' },
-  unfinished: { color: 'Lavender' },
+  unfinished: { color: 'Lavender', popup: 'unfinished' },
 };
 
 const says = (popup: Popup, choices: number): string => {
@@ -66,14 +65,10 @@ export function wordSurface(root: HTMLElement, { settled }: WordSurfaceOptions):
 
   async function draw(): Promise<void> {
     const about = parts;
-    const seen = new Map<string, number>();
-    const nth = about.map((p) =>
-      p.paragraphs.map((text) => {
-        const n = seen.get(text) ?? 0;
-        seen.set(text, n + 1);
-        return n;
-      }),
-    );
+    const placesOf = new Map<string, string[]>();
+    for (const [part, { paragraphs }] of about.entries())
+      for (const [paragraph, text] of paragraphs.entries())
+        placesOf.set(text, [...(placesOf.get(text) ?? []), `${part} ${paragraph}`]);
     const next = new Map<string, { line: Underline; offers: readonly Offer[] }>();
     for (const l of stopped ? [] : wanted) {
       const place = spot(about, l.start, l.end);
@@ -84,18 +79,16 @@ export function wordSurface(root: HTMLElement, { settled }: WordSurfaceOptions):
         ...place,
         length: l.end - l.start,
         color,
-        ...(popup && canPopUp()
-          ? {
-              popup: {
-                kind: popup,
-                says: says(popup, offers.length),
-                suggestions: offers.slice(0, MOST_CHOICES).map((o) => o.text),
-              },
-            }
-          : {}),
+        popup: {
+          kind: popup,
+          says: says(popup, offers.length),
+          suggestions: offers.slice(0, MOST_CHOICES).map((o) => o.text),
+        },
       };
       const { part, paragraph, ...look } = line;
-      const key = JSON.stringify([about[part]!.paragraphs[paragraph], nth[part]![paragraph], look]);
+      const text = about[part]!.paragraphs[paragraph]!;
+      const alike = placesOf.get(text)!;
+      const key = JSON.stringify([text, look, alike.length > 1 && [part, paragraph, alike]]);
       next.set(key, { line, offers });
     }
     const gone = [...drawn].filter(([key]) => !next.has(key));
@@ -154,7 +147,7 @@ export function wordSurface(root: HTMLElement, { settled }: WordSurfaceOptions):
       tracked = unread.tracked || tracking;
       return textOf(parts);
     },
-    holds: () => restless || elsewhere || tracked,
+    holds: () => !looked || restless || elsewhere || tracked,
     async write(edits, reviewed) {
       const was = parts;
       if (textOf(was) !== reviewed.text) return [];
@@ -185,13 +178,14 @@ export function wordSurface(root: HTMLElement, { settled }: WordSurfaceOptions):
         if (mine !== turn || stopped) return;
         restless = false;
         if (!now) return;
+        const first = !looked;
         looked = true;
         parts = now.parts;
         const from = now.line && indexOf(parts, now.line);
         at = from === null || now.into === null ? null : from + now.into;
         elsewhere = now.line === null;
         const text = textOf(parts);
-        if (text === told) events.moved();
+        if (text === told && !first) events.moved();
         else {
           told = text;
           events.typed();
@@ -205,8 +199,9 @@ export function wordSurface(root: HTMLElement, { settled }: WordSurfaceOptions):
         soon = setTimeout(() => void look(), PAUSE);
       };
       Office.context.document.addHandlerAsync(Office.EventType.DocumentSelectionChanged, moved);
+      void look();
       let unchosen: (() => void) | undefined;
-      if (canPopUp())
+      if (canUnderline())
         void onChosen((id, text) =>
           [...drawn.values()]
             .find((d) => d.id === id)

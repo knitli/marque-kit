@@ -52,8 +52,11 @@ export class FakeWord {
       c.popupOptions?.suggestions ?? [],
     ]);
   }
-  choose(suggestion: string, action = 'Accept'): void {
-    const [id] = [...this.annotations].find(([, a]) => a.critique.popupOptions?.suggestions.includes(suggestion))!;
+  choose(
+    suggestion: string,
+    action = 'Accept',
+    id = [...this.annotations].find(([, a]) => a.critique.popupOptions?.suggestions.includes(suggestion))![0],
+  ): void {
     for (const c of this.choosers) void c({ id, action, critiqueSuggestion: suggestion });
   }
   type(more: string): void {

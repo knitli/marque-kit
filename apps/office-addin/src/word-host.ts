@@ -149,16 +149,15 @@ export const cursorWord = (): Promise<Cursor> =>
     return { parts, line, into };
   });
 
-export type Popup = 'needs_you' | 'missing' | 'can_change' | 'changed' | 'unsure';
+export type Popup = 'needs_you' | 'missing' | 'can_change' | 'changed' | 'unsure' | 'unfinished';
 export interface Underline extends Line {
   start: number;
   length: number;
   color: 'Berry' | 'Blue' | 'Green' | 'Lavender';
-  popup?: { kind: Popup; says: string; suggestions: string[] };
+  popup: { kind: Popup; says: string; suggestions: string[] };
 }
 
-export const canUnderline = (): boolean => Office.context.requirements.isSetSupported('WordApi', '1.7');
-export const canPopUp = (): boolean => Office.context.requirements.isSetSupported('WordApi', '1.8');
+export const canUnderline = (): boolean => Office.context.requirements.isSetSupported('WordApi', '1.8');
 
 export const underline = (was: readonly Part[], lines: readonly Underline[]): Promise<string[] | null> =>
   Word.run(async (ctx) => {
@@ -171,14 +170,12 @@ export const underline = (was: readonly Part[], lines: readonly Underline[]): Pr
             colorScheme: color,
             start,
             length,
-            ...(popup && {
-              popupOptions: {
-                brandingTextResourceId: 'Marque.Group.Label',
-                titleResourceId: `Marque.Popup.${popup.kind}`,
-                subtitleResourceId: `Marque.Popup.${popup.says}`,
-                suggestions: popup.suggestions,
-              },
-            }),
+            popupOptions: {
+              brandingTextResourceId: 'Marque.Group.Label',
+              titleResourceId: `Marque.Popup.${popup.kind}`,
+              subtitleResourceId: `Marque.Popup.${popup.says}`,
+              suggestions: popup.suggestions,
+            },
           },
         ],
       }),

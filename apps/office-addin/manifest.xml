@@ -82,6 +82,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         <bt:String id="Marque.Popup.can_change" DefaultValue="You can change this marking" />
         <bt:String id="Marque.Popup.changed" DefaultValue="Marque changed this marking" />
         <bt:String id="Marque.Popup.unsure" DefaultValue="This may be a marking" />
+        <bt:String id="Marque.Popup.unfinished" DefaultValue="Not final yet" />
       </bt:ShortStrings>
       <bt:LongStrings>
         <bt:String id="Marque.Open.Tip" DefaultValue="Open the Marque pane: what's marked, what changed, and what needs you." />
@@ -90,6 +91,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         <bt:String id="Marque.Popup.can_change.says" DefaultValue="Pick another marking, or leave this one as it is." />
         <bt:String id="Marque.Popup.changed.says" DefaultValue="Pick what it said before to put it back." />
         <bt:String id="Marque.Popup.unsure.says" DefaultValue="If you mean it as a marking, check it for mistakes." />
+        <bt:String id="Marque.Popup.unfinished.says" DefaultValue="Marque checks this marking when you finish it or move away." />
         <bt:String id="Marque.Popup.fix_in_text" DefaultValue="Correct it in the text. The Marque pane says why." />
         <bt:String id="Marque.Popup.more" DefaultValue="Word shows three choices. The rest are in the Marque pane." />
       </bt:LongStrings>
