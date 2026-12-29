@@ -266,7 +266,9 @@ const maskNode = (mask: Mask, letters = ''): MarkNode => {
         ? 'Marque could not identify this part of the marking.'
         : mask.len === undefined
           ? 'Marque could not identify this marking token.'
-          : `${chars(mask.len)} Marque could not identify.`,
+          : mask.len === 0
+            ? 'Part of this marking may be missing here.'
+            : `${chars(mask.len)} Marque could not identify.`,
     ],
   );
   return s;

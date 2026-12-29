@@ -774,7 +774,9 @@ export const showsAll = (marking: MarkingLike | null | undefined): boolean =>
   marking == null ||
   typeof marking === 'string' ||
   (!marking.masks?.length &&
-    (marking.layers ?? []).every((layer) => layer.tokens.every((token) => !token.mask || lettered(token))));
+    (marking.layers ?? []).every((layer) =>
+      layer.tokens.every((token) => !token.mask || token.mask.len === 0 || lettered(token)),
+    ));
 const maskedCurrentnessKnown = (entry: LogEntry, subject: Subject): boolean => {
   const markings: (MarkingLike | null | undefined)[] = [
     entry.about?.marking,

@@ -155,3 +155,17 @@ test('typing is told apart from a write, and stopping leaves nothing behind', ()
   expect(said).toHaveLength(2);
   expect(root.querySelector('.mq-over')).toBe(null);
 });
+
+test('nothing is corrected while an accented letter is being composed', () => {
+  const { surface, boxes } = pages('(S) One.');
+  const [box] = boxes();
+  let typed = 0;
+  const stop = surface.watch({ ...silent, typed: () => typed++ });
+  expect(surface.holds!()).toBe(false);
+  box!.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+  expect(surface.holds!()).toBe(true);
+  box!.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+  expect(surface.holds!()).toBe(false);
+  expect(typed).toBe(1);
+  stop();
+});

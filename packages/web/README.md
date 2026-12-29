@@ -17,6 +17,7 @@ const surface = textBoxes(el, { boxes: () => [...el.querySelectorAll('textarea')
 - **Nothing goes into the text for a line.** A textarea can't hold markup, so each box gets a see-through copy of its text on top, and the lines are drawn there. It takes no clicks and screen readers skip it.
 - **Each box is one page.** Marque reads them joined by a page break, so two boxes are a two-page document.
 - **Corrections can be undone.** A correction in the box the person is typing in goes in the way typing does, so Ctrl+Z takes it back, and the cursor stays with the words it was in.
+- **A letter being composed is left alone.** While an input method or a dead key is putting a letter together, Marque corrects nothing. It checks when the letter is done.
 - `boxes` is asked every time, so the page may add and remove boxes. `resized(box)` runs after Marque writes, for a page that fits a box to its text.
 - The box's parent must be positioned (`position: relative`), because the copy is placed inside it. Load `theme.css` and `kit.css` from `@knitli/marque-kit` for the lines.
 
