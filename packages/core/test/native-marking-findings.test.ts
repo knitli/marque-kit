@@ -231,6 +231,25 @@ void test('an owner beside FGI, a compartment off the published list and WAIVED 
   }
 });
 
+void test('HVSACO beside a special access program needs a person and holds the document', () => {
+  const says =
+    '`HVSACO` is for information that is not special access, and this portion names a special access program.';
+  const text = edited('wrong-markings', (w) => {
+    const row = w.items.find((f: { template: string }) => f.template === 'release_lists_differ');
+    Object.assign(row, {
+      template: 'hvsaco_beside_program',
+      facts: { control: row.anchor.span },
+      says: { text: says },
+    });
+  });
+  const row = read(text).items.find((f) => f.template === 'hvsaco_beside_program')!;
+  assert.equal(row.lane, 'portion');
+  assert.equal(row.severity, 'error');
+  assert.deepEqual(row.attention, { outcome: 'needs_fact', needs_person: 'required', blocks: 'finalize' });
+  assert.deepEqual(row.facts, { control: row.anchor.span });
+  assert.equal(row.says.text, says);
+});
+
 void test('a name that is itself a marking word needs a person and holds the document', () => {
   const says = '`GBR` is a country code, so it cannot also be the name of a program, compartment or subcompartment.';
   const text = edited('wrong-markings', (w) => {
