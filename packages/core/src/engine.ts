@@ -257,6 +257,16 @@ const attention = (rows: readonly NativeMarkingFinding[]): { needs_person: Needs
   blocks: most(BLOCKS, ['never', ...rows.map((r) => r.attention?.blocks ?? 'never')]),
 });
 
+const nothingHidden = (m: MarkingInput): MarkingInput => ({
+  ...m,
+  ...(m.layers && {
+    layers: m.layers.map((l) => ({
+      ...l,
+      tokens: l.tokens.map((k) => (k.mask && !k.t ? { ...k, mask: { ...k.mask, len: 0 } } : k)),
+    })),
+  }),
+});
+
 const onlyTooHigh = (rows: readonly NativeMarkingFinding[]): boolean =>
   rows.length > 0 && rows.every((r) => r.template === 'above_portions');
 const overallOnlyTooHigh = (r: NativeMarkingFinding): boolean =>
@@ -281,7 +291,7 @@ type Asserts =
   | { says: 'not_marking' };
 
 interface Offer {
-  start: number;
+  starts: number[];
   adds_line: boolean;
   refused: boolean;
 }
@@ -519,7 +529,9 @@ class Reader {
 
   written(s: Span): MarkingInput {
     const portion = this.offered.portions.find((p) => spanOf(p.span).start === s.start && spanOf(p.span).end === s.end);
-    return portion?.marking.marking ?? { text: this.bytes.slice(s.start, s.end) };
+    const text = this.bytes.slice(s.start, s.end);
+    const marking = portion?.marking.marking ?? { text };
+    return marking.text === text ? nothingHidden(marking) : marking;
   }
 
   read(): void {
@@ -723,7 +735,7 @@ class Reader {
       unread.length ? this.unreadAttention() : { ...attention(rows), needs_person: 'required' },
     );
     unread.forEach((r, i) => made.rows.set(i ? `row ${i}` : 'row', r));
-    this.offers.set(made.finding.id, { start: s.start, adds_line: false, refused: repair.change === 'none' });
+    this.offers.set(made.finding.id, { starts: [s.start], adds_line: false, refused: repair.change === 'none' });
   }
 
   private fillsLine(s: Span): boolean {
@@ -834,8 +846,9 @@ class Reader {
         ...linked.map((w) => ({ id, ...spanOf(w.span), text: w.becomes })),
       ];
       if (other.length) this.others[id] = [s];
-      this.offers.set(id, { start: s.start, adds_line: key === 'edge', refused: row.change === 'none' });
+      this.offers.set(id, { starts: [s.start], adds_line: key === 'edge', refused: row.change === 'none' });
       if (row.change === 'sure') this.sure.push(id);
+      else if (key === 'banner') this.joinSameLine(this.findings.at(-1)!, s);
     };
     for (const r of this.offered.repairs)
       add(
@@ -874,6 +887,27 @@ class Reader {
           ? 'The Classified By line is blank. This is the ID Marque was given for you.'
           : 'This is how this line should be written.',
       );
+  }
+
+  private joinSameLine(line: FindingView, s: Span): void {
+    const same = (f: FindingView): boolean =>
+      f !== line &&
+      !!f.can_keep_level &&
+      f.anchor?.page === line.anchor?.page &&
+      f.marking?.as_written?.text === line.marking?.as_written?.text &&
+      f.outcome.result?.text === line.outcome.result?.text;
+    const first = line.can_keep_level && this.findings.find(same);
+    if (!first) return;
+    const [offer, own] = [this.offers.get(first.id)!, this.offers.get(line.id)!];
+    const [edits, more] = [this.edits[first.id]!, this.edits[line.id]!];
+    const all = this.others[first.id] ?? [{ start: edits[0]!.start, end: edits[0]!.end }];
+    if (offer.refused !== own.refused || edits.length !== all.length || more.length !== 1) return;
+    this.findings.splice(this.findings.indexOf(line), 1);
+    this.others[first.id] = [...all, s];
+    edits.push({ ...more[0]!, id: first.id });
+    offer.starts.push(s.start);
+    delete this.edits[line.id];
+    this.offers.delete(line.id);
   }
 
   private plain(r: NativeMarkingFinding): void {
@@ -1171,11 +1205,12 @@ function noteChoices({ findings, offers }: Reader, state: State, { kept, offer_a
     const offer = offers.get(f.id);
     const e = lastDecided(state.log, f.id);
     if (!offer || !e) continue;
-    const start = String(offer.start);
-    if (!offer.refused && e.act === 'kept_as_written' && view(f, state).overridden)
-      note(kept, { start, adds_line: offer.adds_line });
     const before = lastDecided(state.log.slice(0, state.log.lastIndexOf(e)), f.id);
-    if (offer.refused && takesBack(e) && before?.act === 'kept_as_written') note(offer_again, { start });
+    for (const start of offer.starts.map(String)) {
+      if (!offer.refused && e.act === 'kept_as_written' && view(f, state).overridden)
+        note(kept, { start, adds_line: offer.adds_line });
+      if (offer.refused && takesBack(e) && before?.act === 'kept_as_written') note(offer_again, { start });
+    }
   }
   return more;
 }
@@ -1236,10 +1271,11 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
     reader = await ask();
   }
   for (const f of reader.findings) {
-    const [start, end] = f.anchor?.span ?? [];
-    if (start === undefined || end === undefined || !keptHigherBanner(state, f)) continue;
+    const [from, to] = f.anchor?.span ?? [];
+    if (from === undefined || to === undefined || !keptHigherBanner(state, f)) continue;
     const { source_id, revision_id, contribution_id } = document;
-    sent.kept_banners.push({ source_id, revision_id, contribution_id, start: `${start}`, end: `${end}` });
+    for (const { start, end } of reader.others[f.id] ?? [{ start: from, end: to }])
+      sent.kept_banners.push({ source_id, revision_id, contribution_id, start: `${start}`, end: `${end}` });
     kept.add(f.id);
   }
   if (kept.size) reader = await ask();

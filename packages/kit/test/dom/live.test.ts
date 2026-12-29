@@ -70,6 +70,11 @@ class Paper implements MarkSurface {
     const [r] = this.rects({ start, end: start + 1 });
     this.events.pointed(r!.left + 0.5, r!.top + 1);
   }
+  paste(all: string): void {
+    this.text = all;
+    this.at = all.length;
+    this.events.typed();
+  }
   key(key: string, more: KeyboardEventInit = {}): void {
     this.events.key(new KeyboardEvent('keydown', { key, ...more }));
   }
@@ -262,6 +267,40 @@ test('a paused page waits, and each step makes one correction', async () => {
   expect(paper.text).toContain('(S//NF) Two.');
   expect(said()).toContain('Put it back');
   expect(await live.step()).toBe(false);
+});
+
+test('a pasted document is checked at once, though the cursor lands in its last banner line', async () => {
+  const { paper, quiet } = await open(await tape('live'), '');
+  paper.paste(TWO.trimEnd());
+  await quiet();
+  expect(paper.text).toContain('(S//NF) Two.');
+  expect(paper.drawn).toEqual([['changed', '(S//NF)']]);
+  paper.type('/');
+  expect(paper.drawn.at(-1)).toEqual(['unfinished', 'SECRET//NOFORN/']);
+});
+
+test('a banner line that needs a person gets its line at the top and at the bottom, with one card', async () => {
+  const text = page('TOP SECRET//NOFORN', '(S//NF) One.');
+  const { paper, card, press, quiet } = await open(await tape('live'), text);
+  const both = ['TOP SECRET//NOFORN', 'TOP SECRET//NOFORN'];
+  expect(paper.drawn.map(([, words]) => words)).toEqual(both);
+  for (const at of [text.indexOf('NOFORN'), text.lastIndexOf('NOFORN')]) {
+    paper.move(at);
+    paper.key('ArrowDown', { altKey: true });
+    expect(card()!.querySelectorAll('.mq-card')).toHaveLength(1);
+    expect(card()!.textContent).toContain('Keep as written');
+  }
+  press('Apply');
+  await quiet();
+  expect(paper.text).toBe(text.replaceAll('TOP SECRET', 'SECRET'));
+});
+
+test('a question about a banner control is on the top line and the bottom line', async () => {
+  const { paper } = await open(await tape('live'), page('SECRET//ORCON/NOFORN', '(S//NF) One.'));
+  expect(paper.drawn).toEqual([
+    ['must-act', 'SECRET//ORCON/NOFORN'],
+    ['must-act', 'SECRET//ORCON/NOFORN'],
+  ]);
 });
 
 test('a banner that is too high waits for finalize, and typing goes back to writing', async () => {

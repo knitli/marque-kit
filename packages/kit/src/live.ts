@@ -20,7 +20,7 @@ import type { ReviewHost } from '@knitli/marque-kit-core/session';
 import { answered, canWriteMarking } from '@knitli/marque-kit-core/state';
 import type { FindingView, Reading } from '@knitli/marque-kit-core/types';
 import { cite, float, place } from './help.ts';
-import { button, el, render as mark, settle } from './marking.ts';
+import { button, el, render as mark, say, settle } from './marking.ts';
 import { card } from './render.ts';
 import { mountReview, type MountedReview, type ReviewOptions } from './review.ts';
 
@@ -71,6 +71,14 @@ const strongest = (lines: readonly (Line | null)[]): Line | null =>
   lines.reduce((a, b) => (ORDER.indexOf(b) > ORDER.indexOf(a) ? b : a), null);
 const meets = (a: Span, b: Span): boolean => a.start < b.end && b.start < a.end;
 const holds = (s: Span, at: number): boolean => s.start <= at && at <= s.end;
+function changedPart(was: string, now: string): Span {
+  const most = Math.min(was.length, now.length);
+  let start = 0;
+  while (start < most && was[start] === now[start]) start++;
+  let same = 0;
+  while (same < most - start && was[was.length - 1 - same] === now[now.length - 1 - same]) same++;
+  return { start, end: now.length - same };
+}
 
 export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, options: LiveOptions): MountedLive {
   const { surface, pane: paneRoot, times, paused: startPaused, onReview, onChange, ...rest } = options;
@@ -85,6 +93,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
 
   let paused = !!startPaused;
   let typing: TypedMark | null = null;
+  let known = surface.holds?.() ? null : surface.read();
   let last: number | null = null;
   let reviewed: Review | null = null;
   let items: Item[] = [];
@@ -145,6 +154,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     remember(ids);
     const said = view().filter((f) => ids.includes(f.id));
     await review.applySure(ids);
+    known = surface.read();
     const text = said
       .filter((f) => reviewed?.written.some((w) => w.id === f.id))
       .map((f) => `Marque changed ${f.marking?.as_written?.text ?? 'a line'} to ${f.outcome.result?.text ?? ''}.`)
@@ -167,6 +177,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
 
   async function settled(): Promise<void> {
     showDown();
+    if (last === null && !surface.holds?.()) known = surface.read();
     redraw();
     const sure = paused || typing ? [] : waiting();
     if (!sure.length || rounds >= ROUNDS) return;
@@ -210,15 +221,17 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
         start.start = line.start;
         start.end = line.start + first;
       }
-      const item = at(start);
-      item.findings.push(f);
-      if (doubtful) {
-        item.line = strongest([item.line, 'unsure']);
-        continue;
-      }
       const shape = markClass(f, moment).replace('mq-', '') as Line | '';
       const offer = shape === 'changed' && f.outcome.kind === 'generated' && !answered(f);
-      item.line = strongest([item.line, offer ? 'can-act' : shape || null]);
+      const line = doubtful ? 'unsure' : offer ? 'can-act' : shape || null;
+      const also = absent ? [] : (reviewed.places[f.id] ?? []).filter((p) => p.start !== s[0]);
+      for (const place of [start, ...also.map(here)]) {
+        if (!place) continue;
+        const item = at(place);
+        if (item.findings.includes(f)) continue;
+        item.findings.push(f);
+        item.line = strongest([item.line, line]);
+      }
     }
     for (const w of reviewed.written) {
       const f = before.get(w.id);
@@ -285,7 +298,13 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     dismissed = null;
     pointed = null;
     last = surface.cursor();
-    typing = last === null ? null : markBeingTyped(surface.read(), last);
+    const text = surface.read();
+    if (text !== known) {
+      const mark = last === null ? null : markBeingTyped(text, last);
+      const put = known === null ? null : changedPart(known, text);
+      typing = mark && (!put || (mark.start <= put.start && put.end <= mark.end)) ? mark : null;
+      known = text;
+    }
     if (GATE.has(review.pane.host.moment)) review.edit();
     redraw();
     if (!typing) checkIn(wait.check);
@@ -474,7 +493,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
       review.pane.host.onAct?.(f, 'changed', value);
     const head = el('div', 'mq-card-head');
     head.append(el('span', 'mq-stamp quiet', 'Changed'));
-    c.append(head, el('p', 'mq-p', f.says.text));
+    c.append(head, say('p', 'mq-p', f.says.text));
     const row = el('div', 'mq-was');
     if (was) row.append(el('span', null, 'Was'), mark(was, { size: 'sm' }), el('span', null, '→'));
     row.append(mark(now, { size: 'sm' }));

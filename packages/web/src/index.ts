@@ -45,6 +45,7 @@ export interface TextBoxOptions {
 export function textBoxes(root: HTMLElement, { boxes, resized }: TextBoxOptions): MarkSurface {
   const sheets = new Map<HTMLTextAreaElement, Sheet>();
   let writing = false;
+  let composing = false;
   let sizes: ResizeObserver | null = null;
   let latest: HTMLTextAreaElement | null = null;
 
@@ -163,6 +164,7 @@ export function textBoxes(root: HTMLElement, { boxes, resized }: TextBoxOptions)
   return {
     root,
     read,
+    holds: () => composing,
     write(edits, reviewed) {
       const { written } = applyEdits(reviewed.text, edits);
       const rows = written
@@ -206,6 +208,16 @@ export function textBoxes(root: HTMLElement, { boxes, resized }: TextBoxOptions)
       const mine = (e: Event): boolean => boxes().includes(e.target as HTMLTextAreaElement);
       const on: [EventTarget, string, (e: Event) => void, boolean?][] = [
         [root, 'input', (e) => mine(e) && !writing && events.typed()],
+        [root, 'compositionstart', (e) => mine(e) && (composing = true)],
+        [
+          root,
+          'compositionend',
+          (e) => {
+            if (!mine(e)) return;
+            composing = false;
+            events.typed();
+          },
+        ],
         [document, 'selectionchange', () => !writing && events.moved()],
         [
           root,
@@ -235,6 +247,7 @@ export function textBoxes(root: HTMLElement, { boxes, resized }: TextBoxOptions)
       sizes = new ResizeObserver(() => events.shifted());
       for (const box of sheets.keys()) sizes.observe(box);
       return () => {
+        composing = false;
         sizes?.disconnect();
         sizes = null;
         for (const [to, name, fn, capture] of on) to.removeEventListener(name, fn, capture);

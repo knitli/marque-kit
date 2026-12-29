@@ -128,37 +128,58 @@ void test('one question a page, its answers, and an answer that lives through an
   assert.equal(s.ready, true);
 });
 
-void test('a banner line higher than its portions can be kept, and the document can then go', async () => {
+void test('a banner line higher than its portions is one card for the top and bottom, and can be kept', async () => {
   const s = await Session.open(await tape('higher-banner'), page('TOP SECRET//NOFORN', '(S//NF) One.'));
-  const lines = (): FindingView[] => s.doc.findings.filter((f) => f.rule.predicate === 'above_portions');
-  assert.equal(lines().length, 2);
-  assert.ok(lines().every((f) => f.can_keep_level && f.outcome.result?.text === 'SECRET//NOFORN'));
+  const line = (): FindingView => s.find('above_portions');
+  assert.equal(s.doc.findings.filter((f) => f.can_keep_level).length, 1);
+  assert.equal(line().outcome.result?.text, 'SECRET//NOFORN');
+  assert.equal(s.review.places[line().id]?.length, 2);
   assert.equal(s.ready, false);
-  assert.equal(sections(s.doc, 'finalize').must.length, 2);
+  assert.equal(sections(s.doc, 'finalize').must.length, 1);
 
-  const [top, bottom] = lines();
-  s.act(top!.id, null, 'kept_as_written');
-  await s.write();
-  assert.equal(s.ready, false);
-  assert.equal(s.review.doc.document.native_document_readiness?.kept_banners?.length, 1);
-
-  s.act(bottom!.id, null, 'kept_as_written');
+  s.act(line().id, null, 'kept_as_written');
   await s.write();
   assert.match(s.text, /^TOP SECRET\/\/NOFORN\n/);
+  assert.match(s.text, /\nTOP SECRET\/\/NOFORN\n$/);
   assert.equal(s.review.doc.document.native_document_readiness?.kept_banners?.length, 2);
-  assert.ok(lines().every((f) => f.overridden));
+  assert.ok(line().overridden);
   assert.equal(s.ready, true);
 
   await s.type(s.text.replace('One.', 'One, and more.'));
   assert.equal(s.ready, true);
 
-  s.act(top!.id, null);
+  const { id } = line();
+  const kept = s.text;
+  s.act(id, null);
   await s.write();
   assert.equal(s.ready, false);
-  s.act(top!.id, { apply: true });
+  s.act(id, { apply: true });
   await s.write();
-  assert.match(s.text, /^SECRET\/\/NOFORN\n/);
-  assert.equal(s.ready, false);
+  assert.equal(s.text, kept.replaceAll('TOP SECRET', 'SECRET'));
+  assert.equal(s.ready, true);
+  s.act(id, null);
+  await s.write();
+  assert.equal(s.text, kept);
+});
+
+void test('a top and bottom line that differ stay two cards', async () => {
+  const text = page('TOP SECRET//NOFORN', '(S//NF) One.').replace(/TOP SECRET(?=\/\/NOFORN\n$)/, 'TS');
+  const s = await Session.open(await tape('higher-banner-differs'), text);
+  for (const f of s.doc.findings) assert.ok((s.review.edits[f.id]?.length ?? 1) === 1, f.id);
+});
+
+void test('a list that lacks a country can be left as it is written', async () => {
+  const s = await Session.open(
+    await tape('missing-country-left'),
+    page('SECRET//NOFORN', '(S//REL TO USA, ) One.', '(S//NF) Two.'),
+  );
+  const q = s.find('unread');
+  assert.equal(q.asks?.text, 'Which country is missing?');
+  s.pick(q, said(q).indexOf(LEAVE_IT));
+  await s.write();
+  assert.equal(s.find('unread').blocks, 'never');
+  assert.equal(s.ready, true);
+  assert.match(s.text, /\(S\/\/REL TO USA, \) One/);
 });
 
 void test('a kept banner line is asked about again when its text or its portions change', async () => {

@@ -198,12 +198,12 @@ test('a correction says what it adds where nothing stood, and can be taken back'
 test('a banner line higher than its portions can be kept at the gate, and the choice is in the history', async () => {
   const s = await open(await tape('pane-higher-banner'), page('TOP SECRET//NOFORN', '(S//NF) One.'));
   const lines = s.live.pane.view()!.findings.filter((f) => f.can_keep_level);
-  expect(lines).toHaveLength(2);
-  for (const f of lines) await s.press(f.id, 'Keep as written');
+  expect(lines).toHaveLength(1);
+  await s.press(lines[0]!.id, 'Keep as written');
   await s.live.finalize();
   expect(s.seen('.mq-last .mq-q')[0]).toBe('Ready to finalize.');
   expect(s.text()).toMatch(/^TOP SECRET\/\/NOFORN\n/);
-  expect(s.live.session.state.log.map((e) => e.act)).toEqual(['kept_as_written', 'kept_as_written']);
+  expect(s.live.session.state.log.map((e) => e.act)).toEqual(['kept_as_written']);
 });
 
 test('an overall line higher than the document can be kept at the gate', async () => {
