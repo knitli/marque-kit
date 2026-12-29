@@ -819,6 +819,7 @@ const MARKING_FINDING_TEMPLATES = [
   'name_not_allowed',
   'unknown_program',
   'waived_without_program',
+  'hvsaco_beside_program',
   'programs_not_named',
   'control_set_aside',
   'unclassified_only_control',
