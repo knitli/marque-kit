@@ -334,6 +334,22 @@ void test('a release marking on a control that is rarely released is an optional
   assert.match(row.says.text, /is cleared for release\./);
 });
 
+void test('a portion that mixes sources is an optional warning that never holds the document', () => {
+  const row = read(
+    edited('unusual-release', (w) => {
+      Object.assign(w.items[0], {
+        template: 'mixed_portion',
+        facts: { mixed: 'us_and_foreign', others: '2' },
+        says: { text: 'This portion mixes U.S. and foreign information.' },
+      });
+    }),
+  ).items[0]!;
+  assert.equal(row.template, 'mixed_portion');
+  assert.equal(row.lane, 'portion');
+  assert.deepEqual(row.attention, { outcome: 'withheld', needs_person: 'optional', blocks: 'never' });
+  assert.deepEqual(row.facts, { mixed: 'us_and_foreign', others: '2' });
+});
+
 void test('a banner line read across a line break is an optional warning over the lines it joined', () => {
   const says = 'This banner line runs over more than one line, and marque read it as one line.';
   const row = read(
