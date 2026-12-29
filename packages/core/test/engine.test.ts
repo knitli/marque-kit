@@ -268,6 +268,58 @@ void test('a blank Classified By line does not take the finding of a missing ban
   assert.equal(s.find('no_banner_at_edge').outcome.result?.text, 'SECRET//NOFORN');
 });
 
+const ORIGINAL = BLANK.replace('SECRET//NOFORN\n', 'SECRET//NOFORN\n\nDate: 5 January 2026\n').replace(
+  /Classified By:[^]*20450101/,
+  'Classified By: J. Doe, Director\nReason: 1.4(c)\nDeclassify On:',
+);
+
+void test('a blank Declassify On line has one card, which says why the date is offered', async () => {
+  const s = await Session.open(await tape('declassify-on-blank'), ORIGINAL);
+  assert.equal(s.doc.findings.length, 1);
+  const line = s.find('declassify_on_blank');
+  assert.equal(line.outcome.result?.text, '20360105');
+  assert.match(line.says.text, /^This Declassify On line is blank\..* write `20360105`, 10 years after/);
+  assert.doesNotMatch(line.says.text, /Classified By|source list/);
+  assert.equal(line.says.citation?.source, 'eo_13526');
+  assert.deepEqual([line.needs_person, line.blocks], ['optional', 'finalize']);
+  assert.deepEqual(s.review.sure, []);
+  assert.ok(!s.doc.document.artifacts.some((a) => a.kind === 'authority_block'));
+  assert.equal(s.ready, false);
+  s.act(line.id, { apply: true });
+  await s.write();
+  assert.equal(s.text, ORIGINAL.replace('Declassify On:', 'Declassify On: 20360105'));
+  assert.deepEqual(s.doc.findings, []);
+});
+
+void test('a missing Declassify On line is offered on one card too', async () => {
+  const text = ORIGINAL.replace('\nDeclassify On:', '');
+  const s = await Session.open(await tape('declassify-on-missing'), text);
+  assert.equal(s.doc.findings.length, 1);
+  const line = s.find('declassify_on_missing');
+  assert.match(line.says.text, /has no Declassify On line/);
+  assert.ok(!s.doc.document.artifacts.some((a) => a.kind === 'authority_block'));
+  s.act(line.id, { apply: true });
+  await s.write();
+  assert.equal(s.text, ORIGINAL.replace('Declassify On:', 'Declassify On: 20360105'));
+});
+
+void test('a repeated block with the same blank line is not taken for a blank Classified By', async () => {
+  const s = await Session.open(
+    await tape('declassify-on-copies'),
+    `${ORIGINAL}\f${ORIGINAL.replace('Date: 5 January 2026\n', '')}`,
+  );
+  const cards = s.doc.findings.filter((f) => f.outcome.result?.text === '20360105');
+  assert.ok(cards.length > 0);
+  for (const card of cards) assert.match(card.says.text, /^This Declassify On line is blank\./);
+});
+
+void test('a blank Classified By beside a blank Declassify On is still asked for', async () => {
+  const text = ORIGINAL.replace('Classified By: J. Doe, Director', 'Classified By:');
+  const s = await Session.open(await tape('declassify-on-beside-classified-by'), text);
+  const block = s.doc.document.artifacts.find((a) => a.kind === 'authority_block');
+  assert.match(block?.says.text ?? '', /has no Classified By line\./);
+});
+
 void test('a new ID checks the document again', async () => {
   const calls = await tape('classified-by-new');
   const session = new ReviewSession({
