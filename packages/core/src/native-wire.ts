@@ -786,6 +786,7 @@ const MARKING_FINDING_TEMPLATES = [
   'likely_recipient',
   'likely_owner',
   'unusual_release',
+  'mixed_portion',
   'level_below_control',
   'level_unread',
   'damaged_marking',
