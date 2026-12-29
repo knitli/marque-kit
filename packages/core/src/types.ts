@@ -38,7 +38,7 @@ export type MarkingLike = string | MarkingInput;
 export interface Citation {
   source: string;
   section: string;
-  page: number;
+  page?: number | undefined;
   short?: string | undefined;
 }
 

@@ -328,6 +328,12 @@ const CAB_FIELD: Record<NativeAuthorityLine, string> = {
   derived_from_or_reason: 'derived_from',
   declassify_on: 'declassify_on',
 };
+const BLANK_LINE: Record<NativeAuthorityLine, string> = {
+  classified_by: 'The Classified By line is blank. This is the ID Marque was given for you.',
+  derived_from_or_reason: 'This line is blank.',
+  declassify_on:
+    'This Declassify On line is blank. Marque offers the same value here as for the block this one repeats.',
+};
 const CAB = 'authority-block';
 const KEEPS_THE_LIST =
   'Portions on this page say REL and take their countries from this line. Applying this also writes the countries on them, so they keep their list.';
@@ -450,6 +456,7 @@ class Reader {
   private readonly earlier: readonly Mark[];
   readonly bytes: Bytes;
   readonly marks: Mark[] = [];
+  private readonly filled = new Set<NativeAuthorityLine>();
   readonly findings: FindingView[] = [];
   readonly questions = new Map<string, Question>();
   readonly edits: Record<string, TextEdit[]> = {};
@@ -805,13 +812,14 @@ class Reader {
       const fillsBlank = key === 'authority' && s.start === s.end;
       const rows = take((r) => {
         const at = spanOf(r.anchor.span);
-        if (fillsBlank) return false;
+        if (fillsBlank) return r.lane === 'authority' && this.fillsFor(r, s, becomes.text);
         return s.start === s.end
           ? r.template === 'no_banner_at_edge' && this.page(at.start) === this.page(s.start)
           : overlaps(at, s) || within(at, s);
       });
       const id = this.id(key, s);
-      const lost = key === 'authority' && asOffered(row) !== 'sure';
+      const lost = key === 'authority' && !fillsBlank && asOffered(row) !== 'sure';
+      if (fillsBlank) this.filled.add(this.filledLine(s, becomes.text));
       const other = insteadOf(rows, 'Use this instead');
       this.findings.push({
         id,
@@ -884,7 +892,7 @@ class Reader {
         { text: e.becomes },
         e,
         e.span.start === e.span.end
-          ? 'The Classified By line is blank. This is the ID Marque was given for you.'
+          ? BLANK_LINE[this.filledLine(spanOf(e.span), e.becomes)]
           : 'This is how this line should be written.',
       );
   }
@@ -1039,14 +1047,28 @@ class Reader {
     });
     const cab = missing.find((m) => m.piece === 'authority_block');
     if (cab?.piece === 'authority_block') {
-      const lines = this.fillsClassifiedBy() ? cab.lines.filter((l) => l !== 'classified_by') : cab.lines;
+      const lines = cab.lines.filter((l) => !this.filled.has(l));
       if (lines.length) out.push(this.authorityBlock(lines, reasons));
     }
     return out;
   }
 
-  private fillsClassifiedBy(): boolean {
-    return this.marks.some((m) => m.key === 'authority' && m.start === m.end && this.edits[m.id]);
+  private fillsFor(r: NativeMarkingFinding, place: Span, text: string): boolean {
+    const at = spanOf(r.anchor.span);
+    return r.template === 'declassify_on_missing'
+      ? text.trimStart().startsWith('Declassify On:') && at.start <= place.start && place.start <= at.end
+      : at.start === place.start && at.end === place.end;
+  }
+  private filledLine(place: Span, text: string): NativeAuthorityLine {
+    const line = /^[\n\r]/.test(text) ? text : this.bytes.slice(Math.max(0, place.start - 80), place.start);
+    return /\bdecl/i.test(
+      line
+        .trimEnd()
+        .split(/[\n\r\f]/)
+        .at(-1) ?? '',
+    )
+      ? 'declassify_on'
+      : 'classified_by';
   }
 
   private bannerEdits(id: string, page: number, text: string): TextEdit[] {

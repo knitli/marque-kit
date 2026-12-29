@@ -50,7 +50,7 @@ const cites = [...memo.findings, ...memo.document.artifacts]
   .flatMap((x) => [x.says.citation, ...(x.derivation || []).map((d) => d.citation)])
   .filter((c): c is Citation => !!c);
 for (const c of cites) {
-  const s = manual.sections.find((x) => x.section === c.section && x.pages[0] <= c.page && c.page <= x.pages[1]);
+  const s = manual.sections.find((x) => x.section === c.section && x.pages[0] <= c.page! && c.page! <= x.pages[1]);
   assert.ok(s, `no section for §${c.section} p${c.page}`);
   for (const part of (c.short ?? '').split('…').filter((p) => p.trim())) {
     assert.ok(flat(s.text).includes(flat(part)), `§${c.section} p${c.page}: "${part.slice(0, 50)}…" not found`);

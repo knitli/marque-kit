@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vite-plus/test';
 import { render as mark, masked } from '../../src/marking.ts';
 import { artifact, card, gate, mount, pane, receipt, rung, UNDO_MS } from '../../src/render.ts';
-import { why } from '../../src/help.ts';
+import { cite, passage, why } from '../../src/help.ts';
 import { withChoices } from '../../../core/test/choices-doc.ts';
 import { parseNativeDocumentReadinessJson, parseNativeSourceMarkingV3Json } from '@knitli/marque-kit-core/native-wire';
 import { readSourceMarkingProposal, sourceMarkingEvaluationBasis } from '@knitli/marque-kit-core/native-proposal';
@@ -956,6 +956,16 @@ test('the receipt keeps a marking’s written spaces under the kit stylesheet', 
 
 test('the receipt counts one finding as one', () => {
   expect(receipt({ ...doc, findings: [f(P2)] }).textContent).toContain('1 finding ·');
+});
+
+test('a passage of the executive order is named as the order, with no page, and shown whole', () => {
+  const order = { source: 'eo_13526', section: '1.5(b)', short: 'marked for declassification 10 years from' };
+  expect(cite(order)!.textContent).toBe('EO 13526 §1.5(b)');
+  const shown = passage(order, { sections: [] });
+  expect(shown.getAttribute('aria-label')).toBe('Executive Order 13526 §1.5(b)');
+  expect(shown.querySelector('h3')!.textContent).toBe('Executive Order 13526 · §1.5(b)');
+  expect(shown.querySelector('blockquote')!.textContent).toBe(`“${order.short}”`);
+  expect(shown.textContent).not.toContain('CAPCO');
 });
 
 test('a citation without the manual’s words cites and quotes nothing', () => {
