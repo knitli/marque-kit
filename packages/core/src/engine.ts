@@ -438,8 +438,13 @@ function answersThis(
   const lines = offered.banners.flatMap((b) => b.lines);
   const linked = lines.flatMap((l) => l.with ?? []);
   const doubtful = checked.doubtful_text?.places ?? [];
-  if (doubtful.some((place) => place.contribution_id !== contribution_id)) refuse('another version of the document');
-  const spans = [...[...loose, ...offered.portions, ...lines, ...linked].map((x) => x.span), ...doubtful].map(spanOf);
+  const answerNotes = checked.answer_notes ?? [];
+  if ([...doubtful, ...answerNotes].some((place) => place.contribution_id !== contribution_id))
+    refuse('another version of the document');
+  const spans = [
+    ...[...loose, ...offered.portions, ...lines, ...linked, ...answerNotes].map((x) => x.span),
+    ...doubtful,
+  ].map(spanOf);
   if (spans.some((s) => s.start > s.end || s.end > bytes.all.length)) refuse('another version of the document');
   for (const { span, marking } of offered.portions) {
     const { start, end } = spanOf(span);
@@ -963,6 +968,7 @@ class Reader {
       !missing_pieces.some((m) => m.piece === 'page_banner');
     if (withheld && !unneeded) note('corrections-withheld', WITHHELD[withheld]);
     this.doubtfulText();
+    this.answerNotes();
     if (this.checked.document_date) note('date', this.checked.document_date.says.text);
     if (turned_off)
       note(
@@ -995,6 +1001,23 @@ class Reader {
         severity: 'info',
         anchor: { kind: 'page', page: this.page(start), span: [start, end] },
         says: { text: found!.says.text, template: 'doubtful_text' },
+        outcome: { kind: 'withheld', result: null },
+        asks: null,
+        needs_person: 'optional',
+        blocks: 'never',
+      });
+    }
+  }
+
+  private answerNotes(): void {
+    for (const { template, severity, span, says } of this.checked.answer_notes ?? []) {
+      const at = spanOf(span);
+      this.findings.push({
+        id: this.id(`${template} ${says.text}`, at),
+        rule: { scheme: 'capco', predicate: template },
+        severity,
+        anchor: this.anchor(at),
+        says: { text: says.text, template },
         outcome: { kind: 'withheld', result: null },
         asks: null,
         needs_person: 'optional',
