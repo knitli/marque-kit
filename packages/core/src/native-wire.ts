@@ -2032,6 +2032,25 @@ const doubtfulText = (x: unknown): NativeDoubtfulText => {
     places,
   };
 };
+const ANSWER_NOTES = ['answers_disagree', 'owner_stays_concealed', 'owner_not_added'] as const;
+export type NativeAnswerNote = {
+  template: (typeof ANSWER_NOTES)[number];
+  severity: 'warning' | 'info';
+  contribution_id: string;
+  span: NativeFindingSpan;
+  says: { text: string };
+};
+const answerNote = (x: unknown, i: number): NativeAnswerNote => {
+  const at = `answer note[${i}]`;
+  const n = keys(x, ['template', 'severity', 'contribution_id', 'span', 'says'], at);
+  return {
+    template: oneOf(n.template, ANSWER_NOTES, `${at}.template`),
+    severity: oneOf(n.severity, ['warning', 'info'] as const, `${at}.severity`),
+    contribution_id: str(n.contribution_id, `${at}.contribution_id`),
+    span: findingSpan(n.span, `${at}.span`),
+    says: { text: str(keys(n.says, ['text'], `${at}.says`).text, `${at}.says.text`) },
+  };
+};
 export type NativeSession = {
   marque: string;
   commit: string | null;
@@ -2053,6 +2072,7 @@ export type NativeCheck = {
   readiness: NativeDocumentReadiness;
   document_date: NativeDocumentDateNote | null;
   doubtful_text?: NativeDoubtfulText | null;
+  answer_notes?: NativeAnswerNote[];
   session?: NativeSession;
   ask?: string;
 };
@@ -2064,7 +2084,7 @@ const asked = (reply: Record<string, unknown>, where: string): { ask?: string } 
 };
 export function parseNativeCheckJson(text: string, maxBytes: number): NativeCheck {
   const reply = object(parseJson(text, maxBytes), 'check');
-  const added = ['session', 'doubtful_text'].filter((key) => key in reply);
+  const added = ['session', 'doubtful_text', 'answer_notes'].filter((key) => key in reply);
   const more = [...askKey(reply), ...added];
   const o = keys(reply, ['findings', 'readiness', 'document_date', ...more], 'check');
   const part = (x: unknown): string => JSON.stringify(object(x, 'check part'));
@@ -2084,6 +2104,7 @@ export function parseNativeCheckJson(text: string, maxBytes: number): NativeChec
     ...('doubtful_text' in reply
       ? { doubtful_text: reply.doubtful_text === null ? null : doubtfulText(reply.doubtful_text) }
       : {}),
+    ...('answer_notes' in reply ? { answer_notes: filled(reply.answer_notes, 'answer notes').map(answerNote) } : {}),
     ...('session' in reply ? { session: session(reply.session) } : {}),
     ...asked(reply, 'check'),
   };

@@ -909,6 +909,55 @@ void test('a note on doubtful text with no place, or a place in another text, is
   }
 });
 
+const DISAGREE = {
+  template: 'answers_disagree',
+  severity: 'warning',
+  contribution_id: DOCUMENT.contribution_id,
+  span: { start: '0', end: '18' },
+  says: { text: 'Two of your answers about DEU disagree.' },
+};
+
+async function withAnswerNotes(answer_notes: unknown): Promise<{ text: string; calls: EngineCalls }> {
+  const calls = await tape('higher-banner');
+  const text = page('TOP SECRET//NOFORN', '(S//NF) One.');
+  const check = (...sent: [string, string]): string =>
+    JSON.stringify({ ...JSON.parse(calls.check(...sent) as string), answer_notes });
+  return { text, calls: { ...calls, check } };
+}
+
+void test('an answer the engine did not use is a finding at its place that never holds the document', async () => {
+  const concealed = { ...DISAGREE, template: 'owner_stays_concealed', severity: 'info' };
+  const gbr = { ...concealed, says: { text: 'GBR was not added.' } };
+  const { text, calls } = await withAnswerNotes([DISAGREE, concealed, gbr]);
+  const s = await Session.open(calls, text);
+  const ids = s.doc.findings.map((f) => f.id);
+  assert.equal(new Set(ids).size, ids.length);
+  const notes = s.doc.findings.filter((f) => f.says.text === DISAGREE.says.text);
+  assert.deepEqual(
+    notes.map((f) => [f.rule.predicate, f.severity, f.anchor?.span, f.needs_person, f.blocks]),
+    [
+      ['answers_disagree', 'warning', [0, 18], 'optional', 'never'],
+      ['owner_stays_concealed', 'info', [0, 18], 'optional', 'never'],
+    ],
+  );
+  const none = await withAnswerNotes(undefined);
+  const without = await Session.open(none.calls, none.text);
+  assert.equal(without.doc.findings.length, s.doc.findings.length - 3);
+  assert.equal(without.ready, s.ready);
+});
+
+void test('a note on an answer that is empty, unknown or about another text is refused', async () => {
+  for (const [notes, why] of [
+    [[], /answer notes empty/],
+    [[{ ...DISAGREE, template: 'another' }], /answer note\[0\].template/],
+    [[{ ...DISAGREE, contribution_id: 'another' }], /another version/],
+    [[{ ...DISAGREE, span: { start: '0', end: '4000' } }], /another version/],
+  ] as const) {
+    const { text, calls } = await withAnswerNotes(notes);
+    await assert.rejects(Session.open(calls, text), why);
+  }
+});
+
 void test('a second portion mark, NOFORN written twice and a U.S. control on NATO information are all read', async () => {
   const calls = await tape('newer-findings');
   const twice = await Session.open(calls, page('SECRET//NOFORN', '(S//NF) (C//NF) One.'));
