@@ -247,6 +247,12 @@ void test('a blank Classified By line is filled with the ID the host gives', asy
   assert.match(applyEdits(BLANK, s.review.edits[line.id]!).text, /\nClassified By: az123456\nDerived From: /);
 });
 
+void test('an ID that begins like Declassify is still an ID', async () => {
+  const s = await Session.open(await tape('classified-by-declan'), BLANK, undefined, null, { classifier_id: 'Declan' });
+  assert.match(s.find('authority').says.text, /^The Classified By line is blank\./);
+  assert.ok(!s.doc.document.artifacts.some((a) => a.kind === 'authority_block'));
+});
+
 void test('with no ID, a blank Classified By line is still asked for', async () => {
   const s = await Session.open(await tape('classified-by-unknown'), BLANK);
   assert.deepEqual(s.review.sure, []);

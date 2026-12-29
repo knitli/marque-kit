@@ -1060,9 +1060,9 @@ class Reader {
       : at.start === place.start && at.end === place.end;
   }
   private filledLine(place: Span, text: string): NativeAuthorityLine {
-    const before = this.bytes.slice(Math.max(0, place.start - 80), place.start) + text;
+    const line = /^[\n\r]/.test(text) ? text : this.bytes.slice(Math.max(0, place.start - 80), place.start);
     return /\bdecl/i.test(
-      before
+      line
         .trimEnd()
         .split(/[\n\r\f]/)
         .at(-1) ?? '',
