@@ -30,6 +30,7 @@ void test('a word finds the help that mentions it', async () => {
 void test('a citation opens the page of the manual that holds its quote', async () => {
   const calls = await tape('lookup');
   const { citation } = (await lookUpTerm(calls, 'NF'))!;
+  assert.deepEqual(await manualFor(calls, { source: 'eo_13526', section: '1.5(b)' }), { sections: [] });
   const { sections } = await manualFor(calls, citation!);
   assert.deepEqual(sections[0]!.pages, [citation!.page, citation!.page]);
   const plain = (s: string): string => s.replace(/<[^>]+>|\s+/g, ' ').replace(/\s+/g, ' ');

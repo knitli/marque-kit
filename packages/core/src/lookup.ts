@@ -69,6 +69,7 @@ export async function searchHelp(calls: EngineCalls, search: string): Promise<Fo
 }
 
 export async function manualFor(calls: EngineCalls, { section, page, short }: Citation): Promise<Manual> {
+  if (page === undefined) return { sections: [] };
   const answer = await asked(calls, { policy: { page, ...(short ? { quote: short } : {}) } }, 'policy');
   return { sections: [{ section, title: '', pages: [page, page], text: words(answer.text) }] };
 }

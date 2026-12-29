@@ -55,9 +55,16 @@ export function citation(c: string | Citation | null | undefined, short?: string
   return m ? { source: 'capco_2016', section: m[1] ?? '', page: Number(m[2]), short: short ?? undefined } : null;
 }
 
+const SOURCES: Readonly<Record<string, { name: string; title: string; says: string }>> = {
+  capco_2016: { name: 'CAPCO', title: 'CAPCO-2016', says: 'The manual says' },
+  eo_13526: { name: 'EO 13526', title: 'Executive Order 13526', says: 'The executive order says' },
+};
+const source = (c: Citation) => SOURCES[c.source] ?? { name: c.source, title: c.source, says: 'The source says' };
+const onPage = (c: Citation, before: string): string => (c.page === undefined ? '' : `${before}p${c.page}`);
+
 export function cite(c: Citation | null | undefined, host: Host = {}): HTMLAnchorElement | null {
   if (!c) return null;
-  const a = el('a', 'mq-cite', `${c.source === 'capco_2016' ? 'CAPCO' : c.source} §${c.section} p${c.page}`);
+  const a = el('a', 'mq-cite', `${source(c).name} §${c.section}${onPage(c, ' ')}`);
   a.href = '#';
   a.title = c.short || '';
   a.addEventListener('click', (e) => {
@@ -70,7 +77,7 @@ export function cite(c: Citation | null | undefined, host: Host = {}): HTMLAncho
 function quote(c: Citation, host: Host): HTMLDivElement {
   const q = el('div', 'mq-txt');
   const src = el('div', 'mq-src');
-  src.append('The manual says · ', cite(c, host) ?? '');
+  src.append(`${source(c).says} · `, cite(c, host) ?? '');
   q.append(src);
   if (c.short) q.append(el('blockquote', 'mq-quote', `“${c.short}”`));
   return q;
@@ -291,13 +298,19 @@ export function passage(
   host: Host = {},
   { plain }: { plain?: string | null } = {},
 ): HTMLDivElement {
-  const s = manual?.sections?.find((x) => x.section === c.section && x.pages[0] <= c.page && c.page <= x.pages[1]);
+  const { page } = c;
+  const s =
+    page === undefined
+      ? undefined
+      : manual?.sections?.find((x) => x.section === c.section && x.pages[0] <= page && page <= x.pages[1]);
   const w = el('div', 'mq-window');
   w.setAttribute('role', 'dialog');
-  w.setAttribute('aria-label', `CAPCO-2016 §${c.section}`);
+  w.setAttribute('aria-label', `${source(c).title} §${c.section}`);
   const head = el('div', 'mq-window-head');
-  const pages = s ? (s.pages[0] === s.pages[1] ? `p${s.pages[0]}` : `p${s.pages[0]}–${s.pages[1]}`) : `p${c.page}`;
-  head.append(el('h3', 'mq-src', `CAPCO-2016 · §${c.section}${s?.title ? ` · ${s.title}` : ''} · ${pages}`));
+  const pages = s
+    ? ` · ${s.pages[0] === s.pages[1] ? `p${s.pages[0]}` : `p${s.pages[0]}–${s.pages[1]}`}`
+    : onPage(c, ' · ');
+  head.append(el('h3', 'mq-src', `${source(c).title} · §${c.section}${s?.title ? ` · ${s.title}` : ''}${pages}`));
   head.append(button('ghost', 'Close', () => host.onClose?.()));
   const body = el('div', 'mq-window-body');
   body.tabIndex = 0;
@@ -306,6 +319,10 @@ export function passage(
     const r = el('div', 'mq-txt');
     r.append(el('div', 'mq-src', 'Marque’s reading'), el('p', 'mq-p', plain));
     body.append(r);
+  }
+  if (page === undefined && c.short) {
+    body.append(el('blockquote', 'mq-quote', `“${c.short}”`));
+    return w;
   }
   if (!s) {
     body.append(el('p', 'mq-p', `This view doesn’t carry §${c.section}. The citation and its quote are on the card.`));

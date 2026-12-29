@@ -1072,6 +1072,46 @@ void test('a blank Declassify On line the source list can fill says where the va
   assert.throws(() => read(made({ written: blank, longest: null })), /longest/);
 });
 
+void test('a blank line in an original classification is offered 10 years after the document date, beside its Reason', () => {
+  const { written } = authorityRow(read(raw('not-applicable')).items)!.facts as NativeNotApplicableFacts;
+  const counted = { date: '20360105', from: 'document_date', since: '20260105', standing: 'ahead' };
+  const facts = { written: { ...written, end: written.start }, reason: written, write: '20360105', counted };
+  const made = (template: string, value: unknown) =>
+    edited('not-applicable', (w) => Object.assign(authorityRow<any>(w.items)!, { template, facts: value }));
+  assert.deepEqual(authorityRow(read(made('declassify_on_blank', facts)).items)!.facts, facts);
+  const { written: _, ...rest } = facts;
+  const missing = { ...rest, block: written };
+  assert.deepEqual(authorityRow(read(made('declassify_on_missing', missing)).items)!.facts, missing);
+  const leap = { ...counted, since: '20280229', date: '20380301' };
+  assert.doesNotThrow(() => read(made('declassify_on_blank', { ...facts, write: '20380301', counted: leap })));
+  assert.doesNotThrow(() =>
+    read(made('declassify_on_blank', { ...facts, counted: { ...counted, standing: 'unknown' } })),
+  );
+  for (const wrong of [
+    { ...facts, longest: written },
+    { ...facts, reason: facts.written },
+    { ...facts, write: '20510105', counted: { ...counted, date: '20510105' } },
+    { ...facts, write: '20360106' },
+    { ...facts, counted: { ...counted, from: 'today' } },
+    { ...facts, counted: { ...counted, from: 'source_date' } },
+    { ...facts, counted: { ...counted, standing: 'passed' } },
+    { written: facts.written, reason: written },
+  ])
+    assert.throws(() => read(made('declassify_on_blank', wrong)), TypeError);
+});
+
+void test('a finding can rest on the executive order, which has a section and no page', () => {
+  const order = { source: 'eo_13526', section: '1.5(b)', short: 'marked for declassification 10 years from' };
+  const cited = (citation: unknown) => read(edited('portions', (w) => (w.items[0].citation = citation))).items[0]!;
+  assert.deepEqual(cited(order).citation, order);
+  for (const wrong of [
+    { ...order, page: 1 },
+    { ...order, section: 'H.8' },
+    { ...order, short: '' },
+  ])
+    assert.throws(() => cited(wrong), TypeError);
+});
+
 void test('a date worked out from an old code says what it was counted from and whether it has passed', () => {
   const counted = { date: '20490101', from: 'source_date', since: '20240101', standing: 'unknown' };
   const facts = (name: Fixture): any => authorityRow(read(raw(name)).items)!.facts;

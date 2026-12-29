@@ -883,7 +883,9 @@ export type NativeFindingFact =
 export type NativeFindingAsk =
   | { items: NativeHeldItem[]; answer: NativeHoldAnswer['answer']; scope_id: string }
   | { items: []; answer: 'present_or_absent'; scope_id: string };
-export type NativeFindingCitation = { source: 'capco_2016'; section: string; page: number; short: string };
+export type NativeFindingCitation =
+  | { source: 'capco_2016'; section: string; page: number; short: string }
+  | { source: 'eo_13526'; section: string; short: string };
 export type NativeMarkingFinding = {
   lane: 'banner' | 'portion' | 'authority';
   template: NativeMarkingFindingTemplate;
@@ -919,6 +921,7 @@ export type NativeAuthorityFacts =
   | NativeUnreadDeclassifyOnFacts
   | NativeBlankDeclassifyOnFacts
   | NativeMissingDeclassifyOnFacts
+  | NativeOriginalDeclassifyOnFacts
   | NativeRetiredDeclassifyOnFacts
   | NativeUnreadAuthorityLineFacts
   | NativeAuthorityLineApartFacts
@@ -932,6 +935,9 @@ export type NativeBlankDeclassifyOnFacts = {
   written: NativeFindingSpan;
   longest: NativeDocumentPlace;
 } & Partial<NativeCurrentDeclassifyOn>;
+export type NativeOriginalDeclassifyOnFacts = ({ written: NativeFindingSpan } | { block: NativeFindingSpan }) & {
+  reason: NativeFindingSpan;
+} & Required<NativeCurrentDeclassifyOn>;
 export type NativeCurrentDeclassifyOn = {
   write: string;
   counted?: NativeCountedDate;
@@ -1122,7 +1128,7 @@ function yearsLater(date: string, years: number): string {
   day.setUTCFullYear(day.getUTCFullYear() + years);
   return day.toISOString().slice(0, 10).replaceAll('-', '');
 }
-function countedDate(x: unknown, years: 25 | 50, where: string): string {
+function countedDate(x: unknown, years: 10 | 25 | 50, where: string): string {
   const o = keys(x, ['date', 'from', 'since', 'standing'], where);
   const date = compactDate(o.date, `${where}.date`);
   if (yearsLater(compactDate(o.since, `${where}.since`), years) !== date) fail(`${where}.since`);
@@ -1148,6 +1154,16 @@ function withCurrentValue(names: string[], x: unknown, where: string): string[] 
   const date = countedDate(row.counted, written === write ? 25 : 50, `${where}.counted`);
   if (written !== date) fail(`${where}.write`);
   return [...names, 'write', 'counted'];
+}
+function originalFacts(place: 'written' | 'block', x: unknown, where: string): Record<string, unknown> {
+  const o = keys(x, [place, 'reason', 'write', 'counted'], where);
+  const reason = findingSpan(o.reason, `${where}.reason`);
+  if (reason.start === reason.end) fail(`${where}.reason`);
+  if (countedDate(o.counted, 10, `${where}.counted`) !== o.write) fail(`${where}.write`);
+  const { from, standing } = object(o.counted, `${where}.counted`);
+  if (from !== 'document_date') fail(`${where}.counted.from`);
+  if (standing === 'passed') fail(`${where}.counted.standing`);
+  return o;
 }
 function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, where: string, bound: string): void {
   if (template === 'declassify_on_repeated') {
@@ -1230,17 +1246,23 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
     return;
   }
   if (template === 'declassify_on_blank') {
-    const o = keys(x, withCurrentValue(['written', 'longest'], x, where), where);
+    const original = Object.hasOwn(object(x, where), 'reason');
+    const o = original
+      ? originalFacts('written', x, where)
+      : keys(x, withCurrentValue(['written', 'longest'], x, where), where);
     const at = findingSpan(o.written, `${where}.written`);
     if (at.start !== at.end) fail(`${where}.written`);
-    documentPlace(o.longest, `${where}.longest`, bound);
+    if (!original) documentPlace(o.longest, `${where}.longest`, bound);
     return;
   }
   if (template === 'declassify_on_missing') {
-    const o = keys(x, withCurrentValue(['block', 'longest'], x, where), where);
+    const original = Object.hasOwn(object(x, where), 'reason');
+    const o = original
+      ? originalFacts('block', x, where)
+      : keys(x, withCurrentValue(['block', 'longest'], x, where), where);
     const block = findingSpan(o.block, `${where}.block`);
     if (block.start === block.end) fail(`${where}.block`);
-    documentPlace(o.longest, `${where}.longest`, bound);
+    if (!original) documentPlace(o.longest, `${where}.longest`, bound);
     return;
   }
   if (template === 'declassify_on_retired' || template === 'declassify_on_too_long') {
@@ -1276,6 +1298,14 @@ function authorityFacts(template: NativeMarkingFindingTemplate, x: unknown, wher
   });
 }
 function findingCitation(x: unknown, where: string): NativeFindingCitation {
+  if (object(x, where).source === 'eo_13526') {
+    const o = keys(x, ['source', 'section', 'short'], where);
+    const section = str(o.section, `${where}.section`);
+    if (!/^[1-6]\.\d{1,2}(\([a-z]\))?$/.test(section)) fail(`${where}.section`);
+    const short = str(o.short, `${where}.short`);
+    if (!short.trim()) fail(`${where}.short`);
+    return { source: 'eo_13526', section, short };
+  }
   const o = keys(x, ['source', 'section', 'page', 'short'], where);
   const section = str(o.section, `${where}.section`);
   if (!/^[A-H](\.[1-9]\d?)?$/.test(section)) fail(`${where}.section`);
