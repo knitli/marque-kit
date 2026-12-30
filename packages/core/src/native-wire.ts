@@ -812,6 +812,7 @@ const MARKING_FINDING_TEMPLATES = [
   'control_in_release_list',
   'release_conflict',
   'release_lists_differ',
+  'ucni_release_unconfirmed',
   'release_list_missing',
   'usa_as_foreign_owner',
   'owner_beside_fgi',
