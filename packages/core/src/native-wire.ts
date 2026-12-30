@@ -747,6 +747,7 @@ const MARKING_FINDING_TEMPLATES = [
   'releases_narrower_than_page',
   'displays_narrower_than_page',
   'leaves_out_relido',
+  'rel_to_in_place_of_eyes',
   'missing_owner',
   'missing_fgi',
   'names_concealed_owners',

@@ -332,6 +332,28 @@ void test('program names the engine cannot match are a note on the banner line t
   assert.equal(row.says.text, says);
 });
 
+void test('a REL TO line where the portions keep EYES ONLY is a warning on the banner line that needs nobody', () => {
+  const says =
+    'the portions on this page use EYES ONLY, which was still in use on the date of this document. This banner line should list the same countries that way: USA/GBR EYES ONLY.';
+  const text = edited('release-lists', (w) => {
+    const row = w.items.find((f: { lane: string }) => f.lane === 'banner');
+    Object.assign(row, {
+      template: 'rel_to_in_place_of_eyes',
+      severity: 'warning',
+      attention: { outcome: 'available', needs_person: 'none', blocks: 'never' },
+      facts: { banner: row.anchor.span, countries: ['USA', 'GBR'] },
+      says: { text: says },
+      asks: null,
+    });
+  });
+  const row = read(text).items.find((f) => f.template === 'rel_to_in_place_of_eyes')!;
+  assert.equal(row.lane, 'banner');
+  assert.equal(row.severity, 'warning');
+  assert.deepEqual(row.attention, { outcome: 'available', needs_person: 'none', blocks: 'never' });
+  assert.deepEqual(row.facts.countries, ['USA', 'GBR']);
+  assert.equal(row.says.text, says);
+});
+
 void test('a banner line whose release could not be checked is a warning that holds the document', () => {
   const rows = read(raw('release-not-compared')).items.filter((f) => f.template === 'release_not_compared');
   assert.equal(rows.length, 2, 'one for the line at the top of the page and one for the line at the bottom');
