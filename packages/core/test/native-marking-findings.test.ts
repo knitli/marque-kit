@@ -369,6 +369,24 @@ void test('a portion that mixes sources is an optional warning that never holds 
   assert.deepEqual(row.facts, { mixed: 'us_and_foreign', others: '2' });
 });
 
+void test('a reminder to keep information apart is a note that never holds the document', () => {
+  const row = read(
+    edited('unusual-release', (w) => {
+      Object.assign(w.items[0], {
+        template: 'keep_apart',
+        severity: 'info',
+        facts: { held: 'exdis' },
+        says: { text: 'A reminder: keep EXDIS information in a portion of its own.' },
+      });
+    }),
+  ).items[0]!;
+  assert.equal(row.template, 'keep_apart');
+  assert.equal(row.severity, 'info');
+  assert.equal(row.lane, 'portion');
+  assert.deepEqual(row.attention, { outcome: 'withheld', needs_person: 'optional', blocks: 'never' });
+  assert.deepEqual(row.facts, { held: 'exdis' });
+});
+
 void test('a banner line read across a line break is an optional warning over the lines it joined', () => {
   const says = 'This banner line runs over more than one line, and marque read it as one line.';
   const row = read(

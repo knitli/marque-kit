@@ -787,6 +787,7 @@ const MARKING_FINDING_TEMPLATES = [
   'likely_owner',
   'unusual_release',
   'mixed_portion',
+  'keep_apart',
   'level_below_control',
   'level_unread',
   'damaged_marking',
