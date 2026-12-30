@@ -722,8 +722,35 @@ void test('the choices of a repair are held to their shape', async () => {
     { ...base, choices: ['(S//NF)'], sentry_pick: true },
     { ...base, sentry_pick: false },
     { ...base, picked: true },
+    { ...base, choices: ['(S//NF)'], worked_out: true },
+    { ...base, worked_out: false },
   ])
     await assert.rejects(with_(bad), JSON.stringify(bad));
+});
+
+void test('a repair that Marque has not worked out says that the marking may grow', async () => {
+  const text = page('SECRET', '(S//REL TO USA, CAN, GBB) One.');
+  const calls = await tape('damaged-choices');
+  const says = async (more: Record<string, unknown>): Promise<string> => {
+    const s = await Session.open(
+      {
+        ...calls,
+        proposals: async (t, body) => {
+          const said = JSON.parse(await calls.proposals(t, body));
+          Object.assign(said.repairs[0], more);
+          return JSON.stringify(said);
+        },
+      },
+      text,
+    );
+    const q = s.review.doc.findings.find((f) => f.anchor?.portion === 1 && f.asks);
+    return q!.says.text;
+  };
+  const before = await says({});
+  assert.equal(
+    await says({ worked_out: false }),
+    `${before} In a document this long, Marque may still add to this marking after you choose.`,
+  );
 });
 
 const CONCEALED = page('TOP SECRET/FGI GBR/NOFORN', '(//FGI S//NF) One.');

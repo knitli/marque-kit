@@ -316,6 +316,7 @@ const MISSING_COUNTRY = {
   text: 'Which country is missing?',
   says: 'This list ends with a comma, so a country code may be missing after it. Type the code, or take the comma out.',
 };
+const MAY_ADD_MORE = 'In a document this long, Marque may still add to this marking after you choose.';
 const LEAVE_IT = reading('I checked it. Leave it as it is written.', { says: 'sign_off' });
 
 const CAB_LABEL: Record<NativeAuthorityLine, string> = {
@@ -735,6 +736,7 @@ class Reader {
           [
             (lacksCountry(rows) ? MISSING_COUNTRY.says : sentences(rows)) ||
               'This marking is not written correctly, and Marque can only guess what it should say.',
+            ...(repair.worked_out === false ? [MAY_ADD_MORE] : []),
             ...refusedBefore(repair),
           ].join(' '),
         ),
