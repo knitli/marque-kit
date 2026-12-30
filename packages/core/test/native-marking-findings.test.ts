@@ -1251,6 +1251,8 @@ void test('a line apart, a short label, a Reason with no category and a Reason b
     ['authority_label_informal', informal],
     ['reason_unrecognized', { written }],
     ['source_list_not_read', { written }],
+    ['authority_block_on_unclassified', { written, stands_alone: false }],
+    ['authority_block_on_unclassified', { written, stands_alone: true }],
     ['reason_beside_derived_from', both],
   ] as const) {
     const row = authorityRow(read(made(template, facts)).items)!;
@@ -1265,6 +1267,8 @@ void test('a line apart, a short label, a Reason with no category and a Reason b
     ['authority_label_informal', { written, write: [] }, /write/],
     ['authority_label_informal', { written, write: ['Declassify On', 'Declassify On'] }, /write/],
     ['authority_label_informal', { written, write: ['DECL ON'] }, /write/],
+    ['authority_block_on_unclassified', { written }, /facts/],
+    ['authority_block_on_unclassified', { written, stands_alone: 'no' }, /stands_alone/],
   ];
   for (const [template, facts, error] of refused) assert.throws(() => read(made(template, facts)), error);
 });
