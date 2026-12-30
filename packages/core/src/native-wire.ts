@@ -2123,7 +2123,7 @@ export type NativeEdit = NativeRefusal & {
   becomes: string;
 };
 export type NativeLinkedText = { span: NativeFindingSpan; becomes: string };
-export type NativeRepair = NativeEdit & { choices?: string[]; sentry_pick?: true };
+export type NativeRepair = NativeEdit & { choices?: string[]; sentry_pick?: true; worked_out?: false };
 const MAX_CHOICES = 4;
 const NO_CORRECTIONS = ['processing_limit', 'hides_a_marking', 'changes_do_not_settle'] as const;
 export type NativeProposals = {
@@ -2228,7 +2228,7 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
   const edits = (x: unknown, at: string): NativeEdit[] => arr(x, at).map((raw, i) => edit(raw, `${at} ${i}`));
   const repair = (raw: unknown, at: string): NativeRepair => {
     const row = object(raw, at);
-    const more = ['choices', 'sentry_pick'].filter((k) => k in row);
+    const more = ['choices', 'sentry_pick', 'worked_out'].filter((k) => k in row);
     const e: NativeRepair = edit(raw, at, more);
     if ('choices' in row) {
       const choices = arr(row.choices, `${at}.choices`).map((c) => str(c, `${at}.choices`));
@@ -2239,6 +2239,10 @@ export function parseNativeProposalsJson(text: string, maxBytes: number): Native
     if ('sentry_pick' in row) {
       if (row.sentry_pick !== true) fail(`${at}.sentry_pick`);
       e.sentry_pick = true;
+    }
+    if ('worked_out' in row) {
+      if (row.worked_out !== false || !e.choices) fail(`${at}.worked_out`);
+      e.worked_out = false;
     }
     const sure = (e.offered ?? e.change) === 'sure';
     if (e.sentry_pick ? !e.choices || !sure : e.choices && sure) fail(`${at}.sentry_pick`);
