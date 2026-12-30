@@ -1407,3 +1407,26 @@ void test('a finding carries the manual passage it rests on, or says there is no
   ])
     assert.throws(() => cited(wrong), TypeError, JSON.stringify(wrong));
 });
+
+void test('a finding can name the rows of the trace it rests on, and an engine that names none is still read', () => {
+  const resting = (rests_on: unknown) => read(edited('portions', (w) => (w.items[0].rests_on = rests_on))).items[0]!;
+  const claims = { claims: [1, 3, 6], decision: 0 };
+  const block = { cab_source_occurrence: [3, 2], cab_text_field: [0] };
+  assert.deepEqual(resting(claims).rests_on, claims);
+  assert.deepEqual(resting(block).rests_on, block);
+  assert.ok(!('rests_on' in read(edited('portions', (w) => delete w.items[0].rests_on)).items[0]!));
+  for (const wrong of [
+    null,
+    {},
+    { decision: 0 },
+    { claims: [] },
+    { claims: [1, 1] },
+    { claims: ['1'] },
+    { claims: [-1] },
+    { claims: [1.5] },
+    { claims: 1 },
+    { claims: [1], decision: null },
+    { claims: [1], text: ['S//NF'] },
+  ])
+    assert.throws(() => resting(wrong), TypeError);
+});

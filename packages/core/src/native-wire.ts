@@ -892,6 +892,19 @@ export type NativeFindingAsk =
 export type NativeFindingCitation =
   | { source: 'capco_2016'; section: string; page: number; short: string }
   | { source: 'eo_13526'; section: string; short: string };
+const RESTS_ON_ROWS = [
+  'claims',
+  'sci_occurrences',
+  'occurrences',
+  'observations',
+  'groups',
+  'cab_source_occurrence',
+  'cab_source_unknown',
+  'cab_text_field',
+  'cab_text_off_block',
+] as const;
+export type NativeTraceRow = (typeof RESTS_ON_ROWS)[number];
+export type NativeRestsOn = { readonly [table in NativeTraceRow]?: readonly number[] } & { readonly decision?: number };
 export type NativeMarkingFinding = {
   lane: 'banner' | 'portion' | 'authority';
   template: NativeMarkingFindingTemplate;
@@ -904,6 +917,7 @@ export type NativeMarkingFinding = {
   anchor: { scope_id: string | null; span: NativeFindingSpan };
   says: { text: string };
   citation?: NativeFindingCitation | null;
+  rests_on?: NativeRestsOn;
   proposed_level: string | null;
   facts: { readonly [name: string]: NativeFindingFact };
   asks: NativeFindingAsk | null;
@@ -1327,9 +1341,29 @@ function findingCitation(x: unknown, where: string): NativeFindingCitation {
   if (!short.trim()) fail(`${where}.short`);
   return { source: oneOf(o.source, ['capco_2016'] as const, `${where}.source`), section, page, short };
 }
+function rowNumber(x: unknown, where: string): number {
+  return typeof x === 'number' && Number.isSafeInteger(x) && x >= 0 ? x : fail(where);
+}
+function restsOn(x: unknown, where: string): NativeRestsOn {
+  const o = object(x, where);
+  const tables = RESTS_ON_ROWS.filter((table) => Object.hasOwn(o, table));
+  const decision = Object.hasOwn(o, 'decision');
+  keys(o, decision ? [...tables, 'decision'] : tables, where);
+  if (tables.length === 0) fail(where);
+  const rows = tables.map((table) => {
+    const ids = filled(o[table], `${where}.${table}`).map((id, i) => rowNumber(id, `${where}.${table}[${i}]`));
+    if (new Set(ids).size !== ids.length) fail(`${where}.${table}`);
+    return [table, ids] as const;
+  });
+  return {
+    ...Object.fromEntries(rows),
+    ...(decision ? { decision: rowNumber(o.decision, `${where}.decision`) } : {}),
+  };
+}
 function markingFinding(x: unknown, where: string, bound: string, mode?: NativeDeploymentMode): NativeMarkingFinding {
   const names = ['lane', 'template', 'severity', 'attention', 'anchor', 'says', 'proposed_level', 'facts', 'asks'];
   if (Object.hasOwn(object(x, where), 'citation')) names.push('citation');
+  if (Object.hasOwn(object(x, where), 'rests_on')) names.push('rests_on');
   const o = keys(x, names, where);
   const template = oneOf(o.template, MARKING_FINDING_TEMPLATES, `${where}.template`);
   const lane = oneOf(o.lane, ['banner', 'portion', 'authority'] as const, `${where}.lane`);
@@ -1391,6 +1425,7 @@ function markingFinding(x: unknown, where: string, bound: string, mode?: NativeD
     ...(o.citation === undefined
       ? {}
       : { citation: o.citation === null ? null : findingCitation(o.citation, `${where}.citation`) }),
+    ...(o.rests_on === undefined ? {} : { rests_on: restsOn(o.rests_on, `${where}.rests_on`) }),
     proposed_level: nullableString(o.proposed_level, `${where}.proposed_level`),
     facts: facts as { readonly [name: string]: NativeFindingFact },
     asks,
