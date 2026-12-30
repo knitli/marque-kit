@@ -250,6 +250,33 @@ void test('HVSACO beside a special access program needs a person and holds the d
   assert.equal(row.says.text, says);
 });
 
+void test('a release marking beside UCNI is a question, and holds the document only in a classified portion', () => {
+  const says =
+    '`DCNI` information is NOFORN until its originator approves its release, and this marking also has `REL TO USA, GBR`. If the originator approved that, keep `REL TO USA, GBR`. If not, write NOFORN instead.';
+  for (const [classified, severity, attention] of [
+    [true, 'error', { outcome: 'needs_fact', needs_person: 'required', blocks: 'finalize' }],
+    [false, 'warning', { outcome: 'withheld', needs_person: 'optional', blocks: 'never' }],
+  ] as const) {
+    const text = edited('wrong-markings', (w) => {
+      const row = w.items.find((f: { template: string }) => f.template === 'release_lists_differ');
+      Object.assign(row, {
+        template: 'ucni_release_unconfirmed',
+        severity,
+        attention,
+        facts: { control: row.anchor.span, release: row.anchor.span, classified },
+        says: { text: says },
+      });
+    });
+    const row = read(text).items.find((f) => f.template === 'ucni_release_unconfirmed')!;
+    assert.equal(row.lane, 'portion');
+    assert.equal(row.severity, severity);
+    assert.deepEqual(row.attention, attention);
+    assert.equal(row.facts.classified, classified);
+    assert.deepEqual(row.facts.release, row.anchor.span);
+    assert.equal(row.says.text, says);
+  }
+});
+
 void test('a name that is itself a marking word needs a person and holds the document', () => {
   const says = '`GBR` is a country code, so it cannot also be the name of a program, compartment or subcompartment.';
   const text = edited('wrong-markings', (w) => {
