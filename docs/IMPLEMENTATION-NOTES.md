@@ -105,6 +105,7 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 - **Reasons for classification come from the engine.** When the whole block is missing, `review()` asks `vocabulary` for `{"list":"reasons"}` once per engine and gives the Reason field its `choices`. The kit holds no copy of the list. A build without the call, or one that refuses it or answers with something else, gets the older card: no Reason field, and a sentence that says to write the block by hand.
 - Derived From and Reason stand in for each other (`instead_of`). The later answer counts and clears the earlier one, so a block never gets both.
 
+- **A document with no markings gets one question.** The engine's rows that add `UNCLASSIFIED` stand for one answer, so they never become corrections of their own. The finding has the shape `absent`, like a missing portion mark, so it waits with a dashed line until finalize. Such a reply has no portion and no banner to vouch for its `banner_edges`; the `no_markings` finding in the same reply does that.
 - **The country a list lacks.** A list that ends in a comma, such as `(S//REL TO USA, )`, asks for the country alone. `GBR` goes after the comma; a whole marking typed there is written as it stands.
 - **The other marking the author wrote.** The engine sends it as `instead`. It stays on the card after the correction is in, so choosing it then writes over what Marque wrote.
 

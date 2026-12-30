@@ -739,6 +739,7 @@ const MARKING_FINDING_TEMPLATES = [
   'top_and_bottom_differ',
   'in_middle_of_page',
   'no_portions',
+  'no_markings',
   'no_banner',
   'releases_wider_than_page',
   'displays_wider_than_page',
