@@ -495,8 +495,11 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     head.append(el('span', 'mq-stamp quiet', 'Changed'));
     c.append(head, say('p', 'mq-p', f.says.text));
     const row = el('div', 'mq-was');
-    if (was) row.append(el('span', null, 'Was'), mark(was, { size: 'sm' }), el('span', null, '→'));
-    row.append(mark(now, { size: 'sm' }));
+    if (!now) row.append(el('span', null, 'Taken out.'));
+    else {
+      if (was) row.append(el('span', null, 'Was'), mark(was, { size: 'sm' }), el('span', null, '→'));
+      row.append(mark(now, { size: 'sm' }));
+    }
     c.append(row);
     const [other] = f.outcome.kind === 'generated' ? (f.outcome.readings ?? []) : [];
     if (other?.result && mark(other.result).textContent !== mark(now).textContent) {

@@ -97,6 +97,46 @@ test('the memo is corrected card by card, and finalize says what is left', async
   expect(s.root.querySelector('.mq-do button')).toBeNull();
 });
 
+test('a block on an unclassified document can be taken out, and put back', async () => {
+  const start = page('UNCLASSIFIED', '(U) One.');
+  const s = await open(await tape('pane-needless-block'), start);
+  const id = s.live.pane.view()!.findings.find((f) => f.rule.predicate === 'authority_block_on_unclassified')!.id;
+  expect(s.live.sure()).toHaveLength(0);
+  s.row(id).click();
+  const card = s.row(id).nextElementSibling as HTMLElement;
+  expect(card.textContent).toContain('take the block out');
+  expect(card.textContent).not.toContain('source list');
+  expect(card.querySelector('.mq-mark')).toBeNull();
+  expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(
+    expect.arrayContaining(['Take it out', 'Keep as written']),
+  );
+  s.row(id).click();
+  await s.press(id, 'Take it out');
+  expect(s.text()).toBe('UNCLASSIFIED\n\n(U) One.\n\nUNCLASSIFIED\n');
+  const press = (what: string, label: string) =>
+    [...s.root.querySelectorAll<HTMLElement>(what)].find((b) => b.textContent?.startsWith(label))!.click();
+  press('[role=tab]', 'History');
+  expect(s.seen('.mq-history .mq-mark')).toEqual([]);
+  press('.mq-history button', 'Take back');
+  await vi.waitFor(() => expect(s.live.session.state.log.at(-1)?.value).toBeNull());
+  await s.live.check();
+  expect(s.text()).toBe(start);
+  expect(s.said).toEqual([]);
+});
+
+test('a block kept on an unclassified document stays, and the offer does not come back', async () => {
+  const start = page('UNCLASSIFIED', '(U) One.');
+  const s = await open(await tape('pane-needless-block-kept'), start);
+  const of = () => s.live.pane.view()!.findings.filter((f) => f.rule.predicate === 'authority_block_on_unclassified');
+  const [found] = of();
+  await s.press(found!.id, 'Keep as written');
+  s.set(start.replace('One.', 'One more.'));
+  await s.live.check();
+  expect(s.said).toEqual([]);
+  expect(of().map((f) => f.overridden)).toEqual([true]);
+  expect(s.text()).toContain(CAB);
+});
+
 test('a correction already written is taken back from History', async () => {
   const start = page('SECRET//NOFORN', '(S//NF) One.', '(S//NF/REL TO USA, GBR) Two.');
   const s = await open(await tape('pane-history'), start);
