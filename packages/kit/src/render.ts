@@ -251,6 +251,7 @@ const STAMP: Record<Rung, Stamp> = {
   action: ['attn', 'Needs you'],
   blocking: ['attn', 'Blocks finalize'],
 };
+const takesOut = (f: Subject): boolean => f.outcome?.result?.text === '';
 const offered = (f: Subject): boolean =>
   (f.outcome?.kind === 'available' || f.outcome?.kind === 'generated') && !!f.outcome.result;
 const advisory = (f: Subject): Stamp => [
@@ -440,7 +441,8 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
 
   if (answered(f)) {
     const v: ActValue = decision(f)?.value ?? {};
-    c.append(el('h3', 'mq-q', v.reading?.reading || (wasAsked(f) && v.free ? `You wrote ${v.free}.` : 'Changed.')));
+    const done = takesOut(f) ? 'Taken out.' : 'Changed.';
+    c.append(el('h3', 'mq-q', v.reading?.reading || (wasAsked(f) && v.free ? `You wrote ${v.free}.` : done)));
   } else if (f.overridden) {
     c.append(el('p', 'mq-p', 'Kept as written. Marque will report it.'));
   } else {
@@ -448,7 +450,8 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
     c.append(say('p', 'mq-p', f.says.text));
   }
 
-  const result = f.outcome?.result && (f.outcome.kind !== 'choices' || answered(f)) ? f.outcome.result : null;
+  const result =
+    f.outcome?.result && !takesOut(f) && (f.outcome.kind !== 'choices' || answered(f)) ? f.outcome.result : null;
   if (f.marking?.as_written && !result && !f.overridden) {
     const ctx = el('div', 'mq-was');
     ctx.append(el('span', null, 'As written'), placed(mark(f.marking.as_written, { size: 'sm', help })));
@@ -530,13 +533,15 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
   else if (
     canRecordAct(host) &&
     (f.can_keep_level ||
+      (takesOut(f) && !answered(f)) ||
       ((r === 'noticeable' || r === 'advisory') &&
         (f.outcome?.kind === 'applied' || f.outcome?.kind === 'chosen_over')))
   )
     foot.append(button('ghost', 'Keep as written', () => host.onAct?.(f, 'kept_as_written')));
   if (canWriteDocument(host) && offered(f) && !answered(f) && !f.overridden) {
     const acts = el('div', 'mq-acts');
-    acts.append(button('act', 'Apply', () => host.onAct?.(f, 'answered', { apply: true })));
+    const apply = takesOut(f) ? 'Take it out' : 'Apply';
+    acts.append(button('act', apply, () => host.onAct?.(f, 'answered', { apply: true })));
     c.append(acts);
   }
   if (foot.childElementCount) c.append(foot);
@@ -570,7 +575,7 @@ export function row(f: Subject, host: Host = {}, doc?: Doc | null): HTMLDivEleme
   li.append(el('span', 'where', where(f)));
   const what = el('div', 'what');
   what.append(say('div', 'say', f.asks ? f.asks.text : f.says.text));
-  const m = f.outcome?.result || f.marking?.as_written;
+  const m = (takesOut(f) ? null : f.outcome?.result) || f.marking?.as_written;
   if (m) what.append(mark(m, { form: 'folded', size: 'xs' }));
   li.append(what);
   const end = el('div', 'end');
@@ -1845,7 +1850,8 @@ export function receipt(doc: Doc, session: Session = {}): HTMLDivElement {
     b.append(el('span', null, `${f.rule.scheme}:${f.rule.predicate} · ${f.outcome.kind.replace(/_/g, ' ')}`));
     if (did.hasChildNodes()) b.append(document.createTextNode(' · '), did);
     if (f.marking?.as_written) b.append(placed(mark(f.marking.as_written, { size: 'xs' })));
-    if (!f.person && f.outcome?.result) b.append(placed(mark(f.outcome.result, { size: 'xs', state: 'changed' })));
+    if (!f.person && f.outcome?.result && !takesOut(f))
+      b.append(placed(mark(f.outcome.result, { size: 'xs', state: 'changed' })));
     ln.append(b);
     r.append(ln);
   }
@@ -2072,7 +2078,7 @@ export function mount(
       seen = x;
       const m = x && (act === 'answered' || act === 'changed') && !isArtifact(x) ? x.outcome?.result : null;
       what.replaceChildren(word);
-      if (m && isMarking(m)) what.append(placed(mark(m, { form: 'folded' })));
+      if (m && isMarking(m) && !(x && takesOut(x))) what.append(placed(mark(m, { form: 'folded' })));
     };
     paint();
     let left = UNDO_MS,

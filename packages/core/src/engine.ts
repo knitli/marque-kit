@@ -336,6 +336,7 @@ const BLANK_LINE: Record<NativeAuthorityLine, string> = {
     'This Declassify On line is blank. Marque offers the same value here as for the block this one repeats.',
 };
 const CAB = 'authority-block';
+const BLOCK_AGAIN = 'This is the same authority block again. If you take one out, take this one out too.';
 const KEEPS_THE_LIST =
   'Portions on this page say REL and take their countries from this line. Applying this also writes the countries on them, so they keep their list.';
 const REFUSED = {
@@ -825,14 +826,15 @@ class Reader {
           : overlaps(at, s) || within(at, s);
       });
       const id = this.id(key, s);
-      const lost = key === 'authority' && !fillsBlank && asOffered(row) !== 'sure';
+      const takesOut = key === 'authority' && !fillsBlank && becomes.text === '';
+      const lost = key === 'authority' && !fillsBlank && !takesOut && asOffered(row) !== 'sure';
       if (fillsBlank) this.filled.add(this.filledLine(s, becomes.text));
       const other = insteadOf(rows, 'Use this instead');
       this.findings.push({
         id,
         rule: { scheme: 'capco', predicate: rows[0]?.template ?? key },
         anchor: this.anchor(s),
-        marking: { as_written: s.start === s.end ? null : this.written(s), shape: 'recognized' },
+        marking: { as_written: s.start === s.end || takesOut ? null : this.written(s), shape: 'recognized' },
         says: {
           ...said(rows),
           text: [
@@ -853,7 +855,11 @@ class Reader {
           ...(other.length ? { readings: other } : {}),
         },
         asks: null,
-        ...(fillsBlank ? { needs_person: 'optional', blocks: 'finalize' } : attention(rows)),
+        ...(fillsBlank
+          ? { needs_person: 'optional', blocks: 'finalize' }
+          : takesOut
+            ? { needs_person: 'optional', blocks: 'never' }
+            : attention(rows)),
         ...(onlyTooHigh(rows) ? { can_keep_level: true } : {}),
       });
       this.edits[id] = [
@@ -900,7 +906,9 @@ class Reader {
         e,
         e.span.start === e.span.end
           ? BLANK_LINE[this.filledLine(spanOf(e.span), e.becomes)]
-          : 'This is how this line should be written.',
+          : e.becomes === ''
+            ? BLOCK_AGAIN
+            : 'This is how this line should be written.',
       );
   }
 
