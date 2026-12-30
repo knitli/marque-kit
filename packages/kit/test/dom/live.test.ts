@@ -317,6 +317,22 @@ test('a banner that is too high waits for finalize, and typing goes back to writ
   expect(live.review.pane.host.moment).toBe('editing');
 });
 
+test('a page with no markings opens nothing while a person writes, and at finalize one answer marks it', async () => {
+  const text = 'Meeting notes for Tuesday.\n\nWe met at noon.\n';
+  const { paper, live, quiet, card } = await open(await tape('live-unmarked'), text);
+  expect(paper.text).toBe(text);
+  expect(card()).toBe(null);
+  expect(paper.drawn).toEqual([['absent', 'Meeting notes']]);
+  await live.finalize();
+  await quiet();
+  const gate = paper.root.querySelector<HTMLElement>('.mq-live-gate')!;
+  expect(gate.textContent).toContain('Is this document unclassified?');
+  gate.querySelector<HTMLInputElement>('input[type="radio"]')!.click();
+  [...gate.querySelectorAll('button')].find((b) => b.textContent === 'Answer')!.click();
+  await quiet();
+  expect(paper.text).toBe(`UNCLASSIFIED\n\n${text}\nUNCLASSIFIED\n`);
+});
+
 async function doubting(text: string) {
   const calls = await tape('live');
   const start = text.indexOf('(//DEU');

@@ -436,7 +436,8 @@ function answersThis(
   }
 
   const loose = [...offered.repairs, ...offered.authority, ...offered.banner_edges];
-  if (loose.length && !views.length) refuse('another version of the document');
+  const unmarked = findings.items.some((r) => r.template === 'no_markings');
+  if (loose.length && !views.length && !unmarked) refuse('another version of the document');
   const lines = offered.banners.flatMap((b) => b.lines);
   const linked = lines.flatMap((l) => l.with ?? []);
   const doubtful = checked.doubtful_text?.places ?? [];
@@ -575,6 +576,7 @@ class Reader {
     take((r) => r.template === 'no_banner' && bare.includes(this.page(Number(r.anchor.span.start))));
     this.pageQuestions(take);
     for (const r of take((x) => x.asks !== null)) this.rowQuestion(r);
+    for (const r of take((x) => x.template === 'no_markings')) this.unmarked(r);
     for (const r of take((x) => x.severity === 'critical')) this.critical(r);
     const asked = [...this.questions.values()].flatMap((q) => q.places);
     for (const x of this.offered.repairs) {
@@ -701,6 +703,46 @@ class Reader {
       { kind: 'not_marking', text: 'Is this a marking?', says: said([r]), options, field: PORTION },
       attention([r]),
     ).rows.set('row', r);
+  }
+
+  private unmarked(r: NativeMarkingFinding): void {
+    const s = spanOf(r.anchor.span);
+    const start = { start: s.start, end: s.start };
+    const lines = this.offered.banner_edges;
+    const [first] = lines;
+    if (!first) {
+      this.findings.push({
+        id: this.id(r.template, start),
+        rule: { scheme: 'capco', predicate: r.template },
+        anchor: this.anchor(start),
+        marking: { as_written: null, shape: 'absent' },
+        says: { ...said([r]), template: r.template },
+        outcome: { kind: 'withheld', result: null },
+        asks: null,
+        ...attention([r]),
+      });
+      return;
+    }
+    const { id } = this.question(
+      r.template,
+      start,
+      {
+        kind: 'unclassified',
+        text: 'Is this document unclassified?',
+        says: said([r], [r.says.text, ...refusedBefore(first)].join(' ')),
+        options: [{ reading: `Yes. Apply ${first.becomes.trim()}.`, result: { text: first.becomes.trim() } }],
+        field: BANNER,
+      },
+      attention([r]),
+      lines.map((l) => spanOf(l.span)),
+      null,
+    ).finding;
+    this.edits[id] = lines.map((l) => ({ id, ...spanOf(l.span), text: l.becomes }));
+    this.offers.set(id, {
+      starts: lines.map((l) => Number(l.span.start)),
+      adds_line: true,
+      refused: lines.some((l) => l.change === 'none'),
+    });
   }
 
   private unread(r: NativeMarkingFinding): void {
@@ -885,7 +927,8 @@ class Reader {
       if ((offer === 'sure' || offer === 'needs_person') && result)
         add('portion', spanOf(p.span), result, p, 'This is how this portion marking should be written.');
     }
-    for (const e of this.offered.banner_edges)
+    const unmarked = [...this.questions.values()].some((q) => q.finding.rule.predicate === 'no_markings');
+    for (const e of unmarked ? [] : this.offered.banner_edges)
       add('edge', spanOf(e.span), { text: e.becomes }, e, 'A page needs the same banner line at its top and bottom.');
     for (const b of this.offered.banners)
       for (const l of b.lines)
@@ -1512,6 +1555,11 @@ export function editsFor(reviewed: Review, state: State): TextEdit[] {
     const typed =
       (e.value.free ? withCountry(f, e.value.free) : undefined) ??
       (canWriteMarking(e.value.reading?.result) ? e.value.reading?.result?.text : undefined);
+    const lines = f?.rule.predicate === 'no_markings' ? reviewed.edits[id] : undefined;
+    if (typed && lines) {
+      out.push(...lines.map((l) => ({ ...l, text: l.text.replace(l.text.trim(), () => typed) })));
+      continue;
+    }
     const put = f ? undefined : reviewed.written.filter((w) => w.id === id);
     if (typed && (f || put?.length === 1))
       out.push(

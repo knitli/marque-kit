@@ -454,6 +454,53 @@ void test('an unclassified document with no banner is ready, with a note', async
   assert.equal(s.ready, true);
 });
 
+const UNMARKED = 'Meeting notes for Tuesday.\n\nWe met at noon.\n';
+
+void test('a document with no markings waits quietly, then blocks until a person says what it is', async () => {
+  const s = await Session.open(await tape('unmarked'), UNMARKED);
+  assert.deepEqual(
+    s.doc.findings.map((f) => f.rule.predicate),
+    ['no_markings'],
+  );
+  assert.deepEqual(s.review.sure, []);
+  const ask = s.find('no_markings');
+  assert.equal(ask.asks?.text, 'Is this document unclassified?');
+  assert.match(ask.says.text, /Documents must have a banner line/);
+  assert.deepEqual(said(ask), ['Yes. Apply UNCLASSIFIED.']);
+  assert.equal(sections(s.doc, 'editing').must.length, 0);
+  assert.deepEqual(
+    sections(s.doc, 'finalize').must.map((x) => x.id),
+    [ask.id],
+  );
+  assert.equal(s.ready, false);
+  s.pick(ask, 0);
+  await s.write();
+  assert.equal(s.text, 'UNCLASSIFIED\n\nMeeting notes for Tuesday.\n\nWe met at noon.\n\nUNCLASSIFIED\n');
+  assert.equal(s.ready, true);
+});
+
+void test('a level typed as the answer becomes the banner line at both ends', async () => {
+  const s = await Session.open(await tape('unmarked-typed'), UNMARKED);
+  s.act(s.find('no_markings').id, { free: 'SECRET//NOFORN' });
+  await s.write();
+  assert.ok(s.text.startsWith('SECRET//NOFORN\n\nMeeting'));
+  assert.ok(s.text.endsWith('noon.\n\nSECRET//NOFORN\n'));
+  assert.equal(s.ready, false);
+});
+
+void test('UNCLASSIFIED is not offered beside a sign that the document is classified', async () => {
+  const s = await Session.open(await tape('unmarked-clue'), `Meeting notes.\n\n${CAB}\n`);
+  const found = s.find('no_markings');
+  assert.equal(found.asks, null);
+  assert.match(found.says.text, /classification authority block/);
+  assert.deepEqual(s.review.sure, []);
+  assert.equal(
+    sections(s.doc, 'finalize').must.some((x) => x.id === found.id),
+    true,
+  );
+  assert.equal(s.ready, false);
+});
+
 void test('an edit made while the pane waits is read before anything is written over it', async () => {
   const s = await Session.open(
     await tape('moved-on'),
