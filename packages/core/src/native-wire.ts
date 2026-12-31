@@ -898,6 +898,7 @@ const RESTS_ON_ROWS = [
   'occurrences',
   'observations',
   'groups',
+  'origin_equity',
   'cab_source_occurrence',
   'cab_source_unknown',
   'cab_text_field',
