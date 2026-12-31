@@ -1413,9 +1413,11 @@ void test('a finding can name the rows of the trace it rests on, and an engine t
   const claims = { claims: [1, 3, 6], decision: 0 };
   const block = { cab_source_occurrence: [3, 2], cab_text_field: [0] };
   const owner = { origin_equity: [0] };
+  const dated = { observations: [2], date_evidence: [0] };
   assert.deepEqual(resting(claims).rests_on, claims);
   assert.deepEqual(resting(block).rests_on, block);
   assert.deepEqual(resting(owner).rests_on, owner);
+  assert.deepEqual(resting(dated).rests_on, dated);
   assert.ok(!('rests_on' in read(edited('portions', (w) => delete w.items[0].rests_on)).items[0]!));
   for (const wrong of [
     null,
