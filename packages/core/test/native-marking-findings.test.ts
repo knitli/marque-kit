@@ -1434,3 +1434,75 @@ void test('a finding can name the rows of the trace it rests on, and an engine t
   ])
     assert.throws(() => resting(wrong), TypeError);
 });
+
+const REPEATED = {
+  lane: 'portion',
+  template: 'portion_level_form',
+  severity: 'error',
+  attention: null,
+  anchor: { scope_id: '0', span: { start: '20', end: '28' } },
+  says: { text: 'This is how a banner line writes this classification. A portion mark writes it `S`.' },
+  citation: null,
+  proposed_level: null,
+  facts: {
+    short: 'S',
+    written: { start: '20', end: '28' },
+    slash: { start: '22', end: '23' },
+    banner: { start: '0', end: '14' },
+  },
+  asks: null,
+};
+const said = (...items: object[]): string =>
+  edited('portions', (wire) => {
+    wire.items = items;
+  });
+
+void test('a finding said once for many places is read as one finding at each place', () => {
+  const between = { ...REPEATED, anchor: { scope_id: '1', span: { start: '45', end: '47' } }, facts: { short: 'C' } };
+  const grouped = {
+    ...REPEATED,
+    also_at: [
+      ['40', '48'],
+      ['60', '68'],
+    ],
+  };
+  const items = read(said(grouped, between)).items;
+  assert.deepEqual(
+    items.map((f) => f.anchor),
+    [
+      { scope_id: '0', span: { start: '20', end: '28' } },
+      { scope_id: null, span: { start: '40', end: '48' } },
+      { scope_id: '1', span: { start: '45', end: '47' } },
+      { scope_id: null, span: { start: '60', end: '68' } },
+    ],
+  );
+  assert.deepEqual(items[3]!.facts, {
+    short: 'S',
+    written: { start: '60', end: '68' },
+    slash: { start: '62', end: '63' },
+    banner: { start: '0', end: '14' },
+  });
+  assert.ok(items.every((f) => !('also_at' in f)));
+  assert.equal(items[1]!.says.text, REPEATED.says.text);
+});
+
+void test('a list of other places the engine would not send is refused', () => {
+  const at = (also_at: unknown, more: object = {}): string => said({ ...REPEATED, ...more, also_at });
+  assert.throws(() => read(at([])), /also_at empty/);
+  assert.throws(() => read(at([['10', '18']])), /also_at out of source order/);
+  assert.throws(
+    () =>
+      read(
+        at([
+          ['60', '68'],
+          ['40', '48'],
+        ]),
+      ),
+    /also_at out of source order/,
+  );
+  assert.throws(() => read(at([['48', '40']])), /also_at\[0\] order/);
+  assert.throws(() => read(at([['40', '48', '50']])), /also_at\[0\]/);
+  assert.throws(() => read(at([['40']])), /also_at\[0\]/);
+  const asks = JSON.parse(raw('orcon')).items.find((f: { asks: unknown }) => f.asks);
+  assert.throws(() => read(said({ ...asks, also_at: [['400', '408']] })), /also_at on a question/);
+});
