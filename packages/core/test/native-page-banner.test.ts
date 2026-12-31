@@ -60,7 +60,7 @@ void test('the engine bytes for a page under a disagreeing banner carry the SECR
     chosen_over: { status: 'available', dimension: 'icd710_source_era', items: [] },
     proposal: null,
     forms: {
-      portion: null,
+      portion: { text: '(S//NF)', layers: [{ tokens: [{ t: '(S' }] }, { tokens: [{ t: '//NF)' }] }] },
       banner_line: { text: 'SECRET//NOFORN', layers: [{ tokens: [{ t: 'SECRET' }] }, { tokens: [{ t: '//NOFORN' }] }] },
       banner_title: {
         text: 'SECRET//NOT RELEASABLE TO FOREIGN NATIONALS',
