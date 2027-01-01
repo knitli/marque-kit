@@ -10,11 +10,11 @@ afterEach(() => document.body.replaceChildren());
 
 const TEXT = '8. No mark here.\n9. (U) Two.';
 
-function open(text = TEXT, colors = false) {
+function open(text = TEXT, banners = false) {
   const root = document.body.appendChild(document.createElement('div'));
   const box = root.appendChild(document.createElement('textarea'));
   box.value = text;
-  const surface = textBoxes(root, { boxes: () => [box], spaces: true, colors: () => colors });
+  const surface = textBoxes(root, { boxes: () => [box], spaces: true, banners });
   let changes = 0;
   const stop = surface.watch({
     typed: () => void changes++,
@@ -104,16 +104,19 @@ test('copied words leave the space behind', () => {
   expect(event.clipboardData!.getData('text/plain')).toBe(TEXT);
 });
 
-test('colors are drawn on the copy above the box, part by part, and only when asked for', () => {
-  const marks = [{ start: 20, end: 23, banner: false }];
-  const inked = (root: HTMLElement) =>
-    [...root.querySelectorAll('[class^="mq-ink-"]')].map((n) => `${n.className} ${n.textContent}`);
-  const on = open(TEXT, true);
-  on.surface.draw([], marks);
-  expect(inked(on.root)).toEqual(['mq-ink-quiet (', 'mq-ink-u U', 'mq-ink-quiet )']);
-  const off = open(TEXT, false);
-  off.surface.draw([], marks);
-  expect(inked(off.root)).toEqual([]);
+test('a banner line in the text is drawn as one only when asked for, and no other letters are colored', () => {
+  const text = 'SECRET//NOFORN\n(S//NF) One.';
+  const marks = [
+    { start: 0, end: 14, banner: true },
+    { start: 15, end: 22, banner: false },
+  ];
+  const drawn = (banners: boolean) => {
+    const { root, surface } = open(text, banners);
+    surface.draw([], marks);
+    return [...root.querySelectorAll('.mq-over i')].map((n) => `${n.className} ${n.textContent}`);
+  };
+  expect(drawn(true)).toEqual(['mq-band mq-level-s SECRET//NOFORN']);
+  expect(drawn(false)).toEqual([]);
 });
 
 test('the part of a marking that changed is drawn inside its line', () => {

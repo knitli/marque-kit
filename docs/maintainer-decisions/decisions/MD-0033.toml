@@ -15,7 +15,6 @@ In Live mode the page itself shows what changed, what needs the person and where
 - A paragraph with words and no portion mark gets a colored space to type in. It appears only once the person has left the paragraph. The parentheses are not theirs to type, and are accepted when typed.
 - A card at the cursor starts with a heading of a few words and the choices. The rule, the citation and the help are one step away.
 - A marking with nothing wrong opens no card while it can be seen, and a small box with only the marking when it has scrolled away.
-- A host may color the parts of a marking on screen. The colors are never printed.
 """
 rationale = "A person should find what they need by looking, in their normal way of working, and see the banner follow what they write."
 rejected = ["Put the missing-mark space in after a short delay.", "Hold a lower banner line until finalize."]

@@ -54,7 +54,6 @@ function show(next: string): void {
     fit(b);
   });
 }
-const colors = $<HTMLInputElement>('colors');
 await document.fonts.ready;
 const engine = await openEngine();
 const missing = async (): Promise<string> => {
@@ -66,7 +65,7 @@ const live = mountLive(
     document: { chain_id: 'demo', source_id: 'document', contribution_id: 'body', viewer_id: 'author' },
   },
   {
-    surface: textBoxes(sheets, { boxes, resized: fit, spaces: true, colors: () => colors.checked }),
+    surface: textBoxes(sheets, { boxes, resized: fit, spaces: true, banners: true }),
     banners(pages) {
       for (const page of pages)
         for (const line of sheets.children[page.page - 1]?.querySelectorAll<HTMLElement>('[data-edge]') ?? [])
@@ -84,7 +83,6 @@ presenter.addEventListener('click', () => {
   presenter.setAttribute('aria-pressed', String(live.paused));
   $('step').hidden = !live.paused;
 });
-colors.addEventListener('change', () => live.redraw());
 $('step').addEventListener('click', () => void live.step());
 $('finalize').addEventListener('click', () => void live.finalize());
 $('theme').addEventListener('change', ({ target }) => {

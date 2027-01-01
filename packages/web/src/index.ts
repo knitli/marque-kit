@@ -12,7 +12,7 @@ import {
   type SurfaceEvents,
 } from '@knitli/marque-kit-core/cursor';
 import { applyEdits, type Span } from '@knitli/marque-kit-core/engine';
-import { inks, levelOf } from '@knitli/marque-kit-core/ink';
+import { levelOf } from '@knitli/marque-kit-core/ink';
 import {
   empty,
   putIn,
@@ -64,10 +64,13 @@ export interface TextBoxOptions {
   boxes: () => readonly HTMLTextAreaElement[];
   resized?: (box: HTMLTextAreaElement) => void;
   spaces?: boolean;
-  colors?: () => boolean;
+  banners?: boolean;
 }
 
-export function textBoxes(root: HTMLElement, { boxes, resized, spaces = false, colors }: TextBoxOptions): MarkSurface {
+export function textBoxes(
+  root: HTMLElement,
+  { boxes, resized, spaces = false, banners = false }: TextBoxOptions,
+): MarkSurface {
   const sheets = new Map<HTMLTextAreaElement, Sheet>();
   let writing = false;
   let composing = false;
@@ -147,15 +150,8 @@ export function textBoxes(root: HTMLElement, { boxes, resized, spaces = false, c
     return node;
   }
 
-  function words(value: string, from: number, to: number, parts: readonly Span[], marks: readonly Span[]): Node[] {
-    const colored = colors?.()
-      ? marks
-          .filter((m) => m.start < to && from < m.end)
-          .flatMap((m) =>
-            inks(value.slice(m.start, m.end)).map((i) => ({ ...i, start: m.start + i.start, end: m.start + i.end })),
-          )
-      : [];
-    const cuts = [from, to, ...[...parts, ...colored].flatMap((s) => [s.start, s.end])]
+  function words(value: string, from: number, to: number, parts: readonly Span[] = []): Node[] {
+    const cuts = [from, to, ...parts.flatMap((s) => [s.start, s.end])]
       .filter((at) => from <= at && at <= to)
       .toSorted((a, b) => a - b);
     const out: Node[] = [];
@@ -163,11 +159,9 @@ export function textBoxes(root: HTMLElement, { boxes, resized, spaces = false, c
       if (k && cuts[k - 1] === at) continue;
       const end = cuts.find((c) => c > at);
       if (end === undefined) break;
-      const ink = colored.find((c) => c.start <= at && end <= c.end);
       const part = parts.some((p) => p.start <= at && end <= p.end);
-      const name = [ink && `mq-ink-${ink.ink}`, part && 'mq-part'].filter(Boolean).join(' ');
       const text = value.slice(at, end);
-      out.push(name ? piece(text, name) : document.createTextNode(text));
+      out.push(part ? piece(text, 'mq-part') : document.createTextNode(text));
     }
     return out;
   }
@@ -205,14 +199,12 @@ export function textBoxes(root: HTMLElement, { boxes, resized, spaces = false, c
         .concat(blanks.map((b) => ({ ...b, parts: [] })))
         .filter((l) => l.start < l.end)
         .toSorted((a, b) => a.start - b.start);
-      const shown = marks.filter(mine).map(place);
-      const painted = !!colors;
-      const drawn = JSON.stringify([value, own, shown, colors?.()]);
-      box.classList.toggle('mq-under', painted);
-      sheet.over.classList.toggle('mq-paint', painted);
+      const bands = banners ? marks.filter((m) => m.banner && mine(m)).map(place) : [];
+      const drawn = JSON.stringify([value, own, bands]);
+      box.classList.toggle('mq-under', banners);
+      sheet.over.classList.toggle('mq-paint', banners);
       if (drawn !== sheet.drawn) {
         sheet.drawn = drawn;
-        const bands = colors?.() ? shown.filter((m) => m.banner) : [];
         const row = (from: number, to: number): Node[] => {
           const out: Node[] = [];
           let at = from;
@@ -220,11 +212,11 @@ export function textBoxes(root: HTMLElement, { boxes, resized, spaces = false, c
             if (l.start < at || l.end > to) continue;
             const span = document.createElement('span');
             span.className = `mq-line-${l.line}${l.slot ? ' mq-slot' : ''}`;
-            span.append(...words(value, l.start, l.end, l.parts, bands.some((b) => holds(b, l)) ? [] : shown));
-            out.push(...words(value, at, l.start, [], shown), span);
+            span.append(...words(value, l.start, l.end, l.parts));
+            out.push(...words(value, at, l.start), span);
             at = l.end;
           }
-          return [...out, ...words(value, at, to, [], shown)];
+          return [...out, ...words(value, at, to)];
         };
         const nodes: Node[] = [];
         let at = 0;

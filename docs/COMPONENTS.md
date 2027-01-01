@@ -925,7 +925,7 @@ What is drawn, by rung
 ·Not final (while typing) — dashed line and tint, draft-ink: the marking has no end yet, such as (S//REL TO USA,. Marque says and changes nothing until it is closed or the cursor leaves it.
 ·Unsure — thin dotted, text-muted: text that looks like a marking but may not be one. It never needs an answer and never holds the document.
 ·A correction Marque made keeps its thin line until the person has seen its card. After that, no line.
-On a web page's text boxes these are drawn by @knitli/marque-kit-web on a see-through copy of the text, because the highlight API can't reach inside a textarea. Pointing at a marking or its paragraph, or resting the cursor in it, opens a short card there, as a popover (mountLive). The part Marque changed is tinted and underlined. With colors on, each part of a marking has its own color on screen, never on paper.
+On a web page's text boxes these are drawn by @knitli/marque-kit-web on a see-through copy of the text, because the highlight API can't reach inside a textarea. Pointing at a marking or its paragraph, or resting the cursor in it, opens a short card there, as a popover (mountLive). The part Marque changed is tinted and underlined.
 Word host · built from Word's own formattingcontent controls for tracking and the title tab; underline styles for the shape
 Marque · banner (generated)SECRET//FGI AUS GBR//NOFORN
 

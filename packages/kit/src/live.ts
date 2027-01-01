@@ -57,7 +57,6 @@ export interface MountedLive {
   check(): Promise<void>;
   finalize(): Promise<void>;
   next(): boolean;
-  redraw(): void;
   pause(on: boolean): Promise<void>;
   step(): Promise<boolean>;
   destroy(): void;
@@ -753,7 +752,6 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     check: () => review.check(),
     finalize,
     next,
-    redraw,
     async pause(on) {
       paused = on;
       rounds = 0;

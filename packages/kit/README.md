@@ -144,7 +144,6 @@ From the keyboard, Alt and the down arrow opens the card, Tab goes into it, Esca
 - Only a correction that replaces text goes in while the person writes. A new banner line and an authority block wait for `finalize()`. A banner line that is too high is lowered as they write, unless they put it back.
 - `pane` takes an element for the pane. Its cards have the whole question, the explanation and a field to type in; only the cards at the cursor are short. Without one, `finalize()` opens the gate in a window. If a check fails and there is no pane, a small notice on the page says so, with **Try again**. It goes away after the next check that works.
 - `banners` is called with `{ page, typed, marking }` for every page each time Marque has checked, so the page can show each banner line as it stands. `typed` says the writer typed one themselves. `drawBanner(node, banner)` from `@knitli/marque-kit/live` draws one in the color of its level. With `banners` set, `finalize()` writes the lines that are shown and doesn't ask about them.
-- `redraw()` draws the lines again, for a page that turned colors on or off.
 - `readOnly: true` checks and explains, and never writes, not even at finalize.
 - `pause(true)` holds every correction, and `step()` makes the next one. They are for demonstrations.
 - A surface that shows its own pop-ups, as Word does, sets `popups`. Live then opens no card, and each line it draws carries `offers`: the markings a person can pick there. `load()` lets a surface read its text without blocking, and `holds()` says when corrections must wait.

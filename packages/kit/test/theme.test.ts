@@ -64,7 +64,7 @@ for (const [name, t] of [
   }));
   const measured = (f: string, b: string): boolean => PAIRS.some(([x, y]) => x === f && y === b);
 
-  const INKS = ['done-ink', 'draft-ink', 'ink-u', 'ink-r', 'ink-c', 'ink-s', 'ink-ts', 'ink-owner'];
+  const INKS = ['done-ink'];
   const TEXT = ['text', 'text-muted', 'act-ink', 'attn-ink', 'error-ink'];
   const LABELS: Record<string, string> = {
     'level-light': 'on a banner line in the color of its level',

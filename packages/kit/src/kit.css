@@ -1166,36 +1166,6 @@
 .mq-over.mq-paint {
   color: var(--mq-text);
 }
-.mq-ink-u {
-  color: var(--mq-ink-u);
-}
-.mq-ink-r {
-  color: var(--mq-ink-r);
-}
-.mq-ink-c {
-  color: var(--mq-ink-c);
-}
-.mq-ink-s {
-  color: var(--mq-ink-s);
-}
-.mq-ink-ts {
-  color: var(--mq-ink-ts);
-}
-.mq-ink-release {
-  color: var(--mq-act-ink);
-}
-.mq-ink-owner {
-  color: var(--mq-ink-owner);
-}
-.mq-ink-control {
-  color: var(--mq-draft-ink);
-}
-.mq-ink-quiet {
-  color: var(--mq-text-muted);
-}
-.mq-paint :is(.mq-line-must-act, .mq-line-absent, .mq-line-unfinished) i {
-  color: var(--mq-text);
-}
 
 .mq-banner {
   padding: 6px 12px;
@@ -1285,6 +1255,11 @@
   background: var(--mq-level-ts-sci);
 }
 .mq-band [class^='mq-line-'] {
+  background: transparent;
+  text-decoration-color: currentColor;
+}
+.mq-paint .mq-band .mq-part {
+  color: inherit;
   background: transparent;
   text-decoration-color: currentColor;
 }
