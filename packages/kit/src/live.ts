@@ -487,7 +487,8 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
 
   function helpRow(row: HelpRow): HTMLElement {
     const line = el('div', 'mq-at-row');
-    line.append(el('b', 'mq-at-code', row.name), ` ${row.title}. ${row.says} `);
+    const title = row.name.includes(row.title) ? '' : ` ${row.title}.`;
+    line.append(el('b', 'mq-at-code', row.name), `${title} ${row.says} `);
     if (row.watch_for) line.append(el('span', 'mq-at-more', `${row.watch_for} `));
     const link = cite(row.citation, review.pane.host);
     if (link) line.append(link);
@@ -739,6 +740,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
         redraw();
       },
     });
+    gate.querySelector<HTMLElement>('.mq-q')?.focus({ preventScroll: true });
   }
 
   return {

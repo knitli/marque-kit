@@ -62,6 +62,7 @@
   --mq-border-hair: 1px;
   --mq-tab-rule: 2px;
   --mq-unit: 4px;
+  --mq-target: 28px;
   --mq-shadow-overlay: 0 8px 28px rgba(47, 55, 50, 0.18);
 
   --mq-duration: 180ms;
@@ -402,7 +403,7 @@
   letter-spacing: 0.02em;
   line-height: 1;
   padding: 8px 14px;
-  min-height: 32px;
+  min-height: max(32px, var(--mq-target));
   border: var(--mq-border) solid var(--mq-rule-strong);
   border-radius: var(--mq-radius);
   background: transparent;
@@ -504,6 +505,13 @@
   transform: rotate(45deg);
 }
 
+@media (pointer: coarse) {
+  .mq,
+  [data-mq-theme] {
+    --mq-target: 44px;
+  }
+}
+
 @media print {
   .mq,
   [data-mq-theme] {
@@ -566,6 +574,9 @@
   }
   .mq-mark {
     forced-color-adjust: auto;
+  }
+  .mq-btn {
+    border-color: ButtonText;
   }
   .mq-tip {
     background: Canvas;

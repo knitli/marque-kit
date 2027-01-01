@@ -155,8 +155,13 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 - **When the space for a missing portion mark appears.** Only when the paragraph has a letter in it, has no mark, and the cursor has left it. There is no timer, because any delay is too short for someone. Once it is there it stays when the cursor comes back, so it doesn't jump away from the person who came to fill it.
 - **Only a real change is tinted.** Something taken out has no letters to tint, and a marking that changed as a whole has no part to point at. Both get the underline alone.
 - The gate opens in a window only when there is no pane, and typing closes it: the text changed, so its answer no longer stands.
+- **The gate takes focus on its heading.** A screen reader then reads what stands in the way before it reaches the first field, and the next Tab is that field.
 - **A failed check is said out loud.** Lines go away when a check fails, and text with no lines looks finished. The pane says so where there is one; without one, the notice does.
 - **Finalize writes the banner lines on show.** When the page shows them with `banners`, the person has been looking at them, so asking again would be a question with one answer.
+
+## packages/web/src/index.ts
+
+- **The color behind a banner line covers every row it wraps to.** The color is drawn on the copy of the text, which can't say how many rows a line took, so `lay()` counts them each time the copy is laid. Without it the second row is white words on white paper.
 
 ## packages/web/src/slot.ts
 
@@ -199,3 +204,14 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 ## packages/kit/src/kit.css
 
 The browser's own placeholder grey in a field is too faint on a dark surface, so `.mq-field input::placeholder` uses `--mq-text-muted` at full opacity.
+
+- A control is at least `--mq-target` high. The size follows the pointer and not the width of the screen, because a tablet is wide and is still used with a finger.
+- At finalize the window is its own size container. Otherwise its authority block would follow the width of the page behind it, and stay in two columns on a phone.
+- In forced colors a button gets a border, because the system takes its background away.
+
+## demo/live.html and demo/live.ts
+
+- The page stays hidden until its fonts are in and the boxes fit their text, so nothing moves after it is first seen. It shows after three seconds in any case.
+- A textarea doesn't grow with its text. Each one is fitted again when the window changes size, and a page that is scrolled stays where it was.
+- Another example replaces the document in place and doesn't reload the page, so the theme and the keyboard's place are kept.
+- F8 isn't on a phone's keyboard, so the strip at the bottom has a button that does the same.

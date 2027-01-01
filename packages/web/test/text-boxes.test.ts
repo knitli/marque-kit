@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { afterEach, expect, test } from 'vite-plus/test';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 import type { SurfaceEvents } from '@knitli/marque-kit-core/cursor';
 import type { Review } from '@knitli/marque-kit-core/engine';
 import { textBoxes } from '../src/index.ts';
@@ -83,6 +83,17 @@ test('selected words are not a cursor, and neither is a box without focus', () =
   expect(surface.cursor()).toBe(12);
   box.setSelectionRange(0, 3);
   expect(surface.cursor()).toBe(null);
+});
+
+test('a wrapped banner line is colored once for each row it takes', () => {
+  const rows = [new DOMRect(0, 10, 90, 20), new DOMRect(90, 10, 5, 20), new DOMRect(0, 30, 60, 20), new DOMRect(0, 50)];
+  const measured = vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue(rows as unknown as DOMRectList);
+  const root = document.body.appendChild(document.createElement('div'));
+  const box = root.appendChild(document.createElement('textarea'));
+  box.value = 'SECRET//NOFORN\n\n(S//NF) One.';
+  textBoxes(root, { boxes: () => [box], banners: true }).draw([], [{ start: 0, end: 14, banner: true }]);
+  measured.mockRestore();
+  expect(root.querySelector<HTMLElement>('.mq-band')!.style.getPropertyValue('--mq-band-rows')).toBe('2');
 });
 
 const silent: SurfaceEvents = {

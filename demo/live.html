@@ -10,6 +10,9 @@
     <title>Marque, live check</title>
     <link rel="stylesheet" href="../packages/kit/src/theme.css" />
     <link rel="stylesheet" href="../packages/kit/src/kit.css" />
+    <link rel="preload" href="./brand/archivo.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./brand/literata.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./brand/ocr-b.woff2" as="font" type="font/woff2" crossorigin />
     <style>
       @font-face {
         font-family: 'Archivo';
@@ -36,6 +39,15 @@
         margin: 0;
         min-height: 100vh;
       }
+      .loading > * {
+        visibility: hidden;
+        animation: show 0s 3s forwards;
+      }
+      @keyframes show {
+        to {
+          visibility: visible;
+        }
+      }
       .top {
         display: flex;
         flex-wrap: wrap;
@@ -45,11 +57,18 @@
         background: #2f3732;
         color: #f1f7ed;
         font: 600 14px/1.4 var(--mq-font-display);
+        forced-color-adjust: none;
       }
       .top img {
         display: block;
+        width: 69px;
         height: 26px;
         margin-right: auto;
+      }
+      .top label {
+        display: flex;
+        gap: 8px;
+        align-items: center;
       }
       .top select {
         font: inherit;
@@ -57,7 +76,15 @@
         background: #f1f7ed;
         border: 0;
         border-radius: 2px;
+        width: 180px;
+        min-height: 32px;
         padding: 5px 8px;
+      }
+      .top #sample {
+        width: 340px;
+      }
+      .top select:focus-visible {
+        outline-color: #f1f7ed;
       }
       .live {
         max-width: 940px;
@@ -69,11 +96,16 @@
         flex-wrap: wrap;
         gap: 10px 14px;
         align-items: center;
+        margin-left: -6px;
+      }
+      .bar [aria-pressed='true'] {
+        border-color: var(--mq-act-ink);
+        background: var(--mq-act-tint);
       }
       .key {
         display: flex;
         flex-wrap: wrap;
-        gap: 6px 22px;
+        gap: 10px 22px;
         margin: 14px 0 0;
         padding: 0;
         list-style: none;
@@ -84,6 +116,9 @@
         display: inline;
         color: inherit;
       }
+      .key .mq-part {
+        background: color-mix(in srgb, var(--mq-done-tint) 60%, transparent);
+      }
       .key [class^='mq-line-'] {
         padding: 0 4px;
       }
@@ -91,7 +126,7 @@
         content: none;
       }
       .note {
-        margin: 10px 0 0;
+        margin: 16px 0 0;
         color: var(--mq-text-muted);
         font-size: 14px;
       }
@@ -100,17 +135,29 @@
         border: 1px solid var(--mq-rule-strong);
         background: var(--mq-surface);
       }
+      .sheet [data-edge]:empty {
+        min-height: calc(var(--mq-size-md) * 1.5 + 12px);
+        background: var(--mq-surface-sunken);
+      }
       .end {
         position: sticky;
-        bottom: 16px;
+        bottom: 0;
+        z-index: 1;
         display: flex;
-        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+        align-items: center;
+        justify-content: space-between;
         margin-top: 16px;
-        pointer-events: none;
+        padding: 10px 0;
+        border-top: 1px solid var(--mq-rule);
+        background: var(--mq-ground);
       }
-      .end button {
-        pointer-events: auto;
-        box-shadow: var(--mq-shadow-overlay);
+      .end .ghost {
+        margin-left: -6px;
+      }
+      .mq-live-down {
+        bottom: 72px;
       }
       .sheet > div {
         position: relative;
@@ -135,6 +182,37 @@
         outline: 2px solid var(--mq-focus);
         outline-offset: -2px;
       }
+      @media (max-width: 760px) {
+        .top {
+          padding: 12px 16px;
+        }
+        .top label {
+          flex: 1 1 200px;
+          justify-content: space-between;
+        }
+        .top select,
+        .top #sample {
+          flex: 0 0 calc(100% - 68px);
+          width: auto;
+          min-width: 0;
+        }
+        .top img {
+          flex: 0 0 auto;
+          margin-right: calc(100% - 69px);
+        }
+        .live {
+          padding: 16px 16px 48px;
+        }
+        .sheet textarea {
+          padding: 20px 14px 20px 40px;
+        }
+      }
+      @media (pointer: coarse) {
+        .top select {
+          min-height: 44px;
+          font-size: 16px;
+        }
+      }
       @media print {
         .top,
         .bar,
@@ -146,7 +224,7 @@
       }
     </style>
   </head>
-  <body class="mq">
+  <body class="mq loading">
     <header class="top">
       <img src="./brand/marque-mint.svg" alt="Marque" />
       <label
@@ -168,7 +246,8 @@
         <button id="pause" class="mq-btn ghost" type="button" aria-pressed="false">Pause for a demo</button>
         <button id="step" class="mq-btn ghost" type="button" hidden>Make the next correction</button>
       </div>
-      <ul class="key" aria-label="What the lines mean">
+      <h2 class="mq-sr">What the lines mean</h2>
+      <ul class="key">
         <li>
           <span class="mq-over"><span class="mq-line-must-act">Needs you</span></span>
         </li>
@@ -188,8 +267,13 @@
         Every document here is a made-up, unclassified example, and nothing is saved. Type in it. F8 goes to the next
         thing that needs you.
       </p>
+      <p id="said" class="mq-sr" role="status"></p>
+      <h2 class="mq-sr">The document</h2>
       <div id="sheets"></div>
-      <div class="end"><button id="finalize" class="mq-btn act" type="button">Finalize</button></div>
+      <div class="end">
+        <button id="next" class="mq-btn ghost" type="button">Next thing that needs you</button>
+        <button id="finalize" class="mq-btn act" type="button">Finalize</button>
+      </div>
     </main>
     <script type="module" src="./live.ts"></script>
   </body>

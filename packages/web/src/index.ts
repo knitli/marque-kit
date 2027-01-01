@@ -115,6 +115,10 @@ export function textBoxes(
     over.style.top = `${box.offsetTop}px`;
     over.style.width = `${box.clientWidth + parseFloat(from.borderLeftWidth) + parseFloat(from.borderRightWidth)}px`;
     over.style.height = `${box.offsetHeight}px`;
+    for (const band of over.querySelectorAll<HTMLElement>('.mq-band')) {
+      const tops = [...band.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top));
+      band.style.setProperty('--mq-band-rows', String(new Set(tops).size || 1));
+    }
     over.scrollTop = box.scrollTop;
     over.scrollLeft = box.scrollLeft;
   }

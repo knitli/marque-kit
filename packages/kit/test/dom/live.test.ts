@@ -215,6 +215,21 @@ test('pressing the marking in its box opens what each part means', async () => {
   expect(said()).toBe('(S//NF)');
 });
 
+test('a part whose name is also its title is named once', async () => {
+  const calls = await tape('live');
+  const vocabulary = async (request: string): Promise<string> => {
+    const answer = JSON.parse(await calls.vocabulary!(request));
+    return JSON.stringify({ ...answer, matches: answer.matches.map((m: object) => ({ ...m, title: 'NOFORN' })) });
+  };
+  const { paper, card, said } = await open({ ...calls, vocabulary }, TWO);
+  paper.move(TWO.indexOf('(S//NF)') + 2);
+  await vi.waitFor(() => expect(card()).not.toBe(null));
+  card()!.querySelector<HTMLButtonElement>('.mq-at-mark')!.click();
+  await vi.waitFor(() => expect(card()!.querySelectorAll('.mq-at-row')).toHaveLength(2));
+  expect(said()).toContain('NF (NOFORN)');
+  expect(said()).not.toContain('NOFORN) NOFORN.');
+});
+
 test('resting the cursor in a marking opens its card, and typing puts it away', async () => {
   const { paper, card } = await open(await tape('live'), TWO);
   paper.move(TWO.indexOf('(S//NF)') + 7);
@@ -336,6 +351,7 @@ test('finalize opens the last look, and typing goes back to writing', async () =
   const gate = paper.root.querySelector<HTMLElement>('.mq-live-gate')!;
   expect(gate.getAttribute('role')).toBe('dialog');
   expect(gate.querySelector('.mq-pane')).toBe(null);
+  expect(document.activeElement).toBe(gate.querySelector('.mq-q'));
   paper.type(' ', text.indexOf('One.'));
   expect(paper.root.querySelector('.mq-live-gate')).toBe(null);
   expect(live.review.pane.host.moment).toBe('editing');
