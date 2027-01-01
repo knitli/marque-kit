@@ -116,6 +116,11 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 - **Leaving a marking alone while it is typed is the kit's job.** The engine isn't told where the cursor is: the same text must always get the same answer. The kit keeps the last answers and asks again when the marking is closed or the cursor leaves it.
 - A parenthesis starts a marking only at the start of a paragraph, after its number, or once it holds `//`. So `(known as the North Desk` in a sentence draws nothing.
 
+## packages/core/src/marking.ts
+
+- **A run of text can arrive as one token.** When the engine can't read part of a marking, it sends the rest as one or two long pieces. `tree()` cuts such a piece at the usual places (`//`, `/` and list commas), so it can wrap. A piece with none of these stays whole, because it is one token, such as `SAR-BUTTER POPCORN`.
+- **Unread letters may break anywhere.** They aren't a known token, and there is no limit on how long they are.
+
 ## packages/core/src/session.ts
 
 `ReviewSession` keeps the turns in order so a slow answer never lands on newer text and an act never lands on text it was not about.
@@ -139,11 +144,13 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 
 ## packages/kit/src/live.ts
 
-- **What goes in by itself.** Only a sure correction that replaces text. Text that appears where the person is writing would move their words, so new lines wait for finalize. A banner line that is too high isn't among the corrections Marque is sure of, but Live lowers it too, because the banner is meant to follow the portions as the person writes (MD-0033). **Put it back** keeps it high, and that is recorded (MD-0029).
+- **What goes in by itself.** Only a sure correction that replaces text. Text that appears where the person is writing would move their words, so new lines wait for finalize. A banner line that is too high isn't among the corrections Marque is sure of, but Live lowers it too, because the banner is meant to follow the portions as the person writes (MD-0033). **Undo** keeps it high, and that is recorded (MD-0029).
 - **Typed or put in.** A marking is left alone only when the change is inside it. A paste, or anything else that changes more than the marking under the cursor, is checked at once. A pasted document often leaves the cursor in its last banner line, and it must not wait for the cursor to move. A surface that doesn't know yet where the cursor is says so with `holds()`, and the first marking it reports the cursor in is left alone.
 - **A line under every place.** A question about a banner is drawn at the top and bottom lines alike. A line with nothing under it looks finished.
 - **Five rounds.** One correction can lead to another, such as a portion and then its banner line. After five rounds without typing Live stops, so two corrections can never chase each other.
 - **A correction put back stays back.** The act is in the log and the engine is told, so it comes back as something the person can do, not as something Marque does.
+- **Several findings on one marking show it once.** The first card quotes the marking, and the cards under it leave it out, so the whole stack is more likely to fit on the screen.
+- **A card grows for a long token.** A token never breaks, so the card at the cursor is as wide as its longest token, even past 320px. Otherwise the end of the token would be cut off.
 - **The card never traps anyone.** It closes on typing, on leaving, and on Escape. After Escape it stays away until the cursor goes to another marking. Tab from its last control goes back to the text.
 - **When the space for a missing portion mark appears.** Only when the paragraph has a letter in it, has no mark, and the cursor has left it. There is no timer, because any delay is too short for someone. Once it is there it stays when the cursor comes back, so it doesn't jump away from the person who came to fill it.
 - **Only a real change is tinted.** Something taken out has no letters to tint, and a marking that changed as a whole has no part to point at. Both get the underline alone.

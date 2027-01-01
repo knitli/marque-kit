@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { undoButton } from './icons.ts';
 import { GATE, markClass } from '@knitli/marque-kit-core/attention';
 import {
   markBeingTyped,
@@ -585,7 +586,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
       instead.append(mark(other.result, { size: 'sm' }));
       foot.append(instead);
     }
-    if (!host.readOnly) foot.append(button('ghost', 'Put it back', () => act(null)));
+    if (!host.readOnly) foot.append(undoButton(() => act(null)));
     const why = el('a', 'mq-why', 'Why?');
     why.href = '#';
     why.addEventListener('click', (e) => {
@@ -625,7 +626,11 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
         if (clean(item)) node.classList.add('mq-at-tiny');
       }
       const shown = [...node.querySelectorAll<HTMLElement>('.mq-mark')].filter((m) => !m.closest('button, summary'));
-      shown.forEach((m) => opens(m, node));
+      const first = shown.filter((m, i) => shown.findIndex((n) => n.dataset.text === m.dataset.text) === i);
+      for (const m of shown) {
+        if (first.includes(m)) opens(m, node);
+        else (m.parentElement!.childNodes.length === 1 ? m.parentElement! : m).remove();
+      }
     }
     const title = node.querySelector('.mq-h')?.textContent ?? text;
     node.setAttribute('aria-label', title);

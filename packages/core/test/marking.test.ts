@@ -176,4 +176,25 @@ assert.ok(summed.includes('class="mq-mask"') && summed.includes('>XYZ-CANARY</sp
 const t = tree('(S//REL TO USA, GBR)');
 assert.equal(t.tag, 'span');
 assert.equal(t.kids.filter((k) => typeof k !== 'string' && k.tag === 'span').length, 2, 'two layers');
+
+const coarse: Marking = {
+  text: '(SX//SI/TK//REL TO USA, GBR)',
+  layers: [{ tokens: [{ t: '(' }, { t: 'SX', mask: { kind: 'unidentified' } }, { t: '//SI/TK//REL TO USA, GBR)' }] }],
+  masks: [],
+};
+const fits = html(coarse);
+assert.equal(
+  (fits.match(/class="mq-l"/g) ?? []).length,
+  3,
+  'a run of text beside an unread part still breaks by layer',
+);
+for (const piece of ['//SI', '/TK', '//REL TO ', 'USA, ', 'GBR)'])
+  assert.ok(fits.includes(`<span class="mq-i">${piece}</span>`), `${piece} is its own piece`);
+assert.ok(!fits.includes('(</span><wbr>'), 'the parenthesis stays with the unread part');
+const program = html({
+  text: '//SAR-BUTTER POPCORN',
+  layers: [{ tokens: [{ t: '//SAR-BUTTER POPCORN' }] }],
+  masks: [],
+});
+assert.ok(program.includes('>//SAR-BUTTER POPCORN</span>'), 'one token stays whole');
 console.log('marking: ok');

@@ -255,18 +255,20 @@ export function textBoxes(root: HTMLElement, { boxes, resized, spaces = false, c
     return [...range.getClientRects()].filter((r) => r.bottom > frame.top && r.top < frame.bottom);
   }
 
-  function put(box: HTMLTextAreaElement, start: number, end: number, text: string): void {
+  function put(box: HTMLTextAreaElement, start: number, end: number, text: string): boolean {
     const follow = (at: number): number =>
       at >= end ? at + text.length - (end - start) : at > start ? start + text.length : at;
     const { selectionStart, selectionEnd, selectionDirection } = box;
     const top = box.scrollTop;
+    let done = false;
     if (document.activeElement === box) {
       box.setSelectionRange(start, end);
-      const done = text ? document.execCommand?.('insertText', false, text) : document.execCommand?.('delete', false);
-      if (!done) box.setRangeText(text, start, end, 'end');
-    } else box.setRangeText(text, start, end, 'end');
+      done = !!(text ? document.execCommand?.('insertText', false, text) : document.execCommand?.('delete', false));
+    }
+    if (!done) box.setRangeText(text, start, end, 'end');
     box.setSelectionRange(follow(selectionStart), follow(selectionEnd), selectionDirection);
     box.scrollTop = top;
+    return done;
   }
 
   function enter(box: HTMLTextAreaElement, edges: boolean): void {
@@ -285,6 +287,18 @@ export function textBoxes(root: HTMLElement, { boxes, resized, spaces = false, c
       const whole = wholeSlots(value, box.selectionStart, box.selectionEnd);
       if (whole.start !== box.selectionStart || whole.end !== box.selectionEnd)
         box.setSelectionRange(whole.start, whole.end);
+    }
+    const pasted = e.inputType.startsWith('insertFrom') && (e.data ?? e.dataTransfer?.getData('text/plain'))?.trim();
+    const inFront = ({ start }: { start: number }): boolean =>
+      start === box.selectionStart && start === box.selectionEnd;
+    const space = slotAt(box) ?? (pasted && pasted.startsWith('(') && slots(value).find(inFront));
+    if (space && pasted) {
+      const inside = space.start + 1;
+      box.setSelectionRange(
+        pasted.startsWith('(') ? space.start : inside,
+        inside + FILL.length + (pasted.includes(')') ? 1 : 0),
+      );
+      return;
     }
     const { selectionStart, selectionEnd } = box;
     emptied = e.inputType.startsWith('delete') && !!slotAt(box);
@@ -333,7 +347,8 @@ export function textBoxes(root: HTMLElement, { boxes, resized, spaces = false, c
     e.clipboardData?.setData('text/plain', withoutSlots(value).slice(toText(value, from), toText(value, to)));
     if (e.type !== 'cut') return;
     const whole = wholeSlots(value, from, to);
-    put(box, whole.start, whole.end, '');
+    if (!put(box, whole.start, whole.end, ''))
+      box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteByCut' }));
   }
 
   return {

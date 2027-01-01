@@ -174,7 +174,8 @@ test('a correction that is put back stays back', async () => {
   const { paper, live, card, press, quiet } = await open(await tape('live'), TWO);
   paper.point('Two.');
   await vi.waitFor(() => expect(card()).not.toBe(null));
-  press('Put it back');
+  expect(card()!.querySelector('button .mq-icon')?.getAttribute('aria-hidden')).toBe('true');
+  press('Undo');
   await quiet();
   expect(paper.text).toBe(TWO);
   await live.check();
@@ -285,7 +286,7 @@ test('a paused page waits, and each step makes one correction', async () => {
   expect(live.waiting).toBe(1);
   expect(await live.step()).toBe(true);
   expect(paper.text).toContain('(S//NF) Two.');
-  expect(said()).toContain('Put it back');
+  expect(said()).toContain('Undo');
   expect(await live.step()).toBe(false);
 });
 
@@ -313,7 +314,7 @@ test('a lowered banner can be put back, and stays', async () => {
   paper.move(paper.text.indexOf('NOFORN'));
   paper.key('ArrowDown', { altKey: true });
   expect(card()!.querySelector('.mq-h')!.textContent).toBe('Banner too high');
-  press('Put it back');
+  press('Undo');
   await quiet();
   await quiet();
   expect(paper.text).toBe(text);
@@ -484,4 +485,13 @@ test('a pane keeps the whole question and the field to type in, while the card a
   expect(pane.querySelector('.mq-card .mq-q')!.textContent).toBe('Which country is missing?');
   expect(pane.querySelector('.mq-card input[type="text"]')).not.toBe(null);
   width.mockRestore();
+});
+
+test('several findings on one marking show it once', async () => {
+  const text = page('SECRET//NOFORN', '(SX//SI-G ABCD/TK//NF) One.');
+  const { paper, card } = await open(await tape('live'), text);
+  paper.point('One.');
+  await vi.waitFor(() => expect(card()).not.toBe(null));
+  expect(card()!.querySelectorAll('.mq-h').length).toBeGreaterThan(1);
+  expect(card()!.querySelectorAll('.mq-mark')).toHaveLength(1);
 });

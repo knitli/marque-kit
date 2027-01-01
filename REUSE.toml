@@ -46,3 +46,8 @@ SPDX-License-Identifier = "CC-BY-4.0"
 path = ["packages/*/LICENSE.txt"]
 SPDX-FileCopyrightText = "2007 Free Software Foundation, Inc. <https://fsf.org/>"
 SPDX-License-Identifier = "AGPL-3.0-only"
+
+[[annotations]]
+path = ["packages/kit/LICENSE-Apache-2.0.txt"]
+SPDX-FileCopyrightText = "2004 The Apache Software Foundation"
+SPDX-License-Identifier = "Apache-2.0"

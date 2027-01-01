@@ -1049,7 +1049,16 @@
   border-color: var(--mq-text-muted);
   color: var(--mq-text-muted);
 }
+.mq-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  vertical-align: -3px;
+  fill: currentColor;
+}
 .mq-mask {
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--mq-text-muted);
   letter-spacing: 0.04em;
   text-decoration: underline dotted;
@@ -1307,7 +1316,7 @@
   position: fixed;
   z-index: 2;
   width: max-content;
-  min-width: 0;
+  min-width: min-content;
   max-width: min(320px, calc(100vw - 16px));
   max-height: min(70vh, 560px);
   overflow: auto;
@@ -1360,6 +1369,7 @@
 }
 .mq-at .mq-btn.ghost {
   padding-inline: 0;
+  text-align: left;
 }
 .mq-at .mq-why:last-child,
 .mq-live-gate .mq-card .mq-why:last-child {

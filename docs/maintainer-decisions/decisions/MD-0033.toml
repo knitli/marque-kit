@@ -20,7 +20,7 @@ In Live mode the page itself shows what changed, what needs the person and where
 rationale = "A person should find what they need by looking, in their normal way of working, and see the banner follow what they write."
 rejected = ["Put the missing-mark space in after a short delay.", "Hold a lower banner line until finalize."]
 examples = [
-  "`TOP SECRET` over only `(S)`: the line becomes `SECRET` as the person writes. Put it back keeps it, and the choice is recorded (MD-0029).",
+  "`TOP SECRET` over only `(S)`: the line becomes `SECRET` as the person writes. Undo keeps it, and the choice is recorded (MD-0029).",
   "Typing `8. ` and waiting shows nothing. A whole unmarked paragraph gets the space when the cursor goes to the next one.",
 ]
 

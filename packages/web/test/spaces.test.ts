@@ -15,7 +15,15 @@ function open(text = TEXT, colors = false) {
   const box = root.appendChild(document.createElement('textarea'));
   box.value = text;
   const surface = textBoxes(root, { boxes: () => [box], spaces: true, colors: () => colors });
-  const stop = surface.watch({ typed() {}, moved() {}, key() {}, pointed() {}, left() {}, shifted() {} });
+  let changes = 0;
+  const stop = surface.watch({
+    typed: () => void changes++,
+    moved() {},
+    key() {},
+    pointed() {},
+    left() {},
+    shifted() {},
+  });
   const draw = () => surface.draw([{ start: 3, end: 10, line: 'absent', gap: 3 }]);
   const type = (data: string) => {
     for (const letter of data) {
@@ -32,7 +40,7 @@ function open(text = TEXT, colors = false) {
       box.dispatchEvent(new InputEvent('input', { data: letter, inputType: 'insertText', bubbles: true }));
     }
   };
-  return { root, box, surface, draw, type, stop };
+  return { root, box, surface, draw, type, stop, changes: () => changes };
 }
 
 test('a missing mark gets a space in the box, and the document never has it', () => {
@@ -67,6 +75,26 @@ test.each([
   }
 });
 
+test.each([
+  ['S//NF', 1],
+  ['(S//NF)', 1],
+  ['(S//NF', 1],
+  ['S//NF)', 1],
+  ['(S//NF)', 0],
+])('%s pasted into the space has one pair of parentheses', (data, past) => {
+  const { box, surface, draw, stop } = open();
+  draw();
+  box.focus();
+  box.setSelectionRange(3 + past, 3 + past + (past ? FILL.length : 0));
+  const how = { data, inputType: 'insertFromPaste', bubbles: true, cancelable: true };
+  expect(box.dispatchEvent(new InputEvent('beforeinput', how))).toBe(true);
+  box.setRangeText(data, box.selectionStart, box.selectionEnd, 'end');
+  box.dispatchEvent(new InputEvent('input', how));
+  expect(surface.read()).toBe('8. (S//NF) No mark here.\n9. (U) Two.');
+  expect(box.value).not.toContain(FILL);
+  stop();
+});
+
 test('copied words leave the space behind', () => {
   const { box, draw } = open();
   draw();
@@ -95,7 +123,7 @@ test('the part of a marking that changed is drawn inside its line', () => {
 });
 
 test('a selection that ends inside a space copies only the document’s words, and cutting it takes the whole space', () => {
-  const { box, surface, draw, stop } = open();
+  const { box, surface, draw, stop, changes } = open();
   draw();
   const clip = (type: string) => {
     const event = new ClipboardEvent(type, { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
@@ -111,5 +139,6 @@ test('a selection that ends inside a space copies only the document’s words, a
   expect(clip('cut')).toBe('No mark here.');
   expect(box.value).toBe('8. \n9. (U) Two.');
   expect(surface.read()).toBe(box.value);
+  expect(changes()).toBe(1);
   stop();
 });

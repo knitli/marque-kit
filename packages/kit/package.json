@@ -11,7 +11,8 @@
   },
   "files": [
     "dist",
-    "src"
+    "src",
+    "LICENSE-Apache-2.0.txt"
   ],
   "type": "module",
   "exports": {

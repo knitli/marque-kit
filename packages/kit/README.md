@@ -133,7 +133,7 @@ What a person sees:
 | Type `)` | The text becomes `(S//REL TO USA, GBR)`, with a green line under it and the new comma tinted. |
 | Type `(S//REL TO USA, ` and move on | A gold double line on a gold highlight. The card asks which country is missing, and the answer is typed on the page. |
 | Write a paragraph with no portion mark and move on | A gold space where the mark belongs. They type `S//NF` in it, with or without the parentheses. Nothing appears while they are still in the paragraph, or when it has no words yet. |
-| Mark a paragraph `(S)` under a `TOP SECRET` banner line | The banner line becomes `SECRET`. Its card has **Put it back**. |
+| Mark a paragraph `(S)` under a `TOP SECRET` banner line | The banner line becomes `SECRET`. Its card has **Undo**. |
 | Type `(//DEU please S)` | A thin dotted line, quieter than the others: this looks like a marking, but Marque didn't read it as one. It never holds the document. |
 | Point at a marking or its paragraph, or rest the cursor in the marking for 2 seconds | A small card says what it is in a few words, such as "Missing comma". **Why?** opens the rule, and pressing the marking opens what each part means and the help search. |
 | Point at a paragraph whose marking is fine | Nothing, if the marking can be seen. If it has scrolled away, a small box with only the marking. |
@@ -226,3 +226,5 @@ The kit fetches nothing. `theme.css` names Archivo, Literata, OCR-B and Fira Cod
 ## License
 
 AGPL-3.0-only, or a Knitli commercial license. See [LICENSE.md](https://github.com/knitli/marque-kit/blob/main/LICENSE.md).
+
+The undo arrow in `src/icons.ts` is from IBM's Carbon icons, under Apache-2.0. Its license text is in `LICENSE-Apache-2.0.txt`.

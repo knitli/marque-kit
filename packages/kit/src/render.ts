@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { undoButton } from './icons.ts';
 import type {
   NativeImpliedNotWritten,
   NativeMarkingFinding,
@@ -553,9 +554,10 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
   }
   const ct = host.brief ? null : cite(f.says.citation, host);
   if (ct) foot.append(ct);
-  if (canWriteDocument(host) && answered(f))
-    foot.append(button('ghost', wasAsked(f) ? 'Change my answer' : 'Undo', () => host.onAct?.(f, 'changed', null)));
-  else if (canRecordAct(host) && f.overridden)
+  if (canWriteDocument(host) && answered(f)) {
+    const back = (): void => host.onAct?.(f, 'changed', null);
+    foot.append(wasAsked(f) ? button('ghost', 'Change my answer', back) : undoButton(back));
+  } else if (canRecordAct(host) && f.overridden)
     foot.append(button('ghost', 'Fix it after all', () => host.onAct?.(f, 'changed', null)));
   else if (
     canRecordAct(host) &&
@@ -2074,7 +2076,7 @@ export function mount(
     strip.append(what);
     const end = el('div', 'end');
     end.append(
-      button('ghost', 'Undo', () => {
+      undoButton(() => {
         const ok = holds();
         if (ok) void submitAct(target() ?? f, 'changed', null);
         else stop();
