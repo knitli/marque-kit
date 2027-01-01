@@ -343,6 +343,21 @@ test('a question about a banner control is on the top line and the bottom line',
   ]);
 });
 
+test('a button that asks for the next thing goes on from where the person was', async () => {
+  const text = page('SECRET//ORCON/NOFORN', '(S//NF) One.');
+  const { paper, live } = await open(await tape('live'), text);
+  const places: (number | null)[] = [];
+  for (let press = 0; press < 3; press++) {
+    paper.at = null;
+    paper.events.moved();
+    live.next();
+    places.push(paper.at);
+  }
+  const first = text.indexOf('NOFORN') + 'NOFORN'.length;
+  const second = text.lastIndexOf('NOFORN') + 'NOFORN'.length;
+  expect(places).toEqual([first, second, first]);
+});
+
 test('finalize opens the last look, and typing goes back to writing', async () => {
   const text = page('SECRET//NOFORN', '(S//NF) One.');
   const { paper, live, quiet } = await open(await tape('live'), text);

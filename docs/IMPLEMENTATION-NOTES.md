@@ -155,6 +155,7 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 - **When the space for a missing portion mark appears.** Only when the paragraph has a letter in it, has no mark, and the cursor has left it. There is no timer, because any delay is too short for someone. Once it is there it stays when the cursor comes back, so it doesn't jump away from the person who came to fill it.
 - **Only a real change is tinted.** Something taken out has no letters to tint, and a marking that changed as a whole has no part to point at. Both get the underline alone.
 - The gate opens in a window only when there is no pane, and typing closes it: the text changed, so its answer no longer stands.
+- **`next()` goes on from the last place the cursor was.** A button takes focus out of the text, so there is no cursor when it is pressed. Without the last place it would show the first thing every time.
 - **The gate takes focus on its heading.** A screen reader then reads what stands in the way before it reaches the first field, and the next Tab is that field.
 - **A failed check is said out loud.** Lines go away when a check fails, and text with no lines looks finished. The pane says so where there is one; without one, the notice does.
 - **Finalize writes the banner lines on show.** When the page shows them with `banners`, the person has been looking at them, so asking again would be a question with one answer.
