@@ -211,6 +211,16 @@ const spokenWhere = (f: Placed): string =>
     : page(f) != null
       ? `Page ${page(f)}`
       : NAME[f.kind ?? ''] || 'The document';
+const NAMED_PLACES = 5;
+const elsewhere = (f: Placed, others: readonly Anchor[]): string => {
+  const own = spokenWhere(f);
+  const spoken = others.map((anchor) => spokenWhere({ anchor }));
+  const named = [...new Set(spoken)].filter((name) => name !== own).slice(0, NAMED_PLACES);
+  const left = spoken.filter((name) => !named.includes(name)).length;
+  const more = left ? [`${left} other ${left === 1 ? 'place' : 'places'}`] : [];
+  const all = [...named.map((name) => name.toLowerCase()), ...more];
+  return `The same at ${[all.slice(0, -1).join(', '), all.at(-1)].filter(Boolean).join(' and ')}.`;
+};
 const FORMATS: Record<string, (t: string) => boolean> = {
   YYYYMMDD: (t) => {
     if (!/^\d{8}$/.test(t)) return false;
@@ -448,6 +458,7 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
   } else {
     if (f.asks) c.append(say('h3', 'mq-q', f.asks.text));
     c.append(say('p', 'mq-p', f.says.text));
+    if (f.also_at?.length) c.append(el('p', 'mq-p', elsewhere(f, f.also_at)));
   }
 
   const result =

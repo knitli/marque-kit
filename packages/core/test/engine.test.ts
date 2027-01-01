@@ -1217,3 +1217,49 @@ void test('an engine that serves no list of reasons leaves the block as it was',
     assert.match(s.doc.document.artifacts.find((a) => a.id === 'authority-block')!.says.text, /with a Reason line/);
   }
 });
+
+const spansOf = (f: FindingView): unknown[] =>
+  [f.anchor, ...(f.also_at ?? [])].map((a) => (a && 'span' in a ? a.span : null));
+
+void test('a note that is the same at many places is one finding with all its places', async () => {
+  const text = page('SECRET//NOFORN', ...['One', 'Two', 'Three'].map((n) => `(S//NF) ${n} is done.(U) x`));
+  const s = await Session.open(await tape('same-note'), text);
+  const notes = s.doc.findings.filter((f) => f.rule.predicate === 'not_treated_as_marking');
+  assert.deepEqual(notes.map(spansOf), [
+    [
+      [36, 39],
+      [63, 66],
+      [92, 95],
+    ],
+  ]);
+  assert.deepEqual(s.review.places[notes[0]!.id], [
+    { start: 36, end: 39 },
+    { start: 63, end: 66 },
+    { start: 92, end: 95 },
+  ]);
+});
+
+void test('a marking a person corrects keeps a card of its own at each place', async () => {
+  const text = page('SECRET//NOFORN', '(S NF) One.', '(S//NF) Two.', '(S NF) Three.', '(S NF) Four.');
+  const s = await Session.open(await tape('same-damage'), text);
+  const damaged = s.doc.findings.filter((f) => f.rule.predicate === 'damaged_marking');
+  assert.deepEqual(damaged.map(spansOf), [[[16, 22]], [[43, 49]], [[58, 64]]]);
+});
+
+void test('a note at 50,000 places is one finding, and the review keeps every place', async () => {
+  const calls = await tape('same-note');
+  const text = page('SECRET//NOFORN', ...['One', 'Two', 'Three'].map((n) => `(S//NF) ${n} is done.(U) x`));
+  const crowd = 50_000;
+  const check = (_: string, request: string): string => {
+    const reply = JSON.parse(calls.check(text, request) as string);
+    const note = reply.findings.items.find((f: { also_at?: unknown }) => f.also_at);
+    note.also_at = Array.from({ length: crowd }, (__, i) => [text.length + i, text.length + i + 1].map(String));
+    return JSON.stringify(reply);
+  };
+  const proposals = (_: string, request: string) => calls.proposals(text, request);
+  const s = await Session.open({ ...calls, check, proposals }, text + ' '.repeat(crowd));
+  const notes = s.doc.findings.filter((f) => f.rule.predicate === 'not_treated_as_marking');
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0]!.also_at?.length, crowd);
+  assert.equal(s.review.places[notes[0]!.id]?.length, crowd + 1);
+});

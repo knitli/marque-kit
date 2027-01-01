@@ -71,6 +71,30 @@ describe('question first', () => {
   });
 });
 
+describe('a finding that is the same at many places is one card that says where else it is', () => {
+  const note = { ...f(P5), asks: null, portion: undefined, anchor: { kind: 'span', portion: 2, span: [10, 12] } };
+  const at = (...portions: number[]): FindingView =>
+    ({
+      ...note,
+      also_at: portions.map((portion, i) => ({ kind: 'span', portion, span: [100 + i * 10, 102 + i * 10] })),
+    }) as unknown as FindingView;
+  const says = (x: FindingView): string[] => [...card(x).querySelectorAll('p.mq-p')].map((p) => p.textContent ?? '');
+  test.each([
+    [[3], 'The same at paragraph 3.'],
+    [[3, 5], 'The same at paragraph 3 and paragraph 5.'],
+    [[2], 'The same at 1 other place.'],
+    [
+      [3, 3, 4, 5, 6, 7, 8, 9],
+      'The same at paragraph 3, paragraph 4, paragraph 5, paragraph 6, paragraph 7 and 2 other places.',
+    ],
+  ])('%j', (portions, line) => {
+    expect(says(at(...portions))).toContain(line);
+  });
+  test('a finding at one place has no such line', () => {
+    expect(says(note as unknown as FindingView).some((line) => line.startsWith('The same at'))).toBe(false);
+  });
+});
+
 describe('the count of findings that need the person agrees in number', () => {
   const required = memo.findings.find((x) => x.id === P3)!;
   const withRequired = (n: number): Doc =>

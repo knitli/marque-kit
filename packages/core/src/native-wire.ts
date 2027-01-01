@@ -907,6 +907,7 @@ const RESTS_ON_ROWS = [
 ] as const;
 export type NativeTraceRow = (typeof RESTS_ON_ROWS)[number];
 export type NativeRestsOn = { readonly [table in NativeTraceRow]?: readonly number[] } & { readonly decision?: number };
+export type NativeOtherPlace = readonly [start: string, end: string];
 export type NativeMarkingFinding = {
   lane: 'banner' | 'portion' | 'authority';
   template: NativeMarkingFindingTemplate;
@@ -917,6 +918,7 @@ export type NativeMarkingFinding = {
     blocks: 'never' | 'finalize' | 'now';
   } | null;
   anchor: { scope_id: string | null; span: NativeFindingSpan };
+  also_at?: readonly NativeOtherPlace[];
   says: { text: string };
   citation?: NativeFindingCitation | null;
   rests_on?: NativeRestsOn;
@@ -1434,17 +1436,23 @@ function markingFinding(x: unknown, where: string, bound: string, mode?: NativeD
     asks,
   };
 }
-function otherPlaces(x: unknown, where: string): NativeFindingSpan[] {
-  if (!Object.hasOwn(object(x, where), 'also_at')) return [];
+function otherPlaces(x: unknown, first: NativeFindingSpan, where: string): readonly NativeOtherPlace[] | undefined {
   const o = object(x, where);
+  if (!Object.hasOwn(o, 'also_at')) return undefined;
   if (o.asks !== null) fail(`${where}.also_at on a question`);
   if (o.lane === 'authority') fail(`${where}.also_at on an authority block`);
-  return filled(o.also_at, `${where}.also_at`).map((pair, i) => {
+  const places = filled(o.also_at, `${where}.also_at`);
+  let before = BigInt(first.start);
+  places.forEach((pair, i) => {
     const at = `${where}.also_at[${i}]`;
     const [start, end, ...more] = arr(pair, at);
     if (more.length) fail(at);
-    return findingSpan({ start, end }, at);
+    const from = BigInt(safeDecimal(start, `${at}.start`));
+    if (from > BigInt(safeDecimal(end, `${at}.end`))) fail(`${at} order`);
+    if (from < before) fail(`${where}.also_at out of source order`);
+    before = from;
   });
+  return places as NativeOtherPlace[];
 }
 function movedFact(fact: NativeFindingFact, from: NativeFindingSpan, to: NativeFindingSpan): NativeFindingFact {
   if (fact === null || typeof fact !== 'object') return fact;
@@ -1458,24 +1466,19 @@ function movedFact(fact: NativeFindingFact, from: NativeFindingSpan, to: NativeF
   const by = BigInt(to.start) - BigInt(from.start);
   return { start: String(BigInt(start) + by), end: String(BigInt(end) + by) };
 }
-function atEveryPlace(finding: NativeMarkingFinding, others: readonly NativeFindingSpan[]): NativeMarkingFinding[] {
-  const { rests_on: _firstPlaceOnly, ...rest } = finding;
+export function* atEachPlace(finding: NativeMarkingFinding): Generator<NativeMarkingFinding> {
+  const { also_at, ...first } = finding;
+  yield first;
+  const { rests_on: _firstPlaceOnly, ...rest } = first;
   const from = finding.anchor.span;
-  return [
-    finding,
-    ...others.map((to) => ({
+  for (const [start, end] of also_at ?? []) {
+    const span = { start, end };
+    yield {
       ...rest,
-      anchor: { scope_id: null, span: to },
-      facts: movedFact(finding.facts, from, to) as NativeMarkingFinding['facts'],
-    })),
-  ];
-}
-function inSourceOrder(places: readonly NativeFindingSpan[], where: string): void {
-  places.reduce((before, { start }) => {
-    const at = BigInt(start);
-    if (at < before) fail(`${where} out of source order`);
-    return at;
-  }, 0n);
+      anchor: { scope_id: null, span },
+      facts: movedFact(finding.facts, from, span) as NativeMarkingFinding['facts'],
+    };
+  }
 }
 const acceptedFindingViews = new WeakSet<object>();
 export function isParsedNativeMarkingFindingsView(value: unknown): value is NativeMarkingFindingsView {
@@ -1513,24 +1516,20 @@ export function parseNativeMarkingFindingsJson(text: string, maxBytes: number): 
       })
     : undefined;
   const mode = Object.hasOwn(o, 'mode') ? oneOf(o.mode, DEPLOYMENT_MODES, 'marking findings mode') : undefined;
-  const sent = arr(o.items, 'marking findings items').map((item, i) => {
+  const items = arr(o.items, 'marking findings items').map((item, i) => {
     const where = `marking finding ${i}`;
     const finding = markingFinding(item, where, binding.contribution_id, mode);
-    const others = otherPlaces(item, where);
-    inSourceOrder([finding.anchor.span, ...others], `${where}.also_at`);
-    return { finding, others };
+    const also = otherPlaces(item, finding.anchor.span, where);
+    return also ? { ...finding, also_at: also } : finding;
   });
-  const items = sent
-    .flatMap(({ finding, others }) => atEveryPlace(finding, others))
-    .toSorted((a, b) => Number(BigInt(a.anchor.span.start) - BigInt(b.anchor.span.start)));
   const limits = Object.hasOwn(o, 'limits')
     ? filled(o.limits, 'marking findings limits').map((l, i) => limitFinding(l, `marking findings limit ${i}`))
     : undefined;
   const answered = new Set(usInformation?.map((a) => a.scope_id));
   if (items.some((item) => item.template === 'us_information_question' && answered.has(item.anchor.scope_id ?? '')))
     fail('marking findings ask a U.S. information question already answered');
-  sent.reduce((before, { finding }) => {
-    const start = BigInt(finding.anchor.span.start);
+  items.reduce((before, { anchor }) => {
+    const start = BigInt(anchor.span.start);
     if (start < before) fail('marking findings out of source order');
     return start;
   }, 0n);

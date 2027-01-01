@@ -5,6 +5,7 @@
 import { hasUnpairedSurrogate } from './marking.ts';
 import {
   answersFor,
+  atEachPlace,
   parseNativeCheckJson,
   parseNativeProposalsJson,
   parseNativeReasonsJson,
@@ -156,6 +157,25 @@ const overlaps = (a: Span, b: Span): boolean => a.start < b.end && b.start < a.e
 const rank = (e: Span & { text: string }): number => (e.start < e.end ? 2 : e.text.endsWith('\n') ? 0 : 1);
 const inOrder = <T extends Span & { text: string }>(edits: readonly T[]): T[] =>
   edits.toSorted((a, b) => a.start - b.start || rank(a) - rank(b));
+
+const joinedUp = (spans: readonly Span[]): Span[] => {
+  const joined: Span[] = [];
+  for (const { start, end } of spans.toSorted((a, b) => a.start - b.start)) {
+    const last = joined.at(-1);
+    if (last && start <= last.end) last.end = Math.max(last.end, end);
+    else joined.push({ start, end });
+  }
+  return joined;
+};
+const touchesAny = (s: Span, joined: readonly Span[]): boolean => {
+  let [low, high] = [0, joined.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (joined[middle]!.end < s.start) low = middle + 1;
+    else high = middle;
+  }
+  return low < joined.length && joined[low]!.start <= s.end;
+};
 
 const samePlace = (a: Span, b: Span): boolean => a.start === b.start && a.end === b.end;
 const sameEdit = (a: TextEdit, b: TextEdit): boolean => a.start < a.end && samePlace(a, b) && a.text === b.text;
@@ -457,6 +477,16 @@ function answersThis(
   if (checked.ask !== ask || offered.ask !== ask) refuse('another check');
 }
 
+const PLACE_BY_PLACE: ReadonlySet<string> = new Set([
+  'damaged_marking',
+  'missing_portion_mark',
+  'no_banner',
+  'no_banner_at_edge',
+  'no_markings',
+  'overall_differs_from_file',
+  'unread',
+]);
+
 class Reader {
   readonly request: ReviewRequest;
   readonly checked: NativeCheck;
@@ -474,6 +504,7 @@ class Reader {
   next: number;
   private readonly taken = new Set<string>();
   private readonly grouped = new Set<NativeMarkingFinding>();
+  private readonly together = new Map<NativeMarkingFinding, Span[]>();
   private readonly pages: number[] = [];
   private places: Span[] = [];
   private readonly moved: ((s: Span) => Span | null) | null;
@@ -549,8 +580,41 @@ class Reader {
     return marking.text === text ? nothingHidden(marking) : marking;
   }
 
+  private whereACardActs(): Span[] {
+    const { repairs, portions, banners, authority } = this.offered;
+    return joinedUp(
+      [
+        ...repairs,
+        ...portions.filter((p) => asOffered(p) !== 'none'),
+        ...banners.flatMap((b) => b.lines.filter((l) => l.becomes !== undefined)),
+        ...authority,
+        ...(this.checked.readiness.not_markings ?? []).map((span) => ({ span })),
+      ].map(({ span }) => spanOf(span)),
+    );
+  }
+
+  private apartWhereACardActs(r: NativeMarkingFinding, acts: readonly Span[]): NativeMarkingFinding[] {
+    if (!r.also_at) return [r];
+    if (r.severity === 'critical' || r.attention?.needs_person === 'required' || PLACE_BY_PLACE.has(r.template))
+      return [...atEachPlace(r)];
+    const rows: NativeMarkingFinding[] = [];
+    let first: NativeMarkingFinding | undefined;
+    const others: Span[] = [];
+    for (const each of atEachPlace(r)) {
+      const s = spanOf(each.anchor.span);
+      if (first && !touchesAny(s, acts)) others.push(s);
+      else rows.push(each);
+      if (!first && !touchesAny(s, acts)) first = each;
+    }
+    if (first && others.length) this.together.set(first, others);
+    return rows;
+  }
+
   read(): void {
-    const rows = this.checked.findings.items;
+    const acts = this.whereACardActs();
+    const rows = this.checked.findings.items
+      .flatMap((r) => this.apartWhereACardActs(r, acts))
+      .toSorted((a, b) => Number(a.anchor.span.start) - Number(b.anchor.span.start));
     const missing = rows.filter((r) => r.template === 'missing_portion_mark');
     const critical = rows.filter((r) => r.severity === 'critical');
     const unread = rows.filter((r) => r.template === 'unread' && r.lane === 'portion');
@@ -983,10 +1047,16 @@ class Reader {
       r.lane === 'portion' ||
       r.template === 'overall_differs_from_file' ||
       (r.lane === 'banner' && this.offered.banners.some((b) => b.lines.some((l) => within(s, spanOf(l.span)))));
+    const anchor = (at: Span): Anchor =>
+      quoted ? this.anchor(at) : { kind: 'page', page: this.page(at.start), span: [at.start, at.end] };
+    const others = this.together.get(r) ?? [];
+    const id = this.id(r.template, span);
+    if (others.length) this.others[id] = [span, ...others];
     this.findings.push({
-      id: this.id(r.template, span),
+      id,
       rule: { scheme: 'capco', predicate: r.template },
-      anchor: quoted ? this.anchor(span) : { kind: 'page', page: this.page(span.start), span: [span.start, span.end] },
+      anchor: anchor(span),
+      ...(others.length ? { also_at: others.map(anchor) } : {}),
       ...(quoted && s.end - s.start <= 200 ? { marking: { as_written: this.written(s), shape: 'recognized' } } : {}),
       says: { ...said([r]), template: r.template },
       outcome: { kind: r.attention?.outcome === 'covered_by' ? 'covered_by' : 'withheld', result: null },
