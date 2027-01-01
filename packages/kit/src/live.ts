@@ -105,6 +105,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
   let typing: TypedMark | null = null;
   let known = surface.holds?.() ? null : surface.read();
   let last: number | null = null;
+  let left = -1;
   let reviewed: Review | null = null;
   let items: Item[] = [];
   let rounds = 0;
@@ -378,14 +379,15 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     if (now === last) return;
     if (now === null && layer.contains(document.activeElement)) return;
     const paragraph = (at: number | null): number => (at === null ? -1 : paragraphAt(surface.read(), at).start);
-    const left = paragraph(now) !== paragraph(last);
+    const moving = paragraph(now) !== paragraph(last);
+    if (now === null && last !== null) left = last;
     last = now;
     if (typing) {
       const still = now === null ? null : markBeingTyped(surface.read(), now);
       typing = still && still.start === typing.start ? still : null;
       redraw();
       if (!typing) checkIn(0);
-    } else if (left) redraw();
+    } else if (moving) redraw();
     if (open?.by === 'cursor' && now !== null && !holds(open.span, now)) close();
     if (now !== null && dismissed !== null && here(now)?.key !== dismissed) dismissed = null;
     restAt();
@@ -487,7 +489,8 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
 
   function helpRow(row: HelpRow): HTMLElement {
     const line = el('div', 'mq-at-row');
-    line.append(el('b', 'mq-at-code', row.name), ` ${row.title}. ${row.says} `);
+    const title = row.name.includes(row.title) ? '' : ` ${row.title}.`;
+    line.append(el('b', 'mq-at-code', row.name), `${title} ${row.says} `);
     if (row.watch_for) line.append(el('span', 'mq-at-more', `${row.watch_for} `));
     const link = cite(row.citation, review.pane.host);
     if (link) line.append(link);
@@ -664,7 +667,8 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     const must = items.filter((i) => i.line && open.includes(i.line));
     const asks = must.filter((i) => i.findings.some((f) => f.asks));
     const all = [asks, must, items.filter((i) => i.line === 'can-act')].find((x) => x.length) ?? [];
-    const item = all.find((i) => i.span.end > (last ?? -1) && !holds(i.span, last ?? -1)) ?? all[0];
+    const from = last ?? left;
+    const item = all.find((i) => i.span.end > from && !holds(i.span, from)) ?? all[0];
     if (!item) {
       aloud.textContent = 'Nothing here needs you.';
       return false;
@@ -739,6 +743,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
         redraw();
       },
     });
+    gate.querySelector<HTMLElement>('.mq-q')?.focus({ preventScroll: true });
   }
 
   return {

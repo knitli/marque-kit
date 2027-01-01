@@ -303,6 +303,11 @@ spacing unit; the kit uses multiples of it
 4px
 4px
 yes
+--mq-target
+smallest height of a control someone clicks or taps. 44px where the main pointer is a finger. Floor: 24px
+28px
+28px
+within floors
 --mq-shadow-overlay
 the kit's only shadow — a popover. A host may set none
 0 8px 28px rgba(47,55,50,.18)

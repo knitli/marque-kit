@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { drawBanner, mountLive } from '../packages/kit/src/live.ts';
+import { drawBanner, mountLive, type MountedLive, type PageBanner } from '../packages/kit/src/live.ts';
 import { textBoxes } from '../packages/web/src/index.ts';
 import memo from '../fixtures/memo.txt?raw';
 import { openEngine } from '../tools/engine/open.ts';
@@ -21,12 +21,16 @@ const SAMPLES: Record<string, string> = {
   'Two pages': `${body()}\f7. (C//NF) This second page is lower than the first.`,
 };
 
+const BANNER = /^(?:TOP SECRET|SECRET|CONFIDENTIAL|UNCLASSIFIED|\/\/)/;
+
 const $ = <T extends HTMLElement>(id: string): T => document.querySelector<T>(`#${id}`)!;
 const sheets = $('sheets');
 const boxes = (): HTMLTextAreaElement[] => [...sheets.querySelectorAll('textarea')];
 const fit = (b: HTMLTextAreaElement): void => {
+  const top = scrollY;
   b.style.height = 'auto';
   b.style.height = `${b.scrollHeight + 2}px`;
+  if (scrollY !== top) scrollTo({ top, behavior: 'instant' });
 };
 function show(next: string): void {
   const pages = next.split('\f');
@@ -44,6 +48,7 @@ function show(next: string): void {
     const edge = (): HTMLElement => {
       const line = document.createElement('div');
       line.dataset.edge = '';
+      line.hidden = BANNER.test(pages[boxes().length] ?? '');
       return line;
     };
     sheet.append(edge(), body, edge());
@@ -54,28 +59,46 @@ function show(next: string): void {
     fit(b);
   });
 }
-await document.fonts.ready;
-const engine = await openEngine();
+const sample = $<HTMLSelectElement>('sample');
+const said = $('said');
+sample.append(...Object.keys(SAMPLES).map((name) => new Option(name)));
+sample.selectedIndex = Math.min(Number(location.hash.slice(1)) || 0, sample.length - 1);
+const [engine] = await Promise.all([openEngine(), document.fonts.ready]);
+show(SAMPLES[sample.value]!);
+document.body.classList.remove('loading');
+addEventListener('resize', () => boxes().forEach(fit));
+
 const missing = async (): Promise<string> => {
   throw new Error('This page was served without Marque’s browser build. See tools/engine/README.md.');
 };
-const live = mountLive(
-  {
-    calls: engine ?? { check: missing, proposals: missing },
-    document: { chain_id: 'demo', source_id: 'document', contribution_id: 'body', viewer_id: 'author' },
-  },
-  {
-    surface: textBoxes(sheets, { boxes, resized: fit, spaces: true, banners: true }),
-    banners(pages) {
-      for (const page of pages)
-        for (const line of sheets.children[page.page - 1]?.querySelectorAll<HTMLElement>('[data-edge]') ?? [])
-          drawBanner(line, page);
+function sayBanners(pages: readonly PageBanner[]): void {
+  const text = pages
+    .filter((p) => p.marking && !p.typed)
+    .map((p) => `${pages.length > 1 ? `Page ${p.page} banner` : 'Banner'}: ${p.marking!.text}.`)
+    .join(' ');
+  if (said.textContent !== text) said.textContent = text;
+}
+const open = (paused: boolean): MountedLive =>
+  mountLive(
+    {
+      calls: engine ?? { check: missing, proposals: missing },
+      document: { chain_id: 'demo', source_id: 'document', contribution_id: 'body', viewer_id: 'author' },
     },
-    onReview(_, error) {
-      if (error) console.error(error);
+    {
+      paused,
+      surface: textBoxes(sheets, { boxes, resized: fit, spaces: true, banners: true }),
+      banners(pages) {
+        for (const page of pages)
+          for (const line of sheets.children[page.page - 1]?.querySelectorAll<HTMLElement>('[data-edge]') ?? [])
+            drawBanner(line, page);
+        sayBanners(pages);
+      },
+      onReview(_, error) {
+        if (error) console.error(error);
+      },
     },
-  },
-);
+  );
+let live = open(false);
 
 const presenter = $<HTMLButtonElement>('pause');
 presenter.addEventListener('click', () => {
@@ -83,19 +106,26 @@ presenter.addEventListener('click', () => {
   presenter.setAttribute('aria-pressed', String(live.paused));
   $('step').hidden = !live.paused;
 });
-$('step').addEventListener('click', () => void live.step());
+$('step').addEventListener('click', async () => {
+  if (!(await live.step())) said.textContent = 'Marque has no more corrections to make.';
+});
+$('next').addEventListener('click', () => live.next());
 $('finalize').addEventListener('click', () => void live.finalize());
-$('theme').addEventListener('change', ({ target }) => {
-  const { value } = target as HTMLSelectElement;
+const theme = $<HTMLSelectElement>('theme');
+const paint = (): void => {
+  const { value } = theme;
   if (value) document.body.dataset.mqTheme = value;
   else delete document.body.dataset.mqTheme;
-});
-const sample = $<HTMLSelectElement>('sample');
-sample.append(...Object.keys(SAMPLES).map((name) => new Option(name)));
+};
+theme.addEventListener('change', paint);
+paint();
 sample.addEventListener('change', () => {
-  location.hash = String(sample.selectedIndex);
-  location.reload();
+  const { paused } = live;
+  live.destroy();
+  history.replaceState(null, '', `#${sample.selectedIndex}`);
+  sheets.replaceChildren();
+  show(SAMPLES[sample.value]!);
+  live = open(paused);
+  void live.check();
 });
-sample.selectedIndex = Math.min(Number(location.hash.slice(1)) || 0, sample.length - 1);
-show(SAMPLES[sample.value]!);
 await live.check();

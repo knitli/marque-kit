@@ -116,6 +116,9 @@
 .mq-why {
   font-size: var(--mq-size-sm);
   font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--mq-target);
   color: var(--mq-act-ink);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -565,8 +568,14 @@
 .mq-cab {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: calc(var(--mq-unit) * 2) calc(var(--mq-unit) * 3);
+  gap: calc(var(--mq-unit) * 4) calc(var(--mq-unit) * 3);
   align-items: baseline;
+}
+.mq-live-gate .mq-cab {
+  margin-top: var(--mq-unit);
+}
+.mq-cab .mq-field > .mq-btn {
+  align-self: flex-start;
 }
 .mq-cab .k {
   font-family: var(--mq-font-mark), ui-monospace, monospace;
@@ -1233,7 +1242,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  height: 1lh;
+  height: calc(var(--mq-band-rows, 1) * 1lh);
   z-index: -1;
 }
 .mq-band.mq-level-u::before {
@@ -1303,6 +1312,26 @@
 }
 .mq-live-gate {
   overflow: auto;
+  container: mq / inline-size;
+}
+.mq-live-gate .mq-q,
+.mq-live-down :is(.mq-q, .mq-p) {
+  margin: 0;
+}
+.mq-live-down .mq-btn {
+  align-self: flex-start;
+}
+@container mq (max-width: 420px) {
+  .mq-live-gate .mq-cab {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--mq-unit);
+  }
+  .mq-live-gate .mq-cab .v {
+    margin-bottom: calc(var(--mq-unit) * 3);
+  }
+  .mq-live-gate :is(.mq-last, .mq-gate) {
+    padding: calc(var(--mq-unit) * 2);
+  }
 }
 .mq-live-down {
   position: fixed;
@@ -1338,7 +1367,7 @@
 }
 .mq-at .mq-btn,
 .mq-live-gate .mq-card .mq-btn {
-  min-height: 28px;
+  min-height: var(--mq-target);
   padding: 2px calc(var(--mq-unit) * 2);
   font-size: var(--mq-size-sm);
 }
@@ -1358,6 +1387,9 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+.mq-at-mark .mq-mark {
+  display: block;
 }
 .mq-at-help {
   padding: 0 calc(var(--mq-unit) * 2.5) calc(var(--mq-unit) * 2);
