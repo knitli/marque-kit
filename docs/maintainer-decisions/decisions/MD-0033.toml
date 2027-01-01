@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: 2026 Knitli Inc.
+# SPDX-License-Identifier: AGPL-3.0-only
+
+schema = 1
+id = "MD-0033"
+title = "While a person writes, the page shows the state and the cards stay short"
+status = "active"
+decided_at = 2027-01-01
+recorded_at = 2027-01-01
+authority = "direct"
+decision = """
+In Live mode the page itself shows what changed, what needs the person and where a mark is missing, without hovering.
+
+- The banner lines are shown at the top and bottom of each page and follow the portions as the person types, up or down. Finalize settles open choices; it is not when the banner is decided.
+- A paragraph with words and no portion mark gets a colored space to type in. It appears only once the person has left the paragraph. The parentheses are not theirs to type, and are accepted when typed.
+- A card at the cursor starts with a heading of a few words and the choices. The rule, the citation and the help are one step away.
+- A marking with nothing wrong opens no card while it can be seen, and a small box with only the marking when it has scrolled away.
+"""
+rationale = "A person should find what they need by looking, in their normal way of working, and see the banner follow what they write."
+rejected = ["Put the missing-mark space in after a short delay.", "Hold a lower banner line until finalize."]
+examples = [
+  "`TOP SECRET` over only `(S)`: the line becomes `SECRET` as the person writes. Undo keeps it, and the choice is recorded (MD-0029).",
+  "Typing `8. ` and waiting shows nothing. A whole unmarked paragraph gets the space when the cursor goes to the next one.",
+]
+
+[scope]
+areas = ["kit.prompt", "kit.attention", "kit.behavior"]
+paths = [
+  "packages/kit/src/live.ts",
+  "packages/kit/src/banner.ts",
+  "packages/core/src/headings.ts",
+  "packages/web/src/index.ts",
+  "packages/web/src/slot.ts",
+]
+rule_ids = []
+profiles = ["all"]
+applies_when = "Live mode draws on the page, opens a card, or writes a banner line."
+excludes = []
+
+[[evidence]]
+kind = "direct_maintainer_conversation"
+url = "https://github.com/knitli/marque-kit/pulls"
+evidence_id = "cmsg_0169qfA6X2uHZBiQ4XrjQiV89YuBteLhCYgaF8KVHAj5az"
+note = "1 January 2027, trying Live mode: \"Finalization should be about locking in, selections that aren't resolved. … the banner can change, right?\" On cards (message cmsg_0169qfA6X2uHZBiQ4XrjQiV8X8K8htXp1j3bDHnCVaR3d4): \"Mostly they're too wordy.\" On parentheses (message cmsg_0169qfA6X2uHZBiQ4XrjQiV85pr8U56Wh3xj4KKets3pvr): \"Mark should assume those, and if somebody types them, then we'll take that too\". On the missing-mark space (message cmsg_0169qfA6X2uHZBiQ4XrjQiV8PCAMcSGgQRLuCnGWbFR4vk): \"it inserts the missing portion thing way too fast … the thing really should be there really is no portion here, and there is text.\" Claude wrote the wording."
+
+[lifecycle]
+supersedes = []
+superseded_by = []
+review_by = ""
+
+[enforcement]
+mode = "test"
+guards = [
+  "packages/kit/test/dom/live.test.ts",
+  "packages/core/test/headings.test.ts",
+  "packages/web/test/spaces.test.ts",
+  "packages/kit/test/dom/banner.test.ts",
+]

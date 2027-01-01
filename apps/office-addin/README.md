@@ -36,13 +36,13 @@ Word lets an add-in underline part of a paragraph and show a pop-up there with u
 | Green | Marque changed this | What it said before, which puts it back, and any other reading |
 | Lavender | Still being typed, not final | Nothing to pick. It says the marking isn't final yet |
 
-Word has five colors, and no gold and no neutral one. So berry stands in for gold, and green for the thin neutral line (MD-0002). The pop-up's title says the same thing in words. Dismissing a pop-up decides nothing: the finding stays in the pane, and the underline comes back when the paragraph changes.
+Word has five colors, and no gold and no neutral one. So berry stands in for gold. Green means changed, as it does everywhere in the kit (MD-0030). The pop-up's title says the same thing in words. Dismissing a pop-up decides nothing: the finding stays in the pane, and the underline comes back when the paragraph changes.
 
 Most answers that have to be typed can be typed in the text itself: a marking, a portion mark, a missing country. These still need the pane:
 
 - The reason in full, the citation and its manual page, what each part means, and the help search. A pop-up's words are fixed in `manifest.xml`, so they can't name the marking or the rule.
 - The fourth choice and any after it.
-- "Keep as written", "Not my call" and "Ask me at finalize".
+- "Keep as written" and "Ask me at finalize".
 - A banner line or an authority block that isn't there yet.
 - The last look before the document goes out.
 - Anything about a finished marking that has no underline.

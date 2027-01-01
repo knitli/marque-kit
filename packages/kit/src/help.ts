@@ -147,6 +147,7 @@ export function why(f: FindingView, host: Host = {}, rung: Rung | null = null): 
   p.setAttribute('role', 'dialog');
   p.setAttribute('aria-label', 'Why');
   p.append(el('div', 'mq-h', 'Why'));
+  if (host.brief && f.asks && f.asks.text !== f.says.text) p.append(say('p', 'mq-p', f.asks.text));
   p.append(say('p', 'mq-p', f.says.text));
   if (f.outcome?.because === 'most_restrictive')
     p.append(el('p', 'mq-p', 'Marque took the safe reading because it can’t know which you meant.'));

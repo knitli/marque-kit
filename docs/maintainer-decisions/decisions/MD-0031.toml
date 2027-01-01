@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 Knitli Inc.
+# SPDX-License-Identifier: AGPL-3.0-only
+
+schema = 1
+id = "MD-0031"
+title = "A free answer is always possible, and nobody is offered \"not my call\""
+status = "active"
+decided_at = 2027-01-01
+recorded_at = 2027-01-01
+authority = "direct"
+decision = """
+A free answer is always possible. In the pane, every choice prompt carries "Something else — I'll type it". At the cursor, the person types the answer on the page itself; buttons are there for those who want them, and are never the only way.
+
+No prompt offers "not my call" or anything like it. A history from before this ruling still shows such an answer.
+
+This replaces MD-0011, which put "not my call" beside the free answer.
+"""
+rationale = "Marking the document is the author's call. The main way to work is the normal one, which is typing."
+rejected = ["Keep \"not my call\" as a quieter link."]
+examples = [
+  "`(S//REL TO USA, )`: the card asks \"Which country is missing?\" and the person types `GBR` in the marking.",
+]
+
+[scope]
+areas = ["kit.prompt"]
+paths = ["packages/kit/src/render.ts", "packages/kit/src/live.ts"]
+rule_ids = []
+profiles = ["all"]
+applies_when = "A choice prompt is rendered."
+excludes = []
+
+[[evidence]]
+kind = "direct_maintainer_conversation"
+url = "https://github.com/knitli/marque-kit/pulls"
+evidence_id = "cmsg_0169qfA6X2uHZBiQ4XrjQiV8X8K8htXp1j3bDHnCVaR3d4"
+note = "1 January 2027, trying Live mode: \"I hate the not my call thing. … it is your call, like that's your job, that's what you're doing, so like that needs to just go.\" Earlier the same day (message cmsg_0169qfA6X2uHZBiQ4XrjQiV89YuBteLhCYgaF8KVHAj5az): \"I don't want people to have to click boxes ever. They should just be able to type.\" Claude wrote the wording."
+
+[lifecycle]
+supersedes = ["MD-0011"]
+superseded_by = []
+review_by = ""
+
+[enforcement]
+mode = "test"
+guards = ["packages/kit/test/dom/render.test.ts", "packages/kit/test/dom/live.test.ts"]

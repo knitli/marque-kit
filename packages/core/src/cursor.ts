@@ -8,6 +8,7 @@ export interface TypedMark extends Span {
   closed: boolean;
 }
 
+const PLACE = /^[ \t]*(?:(?:\(?\d{1,3}[.)]|[-*•])[ \t]+)?/;
 const LEAD = /^[ \t]*(?:(?:\(?\d{1,3}[.)]|[-*•])[ \t]+)?$/;
 const PORTION_SO_FAR = /^[A-Z0-9 /,-]*$/;
 const SMALL_LETTERS_SO_FAR = /^(?=.*\/\/)[a-z0-9 /,-]{1,60}$/i;
@@ -21,6 +22,11 @@ export function paragraphAt(text: string, at: number): Span {
   let end = at;
   while (end < text.length && !BREAK.test(text[end]!)) end++;
   return { start, end };
+}
+
+export function markPlace(text: string, at: number): number {
+  const line = paragraphAt(text, at);
+  return line.start + PLACE.exec(text.slice(line.start, line.end))![0].length;
 }
 
 export function markBeingTyped(text: string, cursor: number): TypedMark | null {
@@ -58,6 +64,11 @@ export interface Offer {
 export interface DrawnLine extends Span {
   line: Line;
   offers?: readonly Offer[];
+  parts?: readonly Span[];
+  gap?: number;
+}
+export interface DrawnMark extends Span {
+  banner: boolean;
 }
 
 export interface SurfaceEvents {
@@ -78,7 +89,7 @@ export interface MarkSurface {
   write(edits: TextEdit[], reviewed: Review): WrittenEdit[] | Promise<WrittenEdit[]>;
   cursor(): number | null;
   focus(at?: Span): void;
-  draw(lines: readonly DrawnLine[]): void;
+  draw(lines: readonly DrawnLine[], marks?: readonly DrawnMark[]): void;
   rects(span: Span): DOMRect[];
   watch(events: SurfaceEvents): () => void;
 }

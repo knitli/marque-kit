@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 Knitli Inc.
+# SPDX-License-Identifier: AGPL-3.0-only
+
+schema = 1
+id = "MD-0030"
+title = "Gold means a person must act, blue means a person can, green means Marque changed it"
+status = "active"
+decided_at = 2027-01-01
+recorded_at = 2027-01-01
+authority = "direct"
+decision = """
+Gold means a person must act; blue means a person can. Action required and Blocking are gold; Advisory is a blue dotted underline on the marking; Quiet has no mark.
+
+Noticeable, a correction Marque made, is a green underline. The part that was added or changed is tinted as well, when there is a defined part to point at. When something was only taken out, or the whole marking changed, there is the underline alone.
+
+This replaces the thin neutral underline of MD-0002 and keeps the rest of it unchanged.
+"""
+rationale = "A person should see what changed, which part of it changed and what needs them just from looking, without hovering."
+rejected = []
+examples = [
+  "`(S//REL TO USA GBR)` becomes `(S//REL TO USA, GBR)`: a green underline, and the comma is tinted.",
+  "`(C//REL TO USA,  GBR)` loses a space: a green underline and no tint.",
+]
+
+[scope]
+areas = ["kit.theme", "kit.attention"]
+paths = [
+  "packages/kit/src/theme.css",
+  "packages/kit/src/kit.css",
+  "packages/core/src/attention.ts",
+  "packages/core/src/ink.ts",
+]
+rule_ids = []
+profiles = ["all"]
+applies_when = "A color is used to signal attention, or a correction is shown on the page."
+excludes = []
+
+[[evidence]]
+kind = "direct_maintainer_conversation"
+url = "https://github.com/knitli/marque-kit/pulls"
+evidence_id = "cmsg_0169qfA6X2uHZBiQ4XrjQiV89YuBteLhCYgaF8KVHAj5az"
+note = "1 January 2027, trying Live mode: \"if we're making a change, it would be really good to have some kind of visual way of saying what part changed\". Later the same day (message cmsg_0169qfA6X2uHZBiQ4XrjQiV85pr8U56Wh3xj4KKets3pvr): \"just an underline or something like that is fine … if we don't have a span, or if it's the whole thing\". The maintainer doesn't like the highlight color yet (\"we can work with that\"), so its shade may change. Claude chose green and wrote the wording."
+
+[lifecycle]
+supersedes = ["MD-0002"]
+superseded_by = []
+review_by = ""
+
+[enforcement]
+mode = "test"
+guards = [
+  "packages/kit/test/dom/render.test.ts",
+  "packages/kit/test/theme.test.ts",
+  "packages/kit/test/dom/live.test.ts",
+  "packages/core/test/ink.test.ts",
+]

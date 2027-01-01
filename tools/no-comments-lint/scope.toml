@@ -16,7 +16,7 @@ files = ["*.fixture", "*.source", "fixtures/memo.txt"]
 
 [[data]]
 reason = "License texts."
-files = ["LICENSES/*.txt", "LICENSE.txt"]
+files = ["LICENSES/*.txt", "LICENSE.txt", "LICENSE-Apache-2.0.txt"]
 
 [[data]]
 reason = "Written by package managers."
@@ -24,4 +24,4 @@ files = ["*.lock"]
 
 [[data]]
 reason = "Not text."
-files = ["*.png"]
+files = ["*.png", "*.woff2"]

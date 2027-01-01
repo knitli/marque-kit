@@ -75,7 +75,7 @@ _M · U · I_
 
 ### D · What Marque asks, and of whom
 **asks.kind**, **asks.text**, **asks.options[]**, **asks.field**
-ownership — “Who collected or produced this information?” — options are the readings above; or a field to fill (a date). The kit always offers a free answer and “Not my call.” The question is semantic — the fact Marque lacks — so Marque writes it.
+ownership — “Who collected or produced this information?” — options are the readings above; or a field to fill (a date). The kit always offers a free answer. The question is semantic — the fact Marque lacks — so Marque writes it.
 _M · U_
 
 **needs_person** and **blocks** are separate engine statements. `needs_person` controls the person-facing rung together with the host's moment. `blocks` says whether an unmet semantic requirement prevents the requested operation. Neither is derived from severity or `outcome.kind`. Each blocker identifies its requirement, scope, supporting evidence or incompleteness, and an acceptable next action. A blocker may have `needs_person=none` when automatic host work can discharge it. A weak suspicion may need a person while `blocks=never`; failed or incomplete examination cannot establish readiness.

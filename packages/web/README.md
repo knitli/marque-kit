@@ -18,6 +18,8 @@ const surface = textBoxes(el, { boxes: () => [...el.querySelectorAll('textarea')
 - **Each box is one page.** Marque reads them joined by a page break, so two boxes are a two-page document.
 - **Corrections can be undone.** A correction in the box the person is typing in goes in the way typing does, so Ctrl+Z takes it back, and the cursor stays with the words it was in.
 - **A letter being composed is left alone.** While an input method or a dead key is putting a letter together, Marque corrects nothing. It checks when the letter is done.
+- **A space for a missing mark.** With `spaces: true`, a paragraph that has words and no portion mark gets a gold space to type in, once the person has left the paragraph. Typing right in front of it goes into it. The space is in the box only: `read()` and copied text never have it.
+- **Banner lines that look like banner lines.** With `banners: true`, a banner line in the text is drawn in the color of its level. It is drawn on the copy, so nothing is added to the text, and it isn't printed.
 - `boxes` is asked every time, so the page may add and remove boxes. `resized(box)` runs after Marque writes, for a page that fits a box to its text.
 - The box's parent must be positioned (`position: relative`), because the copy is placed inside it. Load `theme.css` and `kit.css` from `@knitli/marque-kit` for the lines.
 

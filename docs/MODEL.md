@@ -89,7 +89,6 @@ Who produced this information?
 US, UK, AUS together
 UK and AUS
 UK, some AUS
-Not my call
 
 
 A question about the information, not the marking.
@@ -156,7 +155,7 @@ Five attention rungs, each with a fixed ask: nothing · see · can act · must a
 Two layers of state. Generated is never shown as applied; applied never as complete; complete never as ready.
 Routine corrections are not approved one by one.
 A question asks for the fact, never the syntax. Every option says what follows, cascades included.
-"I don't know" and "not my call" are always offered. The safer result stands.
+A question nobody can answer yet waits for finalize. The safer result stands until then.
 A finding anchors to whatever owns the requirement — a span, a paragraph, the document, the page.
 A question tied to text that has since changed withdraws itself.
 Readiness is checked again at send or finalize, whatever was shown earlier.
@@ -234,8 +233,8 @@ Becomes (//AUS GBR S//REL TO USA, AUS, GBR) — foreign joint information, relea
 Rare: if the UK passed it on without saying Australia may have it back, the receivers stay USA, GBR.
 The UK, with some information from Australia
 Becomes (//GBR S//FGI AUS//REL TO USA, GBR) — British information carrying Australian foreign government information.
-Something else, I don't know, or it's not my call
-Nothing changes yet. The paragraph stays flagged as unresolved, and the question waits for whoever finalizes the document.
+Something else
+The person types it. Until the question is answered the paragraph stays flagged as unresolved, and the question comes back at finalize.
 Answer
 Ask me at send
 Show the rule
@@ -249,8 +248,8 @@ One likely reading, with alternatives
 Marque's best guess is labeled as a guess. The rare sub-case lives under its option, not as a fourth.
 The person picks a meaning; Marque writes the marking
 The resulting marking is shown so a reviewer can verify it — not so the author has to parse it.
-"Not my call" is always there
-Nothing is guessed on their behalf. The question moves to whoever finalizes, at the point it blocks.
+Nothing is guessed on their behalf
+There is no "not my call": marking the document is the author's call (MD-0031). The question waits, and comes back at finalize, at the point it blocks.
 Where gold goes
 The panel edge and the Answer action. Nothing else on this screen.
 

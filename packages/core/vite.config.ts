@@ -19,6 +19,8 @@ const config: UserConfig = defineConfig({
       'src/session.ts',
       'src/cursor.ts',
       'src/lookup.ts',
+      'src/ink.ts',
+      'src/headings.ts',
     ],
     format: ['esm'],
     platform: 'neutral',

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { undoButton } from './icons.ts';
 import type {
   NativeImpliedNotWritten,
   NativeMarkingFinding,
@@ -38,11 +39,14 @@ import {
   acceptedReplacements,
   isArtifact,
   settledField,
+  canWriteMarking,
 } from '@knitli/marque-kit-core/state';
 import { GATE, rung, waits, artRung, artWaits, sections, type Sections } from '@knitli/marque-kit-core/attention';
+import { headingOf } from '@knitli/marque-kit-core/headings';
 import { cite, describe, hasTip, tips, closeWithin } from './help.ts';
 import { check, watch, release } from './theme.ts';
 import type {
+  Asks,
   Act,
   ActAppendBinding,
   ActAppendRefusal,
@@ -280,8 +284,7 @@ function stampOf(f: Subject, r: Rung, moment?: Moment): Stamp {
   if (answered(f)) return ['quiet', wasAsked(f) ? 'Answered' : 'Changed'];
   if (r === 'blocking')
     return ['attn', f.blocks === 'now' ? 'Blocks now' : moment === 'send' ? 'Blocks sending' : 'Blocks finalize'];
-  if ((r === 'action' || r === 'advisory') && f.deferred)
-    return ['quiet', f.deferred === 'declined' ? 'Not my call' : 'At finalize'];
+  if ((r === 'action' || r === 'advisory') && f.deferred) return ['quiet', 'At finalize'];
   if (waits(f, moment)) return ['quiet', 'At finalize'];
   return r === 'advisory' ? advisory(f) : STAMP[r];
 }
@@ -289,22 +292,35 @@ function stampOf(f: Subject, r: Rung, moment?: Moment): Stamp {
 const canRecordAct = (host: Host): boolean => typeof host.onAct === 'function';
 const canWriteDocument = (host: Host): boolean => canRecordAct(host) && !host.readOnly;
 
+function choices(f: FindingView, a: Asks, host: Host, help: string[]): HTMLElement {
+  const box = el('div', 'mq-picks-one');
+  const readings = a.options === 'outcome.readings' ? (f.outcome.readings ?? []) : a.options || [];
+  readings.forEach((reading, index) => {
+    if (reading.result && !canWriteMarking(reading.result)) return;
+    const pick = button('ghost', '', () => host.onAct?.(f, 'answered', { reading, index }));
+    if (reading.result) pick.append(mark(reading.result, { size: 'sm', help }));
+    else pick.append(reading.reading);
+    box.append(pick);
+  });
+  const space = f.marking?.shape === 'absent' ? 'Type it in the gold space.' : 'Type it on the page.';
+  box.append(el('p', 'mq-p', box.childElementCount ? 'Or type it on the page.' : space));
+  return box;
+}
+
 function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement | null {
   const a = f.asks;
   if (!a) return null;
   if (!canRecordAct(host)) return el('p', 'mq-p', 'This host cannot record actions.');
   if (host.readOnly) {
     const routes = el('div', 'mq-ask');
-    routes.append(
-      el('p', 'mq-p', 'This document is read-only. You can route the question, but cannot answer it here.'),
-    );
+    routes.append(el('p', 'mq-p', 'This document is read-only. You can’t answer it here.'));
     const actions = el('div', 'mq-acts');
     if (r !== 'blocking' && !GATE.has(host.moment) && f.deferred !== 'deferred')
       actions.append(button('ghost', 'Ask me at finalize', () => host.onAct?.(f, 'deferred')));
-    if (f.deferred !== 'declined') actions.append(button('ghost', 'Not my call', () => host.onAct?.(f, 'declined')));
     if (actions.childElementCount) routes.append(actions);
     return routes;
   }
+  if (host.brief && a.field?.type === 'marking') return choices(f, a, host, help);
   const form = el('form', 'mq-ask');
   const name = `ask-${f.id}-${++uid}`;
   let chosen: ActValue | null = null;
@@ -334,8 +350,8 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
     if (chosen) return host.onAct?.(f, 'answered', chosen);
     fld.classList.add('bad');
     err.textContent = form.querySelector('input[type=radio]')
-      ? 'Pick one reading, type an answer, or "not my call".'
-      : 'Type an answer, or "not my call".';
+      ? 'Pick one reading, or type an answer.'
+      : 'Type an answer.';
     (form.querySelector<HTMLInputElement>('input[type=radio]') || free).focus();
   };
   const clear = () => {
@@ -402,21 +418,12 @@ function asks(f: FindingView, host: Host, r: Rung, help: string[]): HTMLElement 
   free.setAttribute('aria-describedby', err.id);
   fld.append(lab, free, err);
   if (a.field?.waits_on) fld.append(el('div', 'hint', `Waits on ${a.field.waits_on.replace(/_/g, ' ')}.`));
-  if (f.deferred === 'declined')
-    fld.append(
-      el(
-        'div',
-        'hint',
-        `Marked not your call. Someone still has to answer it${f.blocks === 'never' ? '' : ' before the document goes out'}.`,
-      ),
-    );
   form.append(fld);
 
   const acts = el('div', 'mq-acts');
   acts.append(button('attn', 'Answer', commit));
-  if (r !== 'blocking' && !GATE.has(host.moment) && f.deferred !== 'deferred')
+  if (!host.brief && r !== 'blocking' && !GATE.has(host.moment) && f.deferred !== 'deferred')
     acts.append(button('ghost', 'Ask me at finalize', () => host.onAct?.(f, 'deferred')));
-  if (f.deferred !== 'declined') acts.append(button('ghost', 'Not my call', () => host.onAct?.(f, 'declined')));
   form.append(acts);
   return form;
 }
@@ -435,7 +442,7 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
   head.append(el('span', `mq-stamp ${tone}`, word));
   c.append(head);
 
-  if (r === 'blocking') {
+  if (r === 'blocking' && !host.brief) {
     c.append(
       el(
         'p',
@@ -455,6 +462,8 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
     c.append(el('h3', 'mq-q', v.reading?.reading || (wasAsked(f) && v.free ? `You wrote ${v.free}.` : done)));
   } else if (f.overridden) {
     c.append(el('p', 'mq-p', 'Kept as written. Marque will report it.'));
+  } else if (host.brief) {
+    c.append(el('h3', 'mq-h', headingOf(f)));
   } else {
     if (f.asks) c.append(say('h3', 'mq-q', f.asks.text));
     c.append(say('p', 'mq-p', f.says.text));
@@ -465,7 +474,8 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
     f.outcome?.result && !takesOut(f) && (f.outcome.kind !== 'choices' || answered(f)) ? f.outcome.result : null;
   if (f.marking?.as_written && !result && !f.overridden) {
     const ctx = el('div', 'mq-was');
-    ctx.append(el('span', null, 'As written'), placed(mark(f.marking.as_written, { size: 'sm', help })));
+    if (!host.brief) ctx.append(el('span', null, 'As written'));
+    ctx.append(placed(mark(f.marking.as_written, { size: 'sm', help })));
     c.append(ctx);
   } else if (f.marking?.as_written && result && !f.overridden) {
     const was = el('div', 'mq-was');
@@ -494,7 +504,7 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
     c.append(now);
   }
 
-  if (f.moves?.length && !answered(f) && !f.overridden) {
+  if (!host.brief && f.moves?.length && !answered(f) && !f.overridden) {
     const names = [...new Set(f.moves)].map((k) => `the ${(NAME[k] || k.replace(/_/g, ' ')).toLowerCase()}`);
     c.append(el('p', 'mq-p', `What you decide here changes ${names.join(' and ')}.`));
   }
@@ -526,20 +536,28 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
   }
 
   const foot = el('div', 'mq-foot');
-  if (f.says.citation || f.says.caveat || f.outcome?.because || f.outcome?.readings?.length || r === 'noticeable') {
+  if (
+    host.brief ||
+    f.says.citation ||
+    f.says.caveat ||
+    f.outcome?.because ||
+    f.outcome?.readings?.length ||
+    r === 'noticeable'
+  ) {
     const why = el('a', 'mq-why', 'Why?');
     why.href = '#';
     why.addEventListener('click', (e) => {
       e.preventDefault();
-      host.onHelp?.({ kind: 'why', finding: f, rung: r, anchor: why });
+      host.onHelp?.({ kind: 'why', finding: f, rung: r, anchor: why, ...(host.brief && { brief: true }) });
     });
     foot.append(why);
   }
-  const ct = cite(f.says.citation, host);
+  const ct = host.brief ? null : cite(f.says.citation, host);
   if (ct) foot.append(ct);
-  if (canWriteDocument(host) && answered(f))
-    foot.append(button('ghost', wasAsked(f) ? 'Change my answer' : 'Undo', () => host.onAct?.(f, 'changed', null)));
-  else if (canRecordAct(host) && f.overridden)
+  if (canWriteDocument(host) && answered(f)) {
+    const back = (): void => host.onAct?.(f, 'changed', null);
+    foot.append(wasAsked(f) ? button('ghost', 'Change my answer', back) : undoButton(back));
+  } else if (canRecordAct(host) && f.overridden)
     foot.append(button('ghost', 'Fix it after all', () => host.onAct?.(f, 'changed', null)));
   else if (
     canRecordAct(host) &&
@@ -553,7 +571,8 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
     const acts = el('div', 'mq-acts');
     const apply = takesOut(f) ? 'Take it out' : 'Apply';
     acts.append(button('act', apply, () => host.onAct?.(f, 'answered', { apply: true })));
-    c.append(acts);
+    if (host.brief) foot.prepend(acts);
+    else c.append(acts);
   }
   if (foot.childElementCount) c.append(foot);
   return c;
@@ -1456,8 +1475,6 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
       v.append(inp);
       if (fld.hint) v.append(el('span', 'hint', fld.hint));
       v.append(button('ghost', 'Fill in', fill));
-      if (boxes.length && a.person?.act !== 'declined')
-        v.append(button('ghost', 'Not my call', () => host.onAct?.(a, 'declined')));
       v.append(err);
       return v;
     };
@@ -1515,8 +1532,6 @@ export function artifact(a: ArtifactView, host: Host = {}, doc?: Doc | null): HT
       dl.append(v);
     }
     c.append(dl);
-    if (a.person?.act === 'declined')
-      c.append(el('p', 'mq-p', 'Marked not your call. Someone still has to fill this in.'));
     if (a.applying && !a.derived_value && a.state !== 'present_not_required')
       c.append(el('p', 'mq-p', 'Waiting to be written into the document.'));
   }
@@ -1566,12 +1581,8 @@ function currentNotices(doc: Doc, host: Host): NoticeView[] {
 
 function noticeAnswer(view: NoticeView, host: Host): HTMLElement {
   const { notice } = view;
-  const decline = button('ghost', 'Not my call', () => host.onNotice?.({ act: 'declined', notice }));
   const acts = el('div', 'mq-acts');
-  if (host.readOnly) {
-    acts.append(decline);
-    return acts;
-  }
+  if (host.readOnly) return acts;
   const form = el('form', 'mq-ask');
   const id = `notice-${++uid}`;
   const free = el('input');
@@ -1588,9 +1599,7 @@ function noticeAnswer(view: NoticeView, host: Host): HTMLElement {
   label.htmlFor = free.id;
   const field = el('div', 'mq-field');
   field.append(label, free, err);
-  const ways = view.texts.length
-    ? 'Insert a text, type an answer, or "not my call".'
-    : 'Type an answer, or "not my call".';
+  const ways = view.texts.length ? 'Insert a text, or type an answer.' : 'Type an answer.';
   const commit = () => {
     const text = free.value.trim();
     field.classList.toggle('bad', !text);
@@ -1602,7 +1611,7 @@ function noticeAnswer(view: NoticeView, host: Host): HTMLElement {
     e.preventDefault();
     commit();
   });
-  acts.append(button('ghost', 'Answer', commit), decline);
+  acts.append(button('ghost', 'Answer', commit));
   form.append(field, acts);
   return form;
 }
@@ -2067,7 +2076,7 @@ export function mount(
     strip.append(what);
     const end = el('div', 'end');
     end.append(
-      button('ghost', 'Undo', () => {
+      undoButton(() => {
         const ok = holds();
         if (ok) void submitAct(target() ?? f, 'changed', null);
         else stop();

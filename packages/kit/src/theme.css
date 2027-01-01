@@ -23,6 +23,19 @@
   --mq-attn-ink: #836a0e;
   --mq-attn-on: #2f3732;
   --mq-attn-tint: rgba(205, 168, 36, 0.12);
+  --mq-attn-fill: rgba(205, 168, 36, 0.38);
+
+  --mq-done-ink: #1b6e4c;
+  --mq-done-tint: rgba(27, 110, 76, 0.2);
+
+  --mq-level-u: #007a33;
+  --mq-level-r: #00798a;
+  --mq-level-c: #003087;
+  --mq-level-s: #c8102e;
+  --mq-level-ts: #ff6600;
+  --mq-level-ts-sci: #d4a000;
+  --mq-level-light: #ffffff;
+  --mq-level-dark: #000000;
 
   --mq-draft-ink: #6b4fa0;
   --mq-draft-tint: rgba(107, 79, 160, 0.13);
@@ -78,6 +91,10 @@
   --mq-attn-ink: #e3cd7c;
   --mq-attn-on: #2f3732;
   --mq-attn-tint: rgba(205, 168, 36, 0.12);
+  --mq-attn-fill: rgba(205, 168, 36, 0.3);
+
+  --mq-done-ink: #8fd6b4;
+  --mq-done-tint: rgba(143, 214, 180, 0.18);
 
   --mq-draft-ink: #c3b1e8;
   --mq-draft-tint: rgba(195, 177, 232, 0.18);
@@ -114,6 +131,11 @@
     --mq-attn-ink: #e3cd7c;
     --mq-attn-on: #2f3732;
     --mq-attn-tint: rgba(205, 168, 36, 0.12);
+    --mq-attn-fill: rgba(205, 168, 36, 0.3);
+
+    --mq-done-ink: #8fd6b4;
+    --mq-done-tint: rgba(143, 214, 180, 0.18);
+
     --mq-draft-ink: #c3b1e8;
     --mq-draft-tint: rgba(195, 177, 232, 0.18);
     --mq-error: #8f4f38;
@@ -496,6 +518,10 @@
     --mq-attn-ink: #000;
     --mq-act-tint: transparent;
     --mq-attn-tint: transparent;
+    --mq-attn-fill: transparent;
+    --mq-done-tint: transparent;
+    --mq-done-ink: #000;
+    --mq-draft-ink: #000;
     --mq-shadow-overlay: none;
   }
   .mq-btn,
@@ -516,6 +542,9 @@
     --mq-text-muted: CanvasText;
     --mq-rule: CanvasText;
     --mq-rule-strong: CanvasText;
+    --mq-done-ink: CanvasText;
+    --mq-done-tint: transparent;
+    --mq-attn-fill: transparent;
     --mq-act: ButtonFace;
     --mq-act-ink: LinkText;
     --mq-act-on: ButtonText;

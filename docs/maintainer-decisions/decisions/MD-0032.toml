@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 Knitli Inc.
+# SPDX-License-Identifier: AGPL-3.0-only
+
+schema = 1
+id = "MD-0032"
+title = "Theme is free; behavior is fixed, without \"not my call\""
+status = "active"
+decided_at = 2027-01-01
+recorded_at = 2027-01-01
+authority = "direct"
+decision = """
+Theme is free; behavior is fixed. Hosts change type, color, radii, placement, icons, motion and their own strings. They don't change the five rungs, the two-layer state, fact-not-syntax questions, the free answer, stale-question withdrawal, re-check at finalize, markings quoted exactly, or text-not-person judgment.
+
+This replaces MD-0006 only to take "not my call" off its list, because MD-0031 removed it.
+"""
+rationale = "The behavior is what makes a Marque host a Marque host."
+rejected = []
+examples = []
+
+[scope]
+areas = ["kit.theme", "kit.behavior"]
+paths = ["packages/kit/src/theme.ts", "packages/kit/src/theme.css", "packages/kit/src/kit.css", "docs/THEME.md"]
+rule_ids = []
+profiles = ["all"]
+applies_when = "A host customization point is added or a behavior is exposed to hosts."
+excludes = []
+
+[[evidence]]
+kind = "direct_maintainer_conversation"
+url = "https://github.com/knitli/marque-kit/pulls"
+evidence_id = "cmsg_0169qfA6X2uHZBiQ4XrjQiV8X8K8htXp1j3bDHnCVaR3d4"
+note = "This follows from MD-0031. Claude wrote the wording; nothing else in MD-0006 was discussed."
+
+[lifecycle]
+supersedes = ["MD-0006"]
+superseded_by = []
+review_by = ""
+
+[enforcement]
+mode = "test"
+guards = ["packages/kit/test/theme.test.ts"]

@@ -92,6 +92,11 @@ export function tokens(layer: string): string[] {
   return out.map(unprotect);
 }
 
+function pieces(text: string): string[] {
+  const holdsSeveral = /[^/(\s]\/|, \S/.test(text);
+  return holdsSeveral ? layers(text).flatMap(tokens) : [text];
+}
+
 const isCode = (t: string): boolean => /^\/?[A-Z]{3,4},? ?\)?$/.test(t);
 export const bare = (t: string): string => t.replace(/^[(/]+|[),\s]+$/g, '');
 
@@ -291,9 +296,16 @@ export function tree(marking: MarkingLike, o: MarkOptions = {}): MarkNode {
   let folded = false;
   m.layers.forEach((layer, li) => {
     if (li > 0) root.kids.push(wbr());
-    const L = node('span', 'mq-l');
     const differs = (o.differs || []).includes(li);
-    if (differs) addClass(L, 'differs');
+    const line = (): MarkNode => node('span', differs ? 'mq-l differs' : 'mq-l');
+    let L = line();
+    const add = (n: MarkNode): void => {
+      const before = L.kids.at(-1);
+      const opens =
+        typeof before === 'object' && before.kids.length === 1 && /^(\(\/*|\/+)$/.test(String(before.kids[0]));
+      if (before && !opens) L.kids.push(wbr());
+      L.kids.push(n);
+    };
     const toks = layer.tokens;
     const codes = toks.map((t, i) => (isCode(t.t) ? i : -1)).filter((i) => i >= 0);
     const fold = o.form === 'folded' || o.form === 'diff' ? (o.fold ?? 3) : null;
@@ -305,19 +317,25 @@ export function tree(marking: MarkingLike, o: MarkOptions = {}): MarkNode {
       hidden = toks.slice(cut);
     }
     shown.forEach((t, i) => {
-      if (i > 0) L.kids.push(wbr());
       if (t.mask) {
-        L.kids.push(maskNode(t.mask, lettered(t) ? t.t : ''));
+        add(maskNode(t.mask, lettered(t) ? t.t : ''));
         return;
       }
       const text = hidden.length && i === shown.length - 1 ? t.t.replace(/[, ]+$/, '') : t.t;
-      const span = node('span', 'mq-i', text);
       const help = helpOf(t);
       if (help) {
-        addClass(span, 'mq-tok');
+        const span = node('span', 'mq-i mq-tok', text);
         span.attrs.push(['tabindex', '0'], ['data-help', help], ['role', 'button']);
+        add(span);
+        return;
       }
-      L.kids.push(span);
+      for (const piece of pieces(text)) {
+        if (piece.startsWith('//') && L.kids.length) {
+          root.kids.push(L, wbr());
+          L = line();
+        }
+        add(node('span', 'mq-i', piece));
+      }
     });
     if (hidden.length) {
       folded = true;
