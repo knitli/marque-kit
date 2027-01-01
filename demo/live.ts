@@ -82,7 +82,8 @@ function sayBanners(pages: readonly PageBanner[]): void {
   if (said.textContent !== text) said.textContent = text;
 }
 const shown = new Map<Element, PageBanner>();
-const fromStrip = new WeakSet<Element>();
+const written = new WeakSet<Element>();
+let finalizing = false;
 function keepStrips(): void {
   for (const [sheet, { typed, marking }] of shown) {
     const box = sheet.querySelector('textarea')!;
@@ -90,11 +91,11 @@ function keepStrips(): void {
     const [top, bottom] = sheet.querySelectorAll<HTMLElement>('[data-edge]');
     const bands = [...body.querySelectorAll<HTMLElement>('.mq-band')];
     const row = parseFloat(getComputedStyle(box).lineHeight);
-    if (marking && !typed) fromStrip.add(sheet);
+    if (!finalizing && !BANNER.test(box.value)) written.delete(sheet);
     const { value, selectionStart: from, selectionEnd: to } = box;
     const cursor = document.activeElement === box && from === to ? from : null;
     const hides = (edge: HTMLElement, band: HTMLElement | undefined, line: string, gap: string, at: number): number => {
-      const same = typed && fromStrip.has(sheet) && !!band && line === marking?.text;
+      const same = typed && written.has(sheet) && !!band && line === marking?.text;
       const inside = cursor !== null && at <= cursor && cursor <= at + line.length;
       const asks = band?.querySelector('[class*="mq-line-"]:not(.mq-line-changed)');
       const kept = same && !inside && !asks;
@@ -161,7 +162,16 @@ $('step').addEventListener('click', async () => {
   if (!(await live.step())) said.textContent = 'Marque has no more corrections to make.';
 });
 $('next').addEventListener('click', () => live.next());
-$('finalize').addEventListener('click', () => void live.finalize());
+$('finalize').addEventListener('click', async () => {
+  finalizing = true;
+  for (const [sheet, { typed, marking }] of shown) if (marking && !typed) written.add(sheet);
+  try {
+    await live.finalize();
+  } finally {
+    finalizing = false;
+    keepStrips();
+  }
+});
 const theme = $<HTMLSelectElement>('theme');
 const paint = (): void => {
   const { value } = theme;
