@@ -143,7 +143,7 @@ test('pointing at a corrected marking says in a few words what changed, and leav
   const { paper, card, said } = await open(await tape('live'), TWO);
   paper.point('Two.');
   await vi.waitFor(() => expect(said()).toContain('Was(S//NF/REL TO USA, GBR)'));
-  expect(card()!.querySelector('.mq-h')!.textContent).toBe('NOFORN with a release');
+  expect(card()!.querySelector('.mq-h')!.textContent).toBe('REL TO can’t be in a marking with NOFORN');
   expect(card()!.querySelector('.mq-p, .mq-cite')).toBe(null);
   expect(card()!.getAttribute('role')).toBe('dialog');
   expect(paper.drawn).toEqual([['changed', '(S//NF)']]);
@@ -328,7 +328,9 @@ test('a lowered banner can be put back, and stays', async () => {
   const { paper, card, press, quiet } = await open(await tape('live'), text);
   paper.move(paper.text.indexOf('NOFORN'));
   paper.key('ArrowDown', { altKey: true });
-  expect(card()!.querySelector('.mq-h')!.textContent).toBe('Banner too high');
+  expect(card()!.querySelector('.mq-h')!.textContent).toBe('Banners: Too high');
+  expect(card()!.querySelector('.mq-h .mq-icon')).not.toBe(null);
+  expect(card()!.querySelector('.mq-h .mq-sr')!.textContent).toBe('Banners: ');
   press('Undo');
   await quiet();
   await quiet();
@@ -414,7 +416,7 @@ test('where the paragraph also has no portion mark, one line says both', async (
   expect(paper.drawn).toEqual([['absent', '(//DEU please S)']]);
   paper.point('(//DEU');
   await vi.waitFor(() => expect(said()).toContain('Is this a marking?'));
-  expect(said()).toContain('Missing portion mark');
+  expect(said()).toContain('Portion: Missing');
 });
 
 test('asking to finalize twice still shows what stands in the way', async () => {

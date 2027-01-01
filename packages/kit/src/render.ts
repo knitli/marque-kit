@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { undoButton } from './icons.ts';
+import { heading, undoButton } from './icons.ts';
 import type {
   NativeImpliedNotWritten,
   NativeMarkingFinding,
@@ -292,6 +292,8 @@ function stampOf(f: Subject, r: Rung, moment?: Moment): Stamp {
 const canRecordAct = (host: Host): boolean => typeof host.onAct === 'function';
 const canWriteDocument = (host: Host): boolean => canRecordAct(host) && !host.readOnly;
 
+const ASKED_YES_OR_NO = new Set(['not_marking', 'unclassified']);
+
 function choices(f: FindingView, a: Asks, host: Host, help: string[]): HTMLElement {
   const box = el('div', 'mq-picks-one');
   const readings = a.options === 'outcome.readings' ? (f.outcome.readings ?? []) : a.options || [];
@@ -463,7 +465,8 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
   } else if (f.overridden) {
     c.append(el('p', 'mq-p', 'Kept as written. Marque will report it.'));
   } else if (host.brief) {
-    c.append(el('h3', 'mq-h', headingOf(f)));
+    c.append(heading('mq-h', headingOf(f)));
+    if (f.asks && ASKED_YES_OR_NO.has(f.asks.kind)) c.append(el('p', 'mq-p', f.asks.text));
   } else {
     if (f.asks) c.append(say('h3', 'mq-q', f.asks.text));
     c.append(say('p', 'mq-p', f.says.text));

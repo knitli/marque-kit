@@ -44,6 +44,7 @@ export interface Citation {
 
 export interface Says {
   text: string;
+  heading?: string | undefined;
   template?: string;
   citation?: Citation | null;
   caveat?: string | null;

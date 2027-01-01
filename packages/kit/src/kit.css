@@ -1058,6 +1058,9 @@
   border-color: var(--mq-text-muted);
   color: var(--mq-text-muted);
 }
+.mq-about {
+  position: relative;
+}
 .mq-icon {
   width: 16px;
   height: 16px;

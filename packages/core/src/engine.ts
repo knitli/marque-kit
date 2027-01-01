@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { headingFor } from './headings.ts';
 import { hasUnpairedSurrogate } from './marking.ts';
 import {
   answersFor,
@@ -17,6 +18,7 @@ import {
   type NativeClassificationReason,
   type NativeDeploymentMode,
   type NativeHoldAnswer,
+  type NativeFindingFact,
   type NativeMarkingFinding,
   type NativeLinkedText,
   type NativeOffer,
@@ -668,10 +670,37 @@ class Reader {
     this.findings.sort((a, b) => (a.anchor?.span?.[0] ?? -1) - (b.anchor?.span?.[0] ?? -1));
   }
 
+  private heading(row: NativeMarkingFinding | undefined, change?: { was: string; now: string }): { heading?: string } {
+    if (!row) return {};
+    const at = spanOf(row.anchor.span);
+    const heading = headingFor(row, {
+      words: (fact) => {
+        if (!fact || typeof fact !== 'object' || Array.isArray(fact)) return null;
+        const { start, end } = fact as { readonly [name: string]: NativeFindingFact };
+        return typeof start === 'string' && typeof end === 'string'
+          ? this.bytes.slice(Number(start), Number(end)).replace(/\s+/g, ' ').trim() || null
+          : null;
+      },
+      onBanner:
+        row.facts.banner === true ||
+        row.facts.place === 'banner' ||
+        this.offered.banners.some((b) => b.lines.some((l) => within(at, spanOf(l.span)))),
+      ...(change ? { change } : {}),
+    });
+    return heading ? { heading } : {};
+  }
+
   private question(
     template: string,
     s: Span,
-    q: { kind: string; text: string; says: Says; options: Reading[]; field: AskField },
+    q: {
+      kind: string;
+      text: string;
+      says: Says;
+      options: Reading[];
+      field: AskField;
+      row?: NativeMarkingFinding | undefined;
+    },
     at: { needs_person: NeedsPerson; blocks: Blocks },
     places: Span[] = [s],
     as_written: MarkingInput | null = this.written(s),
@@ -681,7 +710,7 @@ class Reader {
       rule: { scheme: 'capco', predicate: template },
       anchor: this.anchor(s),
       marking: { as_written, shape: s.start === s.end ? 'absent' : 'recognized' },
-      says: { ...q.says, template },
+      says: { ...q.says, ...this.heading(q.row), template },
       outcome: { kind: 'needs_fact', result: null },
       asks: { kind: q.kind, text: q.text, options: q.options, field: q.field, free_answer: true },
       ...at,
@@ -727,6 +756,7 @@ class Reader {
           kind: `holds ${items(first)}`,
           text: `Does a portion on this page hold ${what}?`,
           says: said(same, first.says.text),
+          row: first,
           options,
           field: BANNER,
         },
@@ -754,7 +784,7 @@ class Reader {
             text: `Does this portion hold ${held(r.asks)}?`,
             options: [reading(`Yes. This portion holds ${held(r.asks)}.`, { says: 'holds', at: 'row' })],
           };
-    this.question(r.template, s, { ...q, says: said([r]), field }, attention([r])).rows.set('row', r);
+    this.question(r.template, s, { ...q, says: said([r]), row: r, field }, attention([r])).rows.set('row', r);
   }
 
   private critical(r: NativeMarkingFinding): void {
@@ -766,7 +796,7 @@ class Reader {
     this.question(
       r.template,
       s,
-      { kind: 'not_marking', text: 'Is this a marking?', says: said([r]), options, field: PORTION },
+      { kind: 'not_marking', text: 'Is this a marking?', says: said([r]), row: r, options, field: PORTION },
       attention([r]),
     ).rows.set('row', r);
   }
@@ -782,7 +812,7 @@ class Reader {
         rule: { scheme: 'capco', predicate: r.template },
         anchor: this.anchor(start),
         marking: { as_written: null, shape: 'absent' },
-        says: { ...said([r]), template: r.template },
+        says: { ...said([r]), ...this.heading(r), template: r.template },
         outcome: { kind: 'withheld', result: null },
         asks: null,
         ...attention([r]),
@@ -796,6 +826,7 @@ class Reader {
         kind: 'unclassified',
         text: 'Is this document unclassified?',
         says: said([r], [r.says.text, ...refusedBefore(first)].join(' ')),
+        row: r,
         options: [{ reading: `Yes. Apply ${first.becomes.trim()}.`, result: { text: first.becomes.trim() } }],
         field: BANNER,
       },
@@ -821,6 +852,7 @@ class Reader {
         kind: 'sign_off',
         text: lacksCountry([r]) ? MISSING_COUNTRY.text : 'What should this marking say?',
         says: lacksCountry([r]) ? said([r], MISSING_COUNTRY.says) : said([r]),
+        row: r,
         options: [...insteadOf([r], lacksCountry([r]) ? 'Take the comma out.' : 'Write it this way.'), LEAVE_IT],
         field: lacksCountry([r]) ? COUNTRY : PORTION,
       },
@@ -834,11 +866,13 @@ class Reader {
   private damaged(s: Span, repair: NativeRepair, rows: readonly NativeMarkingFinding[]): void {
     const choices = repair.choices ?? [repair.becomes];
     const unread = rows.filter((r) => r.template === 'unread');
+    const row = rows.find((r) => r.template === 'damaged_marking') ?? rows[0];
     const made = this.question(
-      rows.find((r) => r.template === 'damaged_marking')?.template ?? rows[0]?.template ?? 'repair',
+      row?.template ?? 'repair',
       s,
       {
         kind: 'portion_marking',
+        row,
         text: lacksCountry(rows) ? MISSING_COUNTRY.text : 'What should this marking say?',
         says: said(
           rows,
@@ -881,6 +915,7 @@ class Reader {
         { start: span.start, end: span.start },
         {
           kind: 'portion_marking',
+          row: r,
           text: 'What portion marking does this text need?',
           says: said([r]),
           options: [],
@@ -900,6 +935,7 @@ class Reader {
       s,
       {
         kind: 'portion_marking',
+        row: r,
         text: 'What should this portion marking say?',
         says: said([r]),
         options: result ? [{ reading: 'Write it as Marque corrected it.', result }] : [],
@@ -955,6 +991,12 @@ class Reader {
             ...(linked.length ? [KEEPS_THE_LIST] : []),
             ...refusedBefore(row),
           ].join(' '),
+          ...this.heading(
+            rows[0],
+            rows.length === 1 && s.start !== s.end
+              ? { was: this.bytes.slice(s.start, s.end), now: becomes.text }
+              : undefined,
+          ),
           template: rows[0]?.template ?? key,
         },
         outcome: {
@@ -1061,7 +1103,7 @@ class Reader {
       anchor: anchor(span),
       ...(others.length ? { also_at: others.map(anchor) } : {}),
       ...(quoted && s.end - s.start <= 200 ? { marking: { as_written: this.written(s), shape: 'recognized' } } : {}),
-      says: { ...said([r]), template: r.template },
+      says: { ...said([r]), ...this.heading(r), template: r.template },
       outcome: { kind: r.attention?.outcome === 'covered_by' ? 'covered_by' : 'withheld', result: null },
       asks: null,
       ...attention([r]),
