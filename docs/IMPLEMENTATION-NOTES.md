@@ -116,6 +116,14 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 - **Leaving a marking alone while it is typed is the kit's job.** The engine isn't told where the cursor is: the same text must always get the same answer. The kit keeps the last answers and asks again when the marking is closed or the cursor leaves it.
 - A parenthesis starts a marking only at the start of a paragraph, after its number, or once it holds `//`. So `(known as the North Desk` in a sentence draws nothing.
 
+## packages/core/src/headings.ts
+
+The maintainer wrote these headings on 1 January 2027, row by row. Keep the wording. Three choices are ours:
+
+- A heading that fits a portion and a banner line alike has no `Banners:` or `Portion:` in front, such as "Missing control". When a portion heading's finding is on a banner line, `headingFor()` writes `Banners:` instead.
+- `likely_recipient` and `likely_owner` ask "Did you mean to include Monaco?", because the code is a real country that rarely belongs there. It isn't an unknown one.
+- "can't be commingled" is for the kinds that the engine says a source list never makes acceptable (`cited_sources_allow` is false). The others say "shouldn't" and name the source list.
+
 ## packages/core/src/marking.ts
 
 - **A run of text can arrive as one token.** When the engine can't read part of a marking, it sends the rest as one or two long pieces. `tree()` cuts such a piece at the usual places (`//`, `/` and list commas), so it can wrap. A piece with none of these stays whole, because it is one token, such as `SAR-BUTTER POPCORN`.
@@ -170,6 +178,10 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 - A textarea can't hold a colored box, so the space for a missing mark is real text in it: parentheses around figure spaces, with a word joiner at each end so a line never breaks inside. `withoutSlots()` takes it out of everything Marque reads and everything a person copies.
 - Places in the box and places in the document differ by the spaces before them. `toBox()` and `toText()` turn one into the other, and nothing else may.
 - A person who types half over the space leaves stray filler behind. `strayFill()` finds it and the next keystroke removes it.
+
+## packages/kit/src/icons.ts
+
+The flag for banner lines and the undo arrow are Carbon's. Carbon has no parentheses, so that shape is ours. Each replaces a word that stays in the heading for a screen reader, and as a tooltip.
 
 ## packages/kit/src/render.ts
 

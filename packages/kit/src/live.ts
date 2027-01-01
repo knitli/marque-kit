@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { undoButton } from './icons.ts';
+import { heading, undoButton } from './icons.ts';
 import { GATE, markClass } from '@knitli/marque-kit-core/attention';
 import {
   markBeingTyped,
@@ -575,7 +575,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     const c = el('article', 'mq-card');
     const { host } = review.pane;
     const act = (value: { reading: Reading; index: number } | null): void => host.onAct?.(f, 'changed', value);
-    c.append(el('h3', 'mq-h', headingOf(f)));
+    c.append(heading('mq-h', headingOf(f)));
     if (was) {
       const row = el('div', 'mq-was');
       row.append(el('span', null, 'Was'), mark(was, { size: 'sm' }));
