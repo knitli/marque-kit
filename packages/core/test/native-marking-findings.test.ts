@@ -10,6 +10,7 @@ import {
   sourceMarkingEvaluationBasis,
 } from '../src/native-proposal.ts';
 import {
+  atEachPlace,
   type NativeNotApplicableFacts,
   type NativeTooLongDeclassifyOnFacts,
   type NativeUnreadAuthorityLineFacts,
@@ -152,7 +153,9 @@ void test('portion findings ride the same wire in source order and quote no sour
 });
 
 void test('a marking with no leading slashes is a portion-lane row at its classification', () => {
-  const found = read(raw('leading-slashes')).items.filter((f) => f.template === 'leading_slashes_missing');
+  const found = read(raw('leading-slashes'))
+    .items.flatMap((f) => [...atEachPlace(f)])
+    .filter((f) => f.template === 'leading_slashes_missing');
   assert.equal(found.length, 3);
   for (const row of found) {
     assert.equal(row.lane, 'portion');
@@ -382,7 +385,9 @@ void test('a REL TO line where the portions keep EYES ONLY is a warning on the b
 });
 
 void test('a banner line whose release could not be checked is a warning that holds the document', () => {
-  const rows = read(raw('release-not-compared')).items.filter((f) => f.template === 'release_not_compared');
+  const rows = read(raw('release-not-compared'))
+    .items.flatMap((f) => [...atEachPlace(f)])
+    .filter((f) => f.template === 'release_not_compared');
   assert.equal(rows.length, 2, 'one for the line at the top of the page and one for the line at the bottom');
   for (const row of rows) {
     assert.equal(row.lane, 'banner');
@@ -1457,7 +1462,7 @@ const said = (...items: object[]): string =>
     wire.items = items;
   });
 
-void test('a finding said once for many places is read as one finding at each place', () => {
+void test('a finding said once for many places stays one finding, and each place can be read from it', () => {
   const between = { ...REPEATED, anchor: { scope_id: '1', span: { start: '45', end: '47' } }, facts: { short: 'C' } };
   const grouped = {
     ...REPEATED,
@@ -1467,23 +1472,27 @@ void test('a finding said once for many places is read as one finding at each pl
     ],
   };
   const items = read(said(grouped, between)).items;
+  assert.equal(items.length, 2);
+  assert.deepEqual(items[0]!.also_at, grouped.also_at);
+  assert.ok(!('also_at' in items[1]!));
+  const places = [...atEachPlace(items[0]!)];
   assert.deepEqual(
-    items.map((f) => f.anchor),
+    places.map((f) => f.anchor),
     [
       { scope_id: '0', span: { start: '20', end: '28' } },
       { scope_id: null, span: { start: '40', end: '48' } },
-      { scope_id: '1', span: { start: '45', end: '47' } },
       { scope_id: null, span: { start: '60', end: '68' } },
     ],
   );
-  assert.deepEqual(items[3]!.facts, {
+  assert.deepEqual(places[2]!.facts, {
     short: 'S',
     written: { start: '60', end: '68' },
     slash: { start: '62', end: '63' },
     banner: { start: '0', end: '14' },
   });
-  assert.ok(items.every((f) => !('also_at' in f)));
-  assert.equal(items[1]!.says.text, REPEATED.says.text);
+  assert.ok(places.every((f) => !('also_at' in f)));
+  assert.equal(places[1]!.says.text, REPEATED.says.text);
+  assert.deepEqual([...atEachPlace(items[1]!)], [items[1]]);
 });
 
 void test('a list of other places the engine would not send is refused', () => {

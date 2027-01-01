@@ -116,6 +116,7 @@ export interface Finding {
   severity?: string;
   basis?: string;
   anchor?: Anchor;
+  also_at?: readonly Anchor[];
   marking?: { as_written: MarkingInput | null; shape?: 'recognized' | 'absent' | (string & {}) };
   says: Says;
   outcome: Outcome;

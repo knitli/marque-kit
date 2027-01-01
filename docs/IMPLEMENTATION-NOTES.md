@@ -93,6 +93,7 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 - An unread marking holds the document until someone looks at it or rewrites it (MD-0012). Leaving it as written signs off every part of it the engine could not read.
 - One question a page for what its banner carries and no portion does. The engine asks it of every banner line and every portion; one answer settles them all, so the person sees it once.
 - **One card for a banner line that is too high.** The top and bottom lines of a page say the same thing, so one card corrects or keeps both. They stay two cards when they are written differently or need different corrections.
+- **One card for a finding that repeats.** The engine says a repeated finding once and lists its other places. The review keeps it that way when there is nothing to do at a place but read it, so the same note at 50,000 places is one card and not 50,000. A place gets a card of its own when something is done there: a correction, an answer, a critical marking, or anything a person must act on. For example, `(S//NF/EYES)` three times gives one card for the retired `EYES`, and three for the corrections. `places` holds every place, so each one is still underlined.
 - **A gap in a list hides nothing.** The engine marks the missing country in `(S//REL TO USA, )` as a mask with no letters. When the marking's text is the document's own, that mask gets `len: 0`. Without it the state log would treat the marking as partly hidden and drop every answer about it.
 - An offer equal to what is already written is dropped: it could never be done.
 - **Refused corrections.** The engine decides what counts as refused; the kit only tells it what happened. `written` lists each correction the kit put in since the last review, so text that is put back reads as undone. A correction the person took back is left out, because its text is already the old one. The authority block is left out too: it is an answer, not a correction of a marking. `kept` lists the corrections kept as written, and `offer_again` the ones where that was taken back. Both need the engine's rows first, for the place of each one, so `review()` asks once more when there is something new to say.
@@ -129,6 +130,7 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 ## packages/core/src/native-wire.ts
 
 - Only bounded JSON enters a parser (`maxBytes`). A parsed view is frozen, so `docView` shares it without parsing or copying it again.
+- `atEachPlace()` is a generator, so a finding with very many places never has to be written out in memory. A later place has no `scope_id` and no `rests_on`, because the engine gives those for the first place only.
 - A counted date is `years` after a date. 29 February becomes 1 March in a year that has no 29 February.
 
 ## packages/core/src/notices.ts
@@ -150,6 +152,7 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 
 ## packages/kit/src/render.ts
 
+- **Where else a finding stands.** A card with `also_at` names up to five other paragraphs or pages and counts the rest: "The same at paragraph 5, paragraph 9 and 12 other places."
 - **The undo window (MD-0023).** For `UNDO_MS` after an act, the card's place shows what was done and an Undo. Hovering or focusing the strip stops the clock; leaving starts it again. One strip at a time: the next act replaces it. Undo is offered only while the act is still the one in force on its finding: a re-lint may have put another question or marking under the same id, and Undo must not bring the old one back over it. An artifact's apply or removal can be undone only until the host writes it, because core has no reversal of a written one. A browser that sends no `focusout` when a focused strip is removed must not leave the clock stopped.
 - **Focus after a redraw.** A redraw replaces the pane. Focus goes back to the same finding's card, or to its row when the card is closed, so a keyboard user isn't sent to the top.
 - **Drafts.** What the person picked or typed and didn't send survives a redraw, keyed by the question as well as the id. While History shows, Findings drafts are held for when it comes back.
