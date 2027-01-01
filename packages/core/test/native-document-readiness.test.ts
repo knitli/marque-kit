@@ -238,6 +238,77 @@ void test('a statement that only a banner names, or none does, is asked about wi
   assert.equal(stray('rawfisa').length, 1);
 });
 
+const requiredFisa = (row: Record<string, any>, texts: string[], likely: string | null, found: unknown[]) => {
+  const { portion_mark, parts } = row.texts[0];
+  Object.assign(row, {
+    notice: 'fisa',
+    need: 'required',
+    reason: null,
+    state: 'reworded',
+    placement: 'beside_information',
+    missing_from: [],
+    texts: texts.map((text) => ({ text, portion_mark, parts })),
+    found,
+    likely_text: likely,
+  });
+};
+
+void test('a FISA warning is required, and the authority block says which one fits', () => {
+  const place = { contribution_id: 'c1', start: '0', end: '10' };
+  const all = ['fisa_nctc', 'fisa_cia', 'fisa_fbi_minimized'];
+  const fisa = (likely: string | null, found: unknown[], state = 'reworded') =>
+    openNotices(
+      read(
+        edited('notices-from-ism', (w) => {
+          requiredFisa(w.notices[0], all, likely, found);
+          w.notices[0].state = state;
+        }),
+      ),
+    ).find((v) => v.notice.notice === 'fisa');
+  const unchecked = fisa(null, [], 'unchecked')!;
+  assert.equal(unchecked.must, true);
+  const reworded = fisa(null, [
+    { ...place, wording: 'reworded', text: 'fisa_cia', leaves_out: ['law', 'approval', 'contact'] },
+  ])!;
+  assert.equal(reworded.must, false, 'a reworded notice is a suggestion');
+  assert.deepEqual(
+    reworded.texts.map((t) => t.id),
+    ['fisa_cia'],
+  );
+  assert.equal(
+    reworded.explain[1],
+    'The one in the document leaves out or changes the law or instruction it rests on, whose approval is needed, and who to contact.',
+  );
+  const wrong = fisa('fisa_nctc', [{ ...place, wording: 'exact', text: 'fisa_cia', leaves_out: [] }], 'present')!;
+  assert.equal(wrong.heading, 'Is this the right FISA warning?');
+  assert.equal(wrong.must, false);
+  assert.match(wrong.explain[0]!, /is for the CIA, but the classification authority block names NCTC/);
+  assert.equal(
+    fisa('fisa_cia', [{ ...place, wording: 'exact', text: 'fisa_cia', leaves_out: [] }], 'present'),
+    undefined,
+    'the right one is not an open item',
+  );
+});
+
+void test('the reader refuses a notice that says something impossible about what it leaves out', () => {
+  const place = { contribution_id: 'c1', start: '0', end: '10' };
+  const refused = (why: string, found: unknown, likely: string | null = null) =>
+    assert.throws(
+      () => read(edited('notices-from-ism', (w) => requiredFisa(w.notices[0], ['fisa_cia'], likely, [found]))),
+      TypeError,
+      why,
+    );
+  refused('an unknown point', { ...place, wording: 'reworded', text: null, leaves_out: ['tone'] });
+  refused('a point twice', { ...place, wording: 'reworded', text: null, leaves_out: ['law', 'law'] });
+  refused('an official text with a gap', { ...place, wording: 'exact', text: 'fisa_cia', leaves_out: ['law'] });
+  refused('an official text nobody names', { ...place, wording: 'exact', text: null, leaves_out: [] });
+  refused(
+    'a likely text that is not one of the texts',
+    { ...place, wording: 'reworded', text: null, leaves_out: [] },
+    'fisa_nctc',
+  );
+});
+
 void test('the reader refuses notices that contradict themselves', () => {
   const refused = (why: string, name: Parameters<typeof edited>[0], edit: (wire: Record<string, any>) => void) =>
     assert.throws(() => read(edited(name, edit)), TypeError, why);

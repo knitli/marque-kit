@@ -1688,6 +1688,21 @@ const NOTICE_PLACEMENTS = [
 const NOTICE_STATES = ['missing', 'reworded', 'present', 'unchecked', 'not_called_for'] as const;
 const NOTICE_BLANKS = ['agency_name', 'contact_details'] as const;
 const NOTICE_WORDINGS = ['exact', 'unfilled', 'reworded'] as const;
+const NOTICE_POINTS = [
+  'law',
+  'penalty',
+  'owner',
+  'audience',
+  'approval',
+  'legal_use',
+  'contact',
+  'handling',
+  'pass_on',
+  'posting',
+  'network',
+  'removal',
+] as const;
+export type NativeNoticePoint = (typeof NOTICE_POINTS)[number];
 export type NativeNoticePlace = { contribution_id: string; start: string | null; end: string | null };
 export type NativeNoticeText = {
   text: string;
@@ -1705,7 +1720,12 @@ export type NativeNotice = {
   texts: NativeNoticeText[];
   causes: NativeNoticePlace[];
   missing_from: NativeNoticePlace[];
-  found: (NativeNoticePlace & { wording: (typeof NOTICE_WORDINGS)[number]; text: string | null })[];
+  found: (NativeNoticePlace & {
+    wording: (typeof NOTICE_WORDINGS)[number];
+    text: string | null;
+    leaves_out?: NativeNoticePoint[];
+  })[];
+  likely_text?: string | null;
 };
 export type NativeDocumentReadinessBasis = {
   source_revisions: { source_id: string; revision_id: string; contribution_id: string }[];
@@ -1831,12 +1851,12 @@ const OFFERED_FOR: Partial<Record<NativeNoticeKind, NonNullable<NativeNotice['re
   sigma: 'some_categories_need_one',
   dea_sensitive: 'sent_to_another_agency',
   display_only: 'derivative_use_not_authorized',
-  fisa: 'agency_chooses_warning',
-  rawfisa: 'agency_chooses_warning',
   geocap: 'ism_rules_ask_for_it',
 };
+const OFFERED_BEFORE: readonly NativeNoticeKind[] = ['fisa', 'rawfisa'];
 const UNPRINTED: readonly NativeNoticeKind[] = ['sigma', 'dod_ucni'];
 function notice(x: unknown, where: string, basis: NativeDocumentReadinessBasis | null): NativeNotice {
+  const hasLikely = Object.hasOwn(object(x, where), 'likely_text');
   const o = keys(
     x,
     [
@@ -1851,6 +1871,7 @@ function notice(x: unknown, where: string, basis: NativeDocumentReadinessBasis |
       'causes',
       'missing_from',
       'found',
+      ...(hasLikely ? ['likely_text'] : []),
     ],
     where,
   );
@@ -1869,19 +1890,32 @@ function notice(x: unknown, where: string, basis: NativeDocumentReadinessBasis |
     missing_from: places(o.missing_from, `${where}.missing_from`),
     found: arr(o.found, `${where}.found`).map((r, i) => {
       const at = `${where}.found ${i}`;
-      const f = keys(r, ['contribution_id', 'start', 'end', 'wording', 'text'], at);
+      const hasLeavesOut = Object.hasOwn(object(r, at), 'leaves_out');
+      const f = keys(
+        r,
+        ['contribution_id', 'start', 'end', 'wording', 'text', ...(hasLeavesOut ? ['leaves_out'] : [])],
+        at,
+      );
       const wording = oneOf(f.wording, NOTICE_WORDINGS, `${at}.wording`);
       const text = f.text === null ? null : str(f.text, `${at}.text`);
-      if ((wording === 'reworded') !== (text === null)) fail(`${at}: a wording and its text disagree`);
-      return { ...noticePlace(f, at, basis), wording, text };
+      if (wording !== 'reworded' && text === null) fail(`${at}: a wording and its text disagree`);
+      const found = { ...noticePlace(f, at, basis), wording, text };
+      if (!hasLeavesOut) return found;
+      const leaves_out = arr(f.leaves_out, `${at}.leaves_out`).map((p) => oneOf(p, NOTICE_POINTS, `${at}.leaves_out`));
+      if (new Set(leaves_out).size !== leaves_out.length) fail(`${at}.leaves_out twice`);
+      if (wording !== 'reworded' && leaves_out.length > 0) fail(`${at}: an official text leaves nothing out`);
+      return { ...found, leaves_out };
     }),
+    ...(hasLikely ? { likely_text: nullableString(o.likely_text, `${where}.likely_text`) } : {}),
   };
+  if (row.likely_text && !row.texts.some((t) => t.text === row.likely_text)) fail(`${where}.likely_text`);
   const stray = row.need === 'not_called_for';
   if ((row.texts.length === 0) !== (stray || UNPRINTED.includes(row.notice))) fail(`${where}.texts`);
   if (stray !== (row.state === 'not_called_for')) fail(`${where}: a notice nothing calls for and its state disagree`);
   if (stray && (row.found.length === 0 || row.missing_from.length > 0)) fail(`${where}: not called for and not there`);
   if (stray && row.causes.length > 0 && row.notice !== 'limdis') fail(`${where}: not called for and called for`);
-  const reason = stray ? null : (OFFERED_FOR[row.notice] ?? null);
+  const offeredBefore = OFFERED_BEFORE.includes(row.notice) && row.need === 'offered';
+  const reason = stray ? null : offeredBefore ? 'agency_chooses_warning' : (OFFERED_FOR[row.notice] ?? null);
   if (row.reason !== reason || (!stray && (row.need === 'offered') !== (reason !== null)))
     fail(`${where}: an offer gives its reason`);
   if (row.state === 'missing' && row.missing_from.length === 0) fail(`${where}: missing from nowhere`);
