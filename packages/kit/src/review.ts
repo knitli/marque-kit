@@ -24,6 +24,7 @@ export interface MountedReview {
   check(): Promise<void>;
   finalize(): Promise<void>;
   sure(): string[];
+  lowers(): string[];
   applySure(ids?: readonly string[]): Promise<void>;
   edit(): void;
   destroy(): void;
@@ -91,10 +92,12 @@ export function mountReview(
   root.prepend(bar, last);
   const untips = options.vocab ? tips(last, options.vocab, pane.host) : () => {};
 
-  const sure = (): FindingView[] =>
-    pane.view()?.findings.filter((f) => session.review?.sure.includes(f.id) && !f.person && !f.overridden) ?? [];
+  const open = (ids: readonly string[] = []): FindingView[] =>
+    pane.view()?.findings.filter((f) => ids.includes(f.id) && !f.person && !f.overridden) ?? [];
+  const sure = (): FindingView[] => open(session.review?.sure);
+  const lowers = (): FindingView[] => open(session.review?.lowers);
   async function applySure(ids?: readonly string[]): Promise<void> {
-    for (const f of sure().filter((x) => ids?.includes(x.id) ?? true))
+    for (const f of ids ? [...sure(), ...lowers()].filter((x) => ids.includes(x.id)) : sure())
       session.append({
         requestId: newActRequestId(),
         id: f.id,
@@ -158,6 +161,7 @@ export function mountReview(
     check,
     finalize,
     sure: () => sure().map((f) => f.id),
+    lowers: () => lowers().map((f) => f.id),
     applySure,
     edit,
     destroy() {

@@ -15,6 +15,7 @@ const TIMES = { check: 10, mark: 5, paragraph: 5, rest: 40, leave: 5 };
 const ROW = 20;
 
 let up: MountedLive | null = null;
+Object.defineProperty(document.documentElement, 'clientHeight', { value: 2000 });
 afterEach(() => {
   up?.destroy();
   up = null;
@@ -99,11 +100,12 @@ async function open(calls: EngineCalls, text: string, options: Partial<LiveOptio
   const card = (): HTMLElement | null => paper.root.querySelector('.mq-at');
   const said = (): string => (card()?.textContent ?? '').replaceAll('\u200b', '');
   const press = (label: string): void =>
-    [...card()!.querySelectorAll('button')].find((b) => b.textContent === label)!.click();
+    [...card()!.querySelectorAll('button')].find((b) => b.textContent!.replaceAll('\u200b', '') === label)!.click();
   await quiet();
   return { paper, live, quiet, card, said, press };
 }
 
+const USE = 'Use (S//REL TO USA, GBR)';
 const TWO = page('SECRET//NOFORN', '(S//NF) One.', '(S//NF/REL TO USA, GBR) Two.');
 
 test('a correction Marque is sure of goes in without a press, and its line says so', async () => {
@@ -137,21 +139,33 @@ test('leaving a marking unfinished has it checked', async () => {
   expect(paper.drawn).toContainEqual(['must-act', '(S//REL TO USA, ']);
 });
 
-test('pointing at a corrected marking tells what changed, and leaving puts it away', async () => {
+test('pointing at a corrected marking says in a few words what changed, and leaving puts it away', async () => {
   const { paper, card, said } = await open(await tape('live'), TWO);
   paper.point('Two.');
-  await vi.waitFor(() => expect(said()).toContain('Was(S//NF/REL TO USA, GBR)→(S//NF)'));
+  await vi.waitFor(() => expect(said()).toContain('Was(S//NF/REL TO USA, GBR)'));
+  expect(card()!.querySelector('.mq-h')!.textContent).toBe('NOFORN with a release');
+  expect(card()!.querySelector('.mq-p, .mq-cite')).toBe(null);
   expect(card()!.getAttribute('role')).toBe('dialog');
-  expect(paper.drawn).toEqual([]);
+  expect(paper.drawn).toEqual([['changed', '(S//NF)']]);
   paper.events.left();
   await vi.waitFor(() => expect(card()).toBe(null));
+});
+
+test('the rule behind a correction is one press away', async () => {
+  const { paper, card } = await open(await tape('live'), TWO);
+  paper.point('Two.');
+  await vi.waitFor(() => expect(card()).not.toBe(null));
+  card()!.querySelector<HTMLElement>('.mq-why')!.click();
+  const why = paper.root.querySelector('.mq-pop')!;
+  expect(why.querySelector('.mq-p')!.textContent!.length).toBeGreaterThan(20);
+  expect(why.querySelector('.mq-cite')).not.toBe(null);
 });
 
 test('the other marking the author wrote is one press away', async () => {
   const { paper, said, press, quiet } = await open(await tape('live'), TWO);
   paper.point('Two.');
-  await vi.waitFor(() => expect(said()).toContain('Or, as you also wrote:(S//REL TO USA, GBR)'));
-  press('Use this instead');
+  await vi.waitFor(() => expect(said()).toContain('Use (S//REL TO USA, GBR)'));
+  press(USE);
   await quiet();
   expect(paper.text).toContain('(S//REL TO USA, GBR) Two.');
 });
@@ -169,12 +183,35 @@ test('a correction that is put back stays back', async () => {
   expect(paper.drawn).toEqual([['can-act', '(S//NF/REL TO USA, GBR)']]);
 });
 
-test('a finished marking still explains itself', async () => {
-  const { paper, card, said } = await open(await tape('live'), TWO);
+test('pointing at a correct marking shows nothing while it can be seen', async () => {
+  const { paper, card } = await open(await tape('live'), TWO);
   paper.point('One.');
-  await vi.waitFor(() => expect(said()).toContain('Nothing to fix here.'));
+  await new Promise((done) => setTimeout(done, 60));
+  expect(card()).toBe(null);
+});
+
+test('once the marking has scrolled away, its paragraph shows the marking and nothing else', async () => {
+  const { paper, card, said } = await open(await tape('live'), TWO);
+  const { rects } = paper;
+  paper.rects = (at) => (at.end - at.start === '(S//NF)'.length ? [new DOMRect(0, -40, 60, ROW)] : rects(at));
+  const { left, top } = rects({ start: TWO.indexOf('One.'), end: TWO.indexOf('One.') + 1 })[0]!;
+  paper.events.pointed(left + 0.5, top + 1);
+  await vi.waitFor(() => expect(said()).toBe('(S//NF)'));
+  expect(card()!.getAttribute('aria-label')).toBe('(S//NF)');
+});
+
+test('pressing the marking in its box opens what each part means', async () => {
+  const { paper, card, said } = await open(await tape('live'), TWO);
+  paper.move(TWO.indexOf('(S//NF)') + 2);
+  await vi.waitFor(() => expect(said()).toBe('(S//NF)'));
+  const mark = card()!.querySelector<HTMLButtonElement>('.mq-at-mark')!;
+  expect(mark.getAttribute('aria-expanded')).toBe('false');
+  mark.click();
   await vi.waitFor(() => expect(card()!.querySelectorAll('.mq-at-row')).toHaveLength(2));
   expect(said()).toContain('NF (NOFORN)');
+  expect(mark.getAttribute('aria-expanded')).toBe('true');
+  mark.click();
+  expect(said()).toBe('(S//NF)');
 });
 
 test('resting the cursor in a marking opens its card, and typing puts it away', async () => {
@@ -199,33 +236,16 @@ test('the keyboard reaches the card, moves into it, and Escape keeps it away', a
   expect(card()).toBe(null);
 });
 
-test('F8 goes to the question, and a typed country answers it', async () => {
+test('F8 goes to the question, and the answer is typed on the page', async () => {
   const text = page('SECRET//REL TO USA, GBR', '(S//REL TO USA, GBR) One.', '(S//REL TO USA, ) Two.');
-  const { paper, card, said, press, quiet } = await open(await tape('live'), text);
+  const { paper, card, said, quiet } = await open(await tape('live'), text);
   paper.key('F8');
   expect(said()).toContain('Which country is missing?');
-  const field = card()!.querySelector<HTMLInputElement>('.mq-field input')!;
-  field.value = 'GBR';
-  field.dispatchEvent(new Event('input', { bubbles: true }));
-  const { textContent } = [...card()!.querySelectorAll('.mq-ask button, form button')].at(0)!;
-  press(textContent!);
+  expect(said()).toMatch(/type it on the page\./i);
+  expect(card()!.querySelector('input')).toBe(null);
+  paper.type('GBR', text.indexOf(') Two.'));
   await quiet();
   expect(paper.text).toContain('(S//REL TO USA, GBR) Two.');
-});
-
-test('a country answer that is not a code is refused at the field', async () => {
-  const text = page('SECRET//REL TO USA, GBR', '(S//REL TO USA, GBR) One.', '(S//REL TO USA, ) Two.');
-  const { paper, card, press, quiet } = await open(await tape('live'), text);
-  paper.key('F8');
-  const field = card()!.querySelector<HTMLInputElement>('.mq-field input')!;
-  for (const typed of ['UK', 'GBR,']) {
-    field.value = typed;
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-    press('Answer');
-    expect(card()!.querySelector('.err')!.textContent).toContain('three-letter code');
-  }
-  await quiet();
-  expect(paper.text).toBe(text);
 });
 
 test('a read-only document is checked and never written', async () => {
@@ -279,20 +299,24 @@ test('a pasted document is checked at once, though the cursor lands in its last 
   expect(paper.drawn.at(-1)).toEqual(['unfinished', 'SECRET//NOFORN/']);
 });
 
-test('a banner line that needs a person gets its line at the top and at the bottom, with one card', async () => {
+test('a banner that is too high is lowered as they write, at the top and at the bottom', async () => {
+  const text = page('TOP SECRET//NOFORN', '(S//NF) One.');
+  const { paper } = await open(await tape('live'), text);
+  expect(paper.text).toBe(text.replaceAll('TOP SECRET', 'SECRET'));
+  const both = ['SECRET//NOFORN', 'SECRET//NOFORN'];
+  expect(paper.drawn.filter(([line]) => line === 'changed').map(([, words]) => words)).toEqual(both);
+});
+
+test('a lowered banner can be put back, and stays', async () => {
   const text = page('TOP SECRET//NOFORN', '(S//NF) One.');
   const { paper, card, press, quiet } = await open(await tape('live'), text);
-  const both = ['TOP SECRET//NOFORN', 'TOP SECRET//NOFORN'];
-  expect(paper.drawn.map(([, words]) => words)).toEqual(both);
-  for (const at of [text.indexOf('NOFORN'), text.lastIndexOf('NOFORN')]) {
-    paper.move(at);
-    paper.key('ArrowDown', { altKey: true });
-    expect(card()!.querySelectorAll('.mq-card')).toHaveLength(1);
-    expect(card()!.textContent).toContain('Keep as written');
-  }
-  press('Apply');
+  paper.move(paper.text.indexOf('NOFORN'));
+  paper.key('ArrowDown', { altKey: true });
+  expect(card()!.querySelector('.mq-h')!.textContent).toBe('Banner too high');
+  press('Put it back');
   await quiet();
-  expect(paper.text).toBe(text.replaceAll('TOP SECRET', 'SECRET'));
+  await quiet();
+  expect(paper.text).toBe(text);
 });
 
 test('a question about a banner control is on the top line and the bottom line', async () => {
@@ -303,10 +327,9 @@ test('a question about a banner control is on the top line and the bottom line',
   ]);
 });
 
-test('a banner that is too high waits for finalize, and typing goes back to writing', async () => {
-  const text = page('TOP SECRET//NOFORN', '(S//NF) One.');
+test('finalize opens the last look, and typing goes back to writing', async () => {
+  const text = page('SECRET//NOFORN', '(S//NF) One.');
   const { paper, live, quiet } = await open(await tape('live'), text);
-  expect(paper.text).toBe(text);
   await live.finalize();
   await quiet();
   const gate = paper.root.querySelector<HTMLElement>('.mq-live-gate')!;
@@ -327,8 +350,7 @@ test('a page with no markings opens nothing while a person writes, and at finali
   await quiet();
   const gate = paper.root.querySelector<HTMLElement>('.mq-live-gate')!;
   expect(gate.textContent).toContain('Is this document unclassified?');
-  gate.querySelector<HTMLInputElement>('input[type="radio"]')!.click();
-  [...gate.querySelectorAll('button')].find((b) => b.textContent === 'Answer')!.click();
+  gate.querySelector<HTMLButtonElement>('.mq-picks-one button')!.click();
   await quiet();
   expect(paper.text).toBe(`UNCLASSIFIED\n\n${text}\nUNCLASSIFIED\n`);
 });
@@ -350,9 +372,8 @@ test('text that only looks like a marking gets the quiet line, and its card says
   expect(paper.text).toBe(text);
   expect(paper.drawn).toEqual([['unsure', '(//DEU please S)']]);
   paper.move(text.indexOf('please'));
-  await vi.waitFor(() => expect(said()).toContain('This looks like it could be a marking.'));
+  await vi.waitFor(() => expect(said()).toContain('Is this a marking?'));
   expect(card()!.querySelector('.mq-mark')).toBe(null);
-  expect(card()!.querySelector('.mq-at-parts')).toBe(null);
   expect(live.next()).toBe(false);
 });
 
@@ -360,8 +381,8 @@ test('where the paragraph also has no portion mark, one line says both', async (
   const { paper, said } = await doubting(page('SECRET//NOFORN', '(S//NF) One.', '(//DEU please S) Two.'));
   expect(paper.drawn).toEqual([['absent', '(//DEU please S)']]);
   paper.point('(//DEU');
-  await vi.waitFor(() => expect(said()).toContain('This looks like it could be a marking.'));
-  expect(said()).toMatch(/portion mark/);
+  await vi.waitFor(() => expect(said()).toContain('Is this a marking?'));
+  expect(said()).toContain('Missing portion mark');
 });
 
 test('asking to finalize twice still shows what stands in the way', async () => {
@@ -415,4 +436,28 @@ test('stopping removes everything Live added', async () => {
   live.destroy();
   expect(paper.root.childElementCount).toBe(0);
   expect(paper.root.classList.contains('mq')).toBe(false);
+});
+
+test('a new paragraph gets its space for a mark only once the writer has left it, and then keeps it', async () => {
+  const { paper, quiet } = await open(await tape('live'), page('SECRET//NOFORN', '(S//NF) One.'));
+  const gold = () => paper.drawn.filter(([line]) => line === 'absent');
+  paper.type('\n\nTwo has no mark.', paper.text.indexOf('\n\nClassified'));
+  await quiet();
+  expect(gold()).toEqual([]);
+  paper.move(paper.text.indexOf('Two has'));
+  await quiet();
+  expect(gold()).toEqual([]);
+  paper.move(0);
+  expect(gold()).toEqual([['absent', 'Two has']]);
+  paper.move(paper.text.indexOf('no mark'));
+  await quiet();
+  expect(gold()).toEqual([['absent', 'Two has']]);
+});
+
+test('a paragraph number with no words after it gets no space', async () => {
+  const { paper, quiet } = await open(await tape('live'), page('SECRET//NOFORN', '(S//NF) One.'));
+  paper.type('\n\n2. ', paper.text.indexOf('\n\nClassified'));
+  paper.move(0);
+  await quiet();
+  expect(paper.drawn).toEqual([]);
 });

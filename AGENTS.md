@@ -28,13 +28,13 @@ These are not style preferences. Each is a binding maintainer decision, recorded
 
 - **Five rungs, computed in the kit.** `rung()` in `packages/core/src/attention.ts` is the published derivation ([docs/DERIVATION.md](docs/DERIVATION.md)): `needs_person` × `blocks` × host moment. The engine never emits a rung; severity never sets one.
 - **Gold = must act. Blue = can act.** Nothing else is gold. Gold appears on Action required and Blocking only.
-- **Shape carries meaning, color rides along.** Thin underline = changed; 2px dotted act-ink = can act; 3px double attn-ink = must act; dashed = absent. While a marking is still being typed: lavender dashed, "not final", which is not an attention color. On cards: `.mq-card.can-act / .must-act / .absent`. A greyscale print and forced-colors mode still read.
-- **Question first.** When a finding asks, the question is the card's heading; the marking is context; `says.text` explains; `Why?` and the citation sit in the footer.
-- **A free answer is always possible. "Not my call" is always there.** Every prompt has the typed field and the routing button, whatever the options.
+- **Shape carries meaning, color rides along.** Thin green underline = changed, with the part that changed tinted (MD-0030); 2px dotted act-ink = can act; 3px double attn-ink = must act; dashed = absent. While a marking is still being typed: lavender dashed, "not final", which is not an attention color. On cards: `.mq-card.can-act / .must-act / .absent`. A greyscale print and forced-colors mode still read.
+- **Question first.** In the pane, when a finding asks, the question is the card's heading; the marking is context; `says.text` explains; `Why?` and the citation sit in the footer. At the cursor a card is a few words and the choices, and everything else is behind `Why?` (MD-0033).
+- **A free answer is always possible.** Every prompt in the pane has the typed field, whatever the options. At the cursor the person types on the page. There is no "not my call": it is their call (MD-0031).
 - **No Undo on a fix the person must own. An override is recorded.** "Keep as written" exists on Noticeable and Advisory, and on any rung for a banner line whose only fault is a level higher than its portions need (MD-0029). The audit reports the finding as-is.
 - **Advisory when the safe reading is one the author wrote; Action required when the safe form is one nobody wrote.** The NF/REL TO portion is Advisory (REL TO offered back). A fallback Marque made up is not a reading. A joint marking that leaves out the U.S. is completed without asking (MD-0027).
 - **Light is the default theme.** No attribute, or `data-mq-theme="light"`, on the kit root (`.mq`). `dark` and `auto` are opt-in. The theme attribute goes on the root, not on `<html>`.
-- **Theme is free; behavior is fixed.** Hosts may set `--mq-*` tokens. They may not change the rungs, the shapes' meanings, the fit rules, the free answer, "not my call", or the override record.
+- **Theme is free; behavior is fixed.** Hosts may set `--mq-*` tokens. They may not change the rungs, the shapes' meanings, the fit rules, the free answer, or the override record.
 - **Judge the text, never the person.** Messages say what the marking is and what Marque did. Never "you forgot".
 
 ## Markings (packages/core/src/marking.ts, packages/kit/src/marking.ts, docs/THEME.md "Fit" and "Long markings")

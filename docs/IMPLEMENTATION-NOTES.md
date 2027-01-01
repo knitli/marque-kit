@@ -139,16 +139,23 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 
 ## packages/kit/src/live.ts
 
-- **What goes in by itself.** Only a sure correction that replaces text. Text that appears where the person is writing would move their words, so new lines wait for finalize. A banner line that is too high is not sure either.
+- **What goes in by itself.** Only a sure correction that replaces text. Text that appears where the person is writing would move their words, so new lines wait for finalize. A banner line that is too high isn't among the corrections Marque is sure of, but Live lowers it too, because the banner is meant to follow the portions as the person writes (MD-0033). **Put it back** keeps it high, and that is recorded (MD-0029).
 - **Typed or put in.** A marking is left alone only when the change is inside it. A paste, or anything else that changes more than the marking under the cursor, is checked at once. A pasted document often leaves the cursor in its last banner line, and it must not wait for the cursor to move. A surface that doesn't know yet where the cursor is says so with `holds()`, and the first marking it reports the cursor in is left alone.
 - **A line under every place.** A question about a banner is drawn at the top and bottom lines alike. A line with nothing under it looks finished.
 - **Five rounds.** One correction can lead to another, such as a portion and then its banner line. After five rounds without typing Live stops, so two corrections can never chase each other.
 - **A correction put back stays back.** The act is in the log and the engine is told, so it comes back as something the person can do, not as something Marque does.
 - **The card never traps anyone.** It closes on typing, on leaving, and on Escape. After Escape it stays away until the cursor goes to another marking. Tab from its last control goes back to the text.
-- **No line under a missing portion mark in the paragraph being written.** The person may be about to type it.
+- **When the space for a missing portion mark appears.** Only when the paragraph has a letter in it, has no mark, and the cursor has left it. There is no timer, because any delay is too short for someone. Once it is there it stays when the cursor comes back, so it doesn't jump away from the person who came to fill it.
+- **Only a real change is tinted.** Something taken out has no letters to tint, and a marking that changed as a whole has no part to point at. Both get the underline alone.
 - The gate opens in a window only when there is no pane, and typing closes it: the text changed, so its answer no longer stands.
 - **A failed check is said out loud.** Lines go away when a check fails, and text with no lines looks finished. The pane says so where there is one; without one, the notice does.
-- `--mq-draft-ink` has only the 3:1 line floor. No words are written in it.
+- **Finalize writes the banner lines on show.** When the page shows them with `banners`, the person has been looking at them, so asking again would be a question with one answer.
+
+## packages/web/src/slot.ts
+
+- A textarea can't hold a colored box, so the space for a missing mark is real text in it: parentheses around figure spaces, with a word joiner at each end so a line never breaks inside. `withoutSlots()` takes it out of everything Marque reads and everything a person copies.
+- Places in the box and places in the document differ by the spaces before them. `toBox()` and `toText()` turn one into the other, and nothing else may.
+- A person who types half over the space leaves stray filler behind. `strayFill()` finds it and the next keystroke removes it.
 
 ## packages/kit/src/render.ts
 

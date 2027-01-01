@@ -129,6 +129,7 @@ export interface Review {
   markings: Span[];
   cab: CabPlace;
   sure: string[];
+  lowers: string[];
   marks: Mark[];
   next: number;
   written: WrittenEdit[];
@@ -499,6 +500,7 @@ class Reader {
   readonly questions = new Map<string, Question>();
   readonly edits: Record<string, TextEdit[]> = {};
   readonly sure: string[] = [];
+  readonly lowers: string[] = [];
   readonly offers = new Map<string, Offer>();
   readonly others: Record<string, Span[]> = {};
   next: number;
@@ -974,6 +976,7 @@ class Reader {
       ];
       if (other.length) this.others[id] = [s];
       this.offers.set(id, { starts: [s.start], adds_line: key === 'edge', refused: row.change === 'none' });
+      if (row.change === 'needs_person' && onlyTooHigh(rows)) this.lowers.push(id);
       if (row.change === 'sure') this.sure.push(id);
       else if (key === 'banner') this.joinSameLine(this.findings.at(-1)!, s);
     };
@@ -1541,6 +1544,7 @@ export async function review(calls: EngineCalls, request: ReviewRequest): Promis
     markings: reader.markings(),
     cab: reader.cab(),
     sure: reader.sure,
+    lowers: reader.lowers,
     marks: [...marks.values()],
     next,
     written,

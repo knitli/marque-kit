@@ -1,0 +1,95 @@
+// SPDX-FileCopyrightText: 2026 Knitli Inc.
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { afterEach, expect, test } from 'vite-plus/test';
+import { textBoxes } from '../src/index.ts';
+import { SLOT, FILL, toBox, toText, withoutSlots } from '../src/slot.ts';
+
+afterEach(() => document.body.replaceChildren());
+
+const TEXT = '8. No mark here.\n9. (U) Two.';
+
+function open(text = TEXT, colors = false) {
+  const root = document.body.appendChild(document.createElement('div'));
+  const box = root.appendChild(document.createElement('textarea'));
+  box.value = text;
+  const surface = textBoxes(root, { boxes: () => [box], spaces: true, colors: () => colors });
+  const stop = surface.watch({ typed() {}, moved() {}, key() {}, pointed() {}, left() {}, shifted() {} });
+  const draw = () => surface.draw([{ start: 3, end: 10, line: 'absent', gap: 3 }]);
+  const type = (data: string) => {
+    for (const letter of data) {
+      const event = new InputEvent('beforeinput', {
+        data: letter,
+        inputType: 'insertText',
+        bubbles: true,
+        cancelable: true,
+      });
+      if (!box.dispatchEvent(event)) continue;
+      const { selectionStart: at } = box;
+      box.setRangeText(letter, at, box.selectionEnd, 'end');
+      box.setSelectionRange(at + 1, at + 1);
+      box.dispatchEvent(new InputEvent('input', { data: letter, inputType: 'insertText', bubbles: true }));
+    }
+  };
+  return { root, box, surface, draw, type, stop };
+}
+
+test('a missing mark gets a space in the box, and the document never has it', () => {
+  const { box, surface, draw } = open();
+  draw();
+  expect(box.value).toBe(`8. ${SLOT}No mark here.\n9. (U) Two.`);
+  expect(surface.read()).toBe(TEXT);
+});
+
+test('places before, in and after a space match the document without it', () => {
+  const value = `8. ${SLOT}No mark.`;
+  expect(withoutSlots(value)).toBe('8. No mark.');
+  expect(toText(value, 2)).toBe(2);
+  expect(toText(value, 6)).toBe(3);
+  expect(toText(value, 3 + SLOT.length + 2)).toBe(5);
+  expect(toBox(value, 5)).toBe(5 + SLOT.length);
+});
+
+test.each([
+  ['in the space', 1],
+  ['right in front of the space', 0],
+])('letters typed %s go into it, with or without parentheses', (_, past) => {
+  for (const typed of ['S//NF', '(S//NF)']) {
+    const { box, surface, draw, type, stop } = open();
+    draw();
+    box.focus();
+    box.setSelectionRange(3 + past, 3 + past + (past ? FILL.length : 0));
+    type(typed);
+    expect(surface.read()).toBe('8. (S//NF) No mark here.\n9. (U) Two.');
+    expect(box.value).not.toContain(FILL);
+    stop();
+  }
+});
+
+test('copied words leave the space behind', () => {
+  const { box, draw } = open();
+  draw();
+  box.select();
+  const event = new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+  box.dispatchEvent(event);
+  expect(event.clipboardData!.getData('text/plain')).toBe(TEXT);
+});
+
+test('colors are drawn on the copy above the box, part by part, and only when asked for', () => {
+  const marks = [{ start: 20, end: 23, banner: false }];
+  const inked = (root: HTMLElement) =>
+    [...root.querySelectorAll('[class^="mq-ink-"]')].map((n) => `${n.className} ${n.textContent}`);
+  const on = open(TEXT, true);
+  on.surface.draw([], marks);
+  expect(inked(on.root)).toEqual(['mq-ink-quiet (', 'mq-ink-u U', 'mq-ink-quiet )']);
+  const off = open(TEXT, false);
+  off.surface.draw([], marks);
+  expect(inked(off.root)).toEqual([]);
+});
+
+test('the part of a marking that changed is drawn inside its line', () => {
+  const { root, surface } = open('(S//REL TO USA, GBR) One.');
+  surface.draw([{ start: 0, end: 20, line: 'changed', parts: [{ start: 14, end: 15 }] }]);
+  expect(root.querySelector('.mq-line-changed .mq-part')!.textContent).toBe(',');
+});

@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { markBeingTyped, paragraphAt, textIndex } from '../src/cursor.ts';
+import { markBeingTyped, markPlace, paragraphAt, textIndex } from '../src/cursor.ts';
 
 const typed = (text: string): string | null => {
   const at = text.indexOf('|');
@@ -48,4 +48,13 @@ void test('a byte place becomes a place in the text', () => {
   assert.equal(textIndex('é (S)')(3), 2);
   assert.equal(textIndex('😀 (S)')(5), 3);
   assert.equal(textIndex('\ufeff(S)')(3), 1);
+});
+
+void test('a portion mark belongs after the paragraph’s number or bullet', () => {
+  const text = 'One.\n  8. Two.\n- Three.\n(a) Four.';
+  const rest = (word: string): string => text.slice(markPlace(text, text.indexOf(word))).split('\n')[0]!;
+  assert.equal(rest('One'), 'One.');
+  assert.equal(rest('Two'), 'Two.');
+  assert.equal(rest('Three'), 'Three.');
+  assert.equal(rest('Four'), '(a) Four.');
 });

@@ -634,6 +634,7 @@ export interface Host {
   actBinding?: ActAppendBinding | undefined;
   vocab?: Vocab | undefined;
   narrow?: boolean | undefined;
+  brief?: boolean | undefined;
   open?: string | null | undefined;
   tab?: Tab | undefined;
   log?: readonly LogEntry[] | undefined;

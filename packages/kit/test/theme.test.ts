@@ -64,8 +64,11 @@ for (const [name, t] of [
   }));
   const measured = (f: string, b: string): boolean => PAIRS.some(([x, y]) => x === f && y === b);
 
+  const INKS = ['done-ink', 'draft-ink', 'ink-u', 'ink-r', 'ink-c', 'ink-s', 'ink-ts', 'ink-owner'];
   const TEXT = ['text', 'text-muted', 'act-ink', 'attn-ink', 'error-ink'];
   const LABELS: Record<string, string> = {
+    'level-light': 'on a banner line in the color of its level',
+    'level-dark': 'on a banner line in the color of its level',
     'act-on': 'on act',
     'attn-on': 'on attn',
     'error-on': 'on error',
@@ -73,6 +76,14 @@ for (const [name, t] of [
   };
   const AREAS = ['ground', 'surface', 'surface-sunken', 'act-tint', 'attn-tint'];
   const NOT_AREAS: Record<string, string> = {
+    'attn-fill': 'behind a marking that needs its writer; the letters are text, measured as text/attn-fill',
+    'done-tint': 'behind the part of a marking that changed; its letters and line are done-ink, measured',
+    'level-u': 'a banner line; its letters are level-light, measured',
+    'level-r': 'a banner line; its letters are level-light, measured',
+    'level-c': 'a banner line; its letters are level-light, measured',
+    'level-s': 'a banner line; its letters are level-light, measured',
+    'level-ts': 'a banner line; its letters are level-dark, measured',
+    'level-ts-sci': 'a banner line; its letters are level-dark, measured',
     'act-hover': 'the action button hovered; its label is act-on, measured as act-on/act-hover',
     'act-ink': 'the arrow drawn in a derivation step, not a surface',
     rule: 'the status strip separator, a hairline',
@@ -101,7 +112,10 @@ for (const [name, t] of [
 
   for (const u of uses) {
     for (const f of u.fg)
-      assert.ok(TEXT.includes(f) || f in LABELS, `${u.sel}: text color --mq-${f} is new; add it to TEXT or LABELS`);
+      assert.ok(
+        TEXT.includes(f) || INKS.includes(f) || f in LABELS,
+        `${u.sel}: text color --mq-${f} is new; add it to TEXT, INKS or LABELS`,
+      );
     for (const f of u.fg)
       if (f in LABELS)
         assert.ok(u.bg.length, `${u.sel}: --mq-${f} is a label (${LABELS[f]}) with no fill of its own here`);
@@ -113,12 +127,15 @@ for (const [name, t] of [
         );
     for (const l of u.line)
       assert.ok(
-        LINES.includes(l) || TEXT.includes(l) || l in EDGES,
+        LINES.includes(l) || TEXT.includes(l) || INKS.includes(l) || l in EDGES,
         `${u.sel}: line --mq-${l} is new; add it to LINES or EDGES`,
       );
     for (const f of u.fg)
       for (const b of u.bg) assert.ok(measured(f, b), `${u.sel}: --mq-${f} on --mq-${b} is painted but not measured`);
   }
+  for (const ink of INKS)
+    for (const b of ['surface', 'ground'])
+      assert.ok(measured(ink, b), `--mq-${ink} is written on the page but isn't measured on --mq-${b}`);
   for (const b of AREAS) {
     for (const f of TEXT)
       assert.ok(measured(f, b) || EXCUSED[`${f}/${b}`], `--mq-${f} can sit on --mq-${b} but isn't measured or excused`);

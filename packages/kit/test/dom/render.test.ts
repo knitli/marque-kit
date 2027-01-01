@@ -379,12 +379,12 @@ describe('the pane follows the cursor (MD-0008)', () => {
   });
 });
 
-describe('a free answer and "Not my call" are always there', () => {
+describe('a free answer is always there', () => {
   for (const moment of ['editing', 'finalize', 'send'] as Moment[])
     test.each(asking.map((x) => [x.id, x]))(`%s at ${moment}`, (_, x) => {
       const c = card(x, { moment, onAct: () => {} });
       expect(c.querySelector('form.mq-ask input[type=text]')).toBeTruthy();
-      expect(buttons(c)).toContain('Not my call');
+      expect(buttons(c)).not.toContain('Not my call');
       expect(buttons(c).includes('Ask me at finalize')).toBe(rung(x, moment) !== 'blocking');
     });
 });
@@ -662,7 +662,7 @@ describe('no internal id reaches a person', () => {
     expect(other.querySelector('.mq-missing')).toBeNull();
     expect(other.textContent).toContain('Not ready.');
   });
-  test('a notice with no text to insert is a question, with a typed answer and "Not my call"', () => {
+  test('a notice with no text to insert is a question, with a typed answer', () => {
     const verdict = parseNativeDocumentReadinessJson(
       readFileSync(
         join(
@@ -685,10 +685,10 @@ describe('no internal id reaches a person', () => {
       expect(card.classList.contains('can-act')).toBe(true);
       expect(card.querySelector('blockquote')).toBeNull();
       expect(card.querySelector('.mq-field input')).not.toBeNull();
-      expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Answer', 'Not my call']);
+      expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Answer']);
       expect(card.querySelector('.mq-field label')!.textContent).toBe('Type your answer');
       [...card.querySelectorAll('button')].find((b) => b.textContent === 'Answer')!.click();
-      expect(card.querySelector('.err')!.textContent).toBe('Type an answer, or "not my call".');
+      expect(card.querySelector('.err')!.textContent).toBe('Type an answer.');
     }
   });
   test('an open notice shows its text while writing, and a missing required one holds the gate', () => {
@@ -732,10 +732,7 @@ describe('no internal id reaches a person', () => {
     expect(g.textContent).not.toContain('source_may_carry_it');
     const readOnly = gate(noticed, { ...host, moment: 'finalize', readOnly: true });
     expect(readOnly.querySelector('.mq-card input')).toBeNull();
-    expect([...readOnly.querySelectorAll('.mq-card button.ghost')].map((b) => b.textContent)).toEqual([
-      'Not my call',
-      'Not my call',
-    ]);
+    expect(readOnly.querySelector('.mq-card button.ghost')).toBeNull();
 
     const question = cards(writing)[3]!;
     const press = (label: string) =>
@@ -745,8 +742,7 @@ describe('no internal id reaches a person', () => {
     expect(question.querySelector('.err')!.textContent).toContain('type an answer');
     question.querySelector('input')!.value = 'The source had no warning.';
     press('Answer');
-    press('Not my call');
-    expect(acts).toEqual(['insert', 'answered', 'declined']);
+    expect(acts).toEqual(['insert', 'answered']);
     expect(inserted[1]).toBe('The source had no warning.');
     expect(gate(noticed, { moment: 'finalize' }).querySelector('.mq-notice-text')).toBeNull();
   });
@@ -1231,7 +1227,7 @@ describe('host-acknowledged append', () => {
     box.remove();
   });
 
-  test('a read-only host with an append owner can route a question but cannot answer or take back writes', async () => {
+  test('a read-only host with an append owner can put a question off but cannot answer or take back writes', async () => {
     const box = document.createElement('div');
     const root = document.createElement('div');
     for (const n of [box, root]) Object.defineProperty(n, 'clientWidth', { value: 360 });
@@ -1264,10 +1260,10 @@ describe('host-acknowledged append', () => {
     await new Promise((resolve) => setTimeout(resolve));
     expect(nextRoot.querySelector('.mq-card input')).toBeNull();
     expect(buttons(nextRoot)).not.toContain('Answer');
-    expect(buttons(nextRoot)).toContain('Not my call');
+    expect(buttons(nextRoot)).toContain('Ask me at finalize');
     nextRoot.querySelector<HTMLButtonElement>('.mq-acts button:last-child')!.click();
     await flushAppend();
-    expect(routeHost.state.log.at(-1)?.act).toBe('declined');
+    expect(routeHost.state.log.at(-1)?.act).toBe('deferred');
     routed.destroy();
     nextBox.remove();
   });

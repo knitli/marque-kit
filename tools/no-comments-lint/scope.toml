@@ -24,4 +24,4 @@ files = ["*.lock"]
 
 [[data]]
 reason = "Not text."
-files = ["*.png"]
+files = ["*.png", "*.woff2"]

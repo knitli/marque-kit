@@ -32,7 +32,6 @@ Your answer
 The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL TO USA, AUS, GBR)
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
-I don't know, or it's not my call
 
 AnswerAsk me at finalize
 Why?CAPCO-2016 §H.3 p55
@@ -57,7 +56,6 @@ Your answer
 The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL TO USA, AUS, GBR)
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
-I don't know, or it's not my call
 
 AnswerAsk me at finalize
 Why?CAPCO-2016 §H.3 p55
@@ -82,7 +80,6 @@ Your answer
 The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL TO USA, AUS, GBR)
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
-I don't know, or it's not my call
 
 AnswerAsk me at finalize
 Why?CAPCO-2016 §H.3 p55
@@ -107,7 +104,6 @@ Your answer
 The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL TO USA, AUS, GBR)
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
-I don't know, or it's not my call
 
 AnswerAsk me at finalize
 Why?CAPCO-2016 §H.3 p55
@@ -348,6 +344,8 @@ draft-ink / surface3.0 · 6.46 · 6.39 — the dashed line under an unfinished m
 fonts, sizesmark font resolves to a monospace or falls back; size-xs ≥ 12px, size-sm ≥ 13px. |
 
 **Where the gate lives in code.** The pairs and their floors are `PAIRS` in `packages/kit/src/theme.ts`: 4.5 for text, 3.0 for lines and focus. A tint is laid over the surface before it is measured. The font floors are `SIZES`: `size-xs` at least 12px, `size-sm` and `size-md` at least 13px, and the mark font must measure as a monospace. The width floor is 240px (`FLOOR`). The gate reads the shipped values from `theme.css` itself, so no color is written in `theme.ts`. Under forced colors the system palette stands and only the sizes and the mark font are measured. `packages/kit/test/theme.test.ts` reads `theme.css` and `kit.css` and fails on any color pairing they paint that `PAIRS` doesn't measure and the test doesn't excuse with a reason. When you add a color use, decide which; an unmeasured pairing lets a host theme render text nobody can read.
+
+**Colors on the page while a person writes** (MD-0030, MD-0033). `--mq-done-ink` and `--mq-done-tint` are for what Marque changed. `--mq-attn-fill` is the highlight behind a marking that needs its writer. `--mq-ink-*` are the letters of a marking, one for each level and one for owners. `--mq-level-*` are the banner lines, in the colors people know from classified documents. A highlight never has colored letters on it, except the changed part's own green. In print and in forced colors all of them fall back to plain text.
 
 
 ---

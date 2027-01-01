@@ -60,6 +60,16 @@
       "types": "./dist/cursor.d.ts",
       "default": "./dist/cursor.js"
     },
+    "./ink": {
+      "source": "./src/ink.ts",
+      "types": "./dist/ink.d.ts",
+      "default": "./dist/ink.js"
+    },
+    "./headings": {
+      "source": "./src/headings.ts",
+      "types": "./dist/headings.d.ts",
+      "default": "./dist/headings.js"
+    },
     "./lookup": {
       "source": "./src/lookup.ts",
       "types": "./dist/lookup.d.ts",

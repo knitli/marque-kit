@@ -209,7 +209,7 @@ test('a paragraph with no portion mark stays a note, and the document can go out
   await s.live.finalize();
   expect(s.seen('.mq-last .mq-q')[0]).toBe('Ready to finalize.');
   expect(s.seen('.mq-last .mq-section.must .mq-card')).toHaveLength(1);
-  expect(s.seen('.mq-last .mq-acts button')).toEqual(['Answer', 'Not my call']);
+  expect(s.seen('.mq-last .mq-acts button')).toEqual(['Answer']);
 });
 
 test('a control Marque does not know stops holding the document once the person says it is right', async () => {
@@ -361,11 +361,6 @@ test('the reasons are picked from a list, with the full clause on focus, and wri
   [...card().querySelectorAll<HTMLElement>('[data-change="authority-block:reason"]')][0]!.click();
   expect(boxes().filter((b) => b.checked)).toHaveLength(2);
 
-  press('Not my call');
-  await vi.waitFor(() => expect(s.live.session.state.log.at(-1)?.act).toBe('declined'));
-  await s.live.check();
-  if (!card()) s.row('authority-block').click();
-  expect(card().textContent).toContain('Marked not your call. Someone still has to fill this in.');
   expect(card().textContent).toContain('Not needed: Reason is filled in.');
   expect(s.text()).not.toContain('Reason:');
   expect(s.said).toEqual([]);

@@ -4,7 +4,7 @@
 schema = 1
 id = "MD-0011"
 title = "A free answer is always possible"
-status = "active"
+status = "superseded"
 decided_at = 2026-10-16
 recorded_at = 2026-10-21
 authority = "direct"
@@ -31,7 +31,7 @@ note = "Row 11 of the kit's decision table, as first recorded."
 
 [lifecycle]
 supersedes = []
-superseded_by = []
+superseded_by = ["MD-0031"]
 review_by = ""
 
 [enforcement]

@@ -5,24 +5,31 @@
 import { GATE, markClass } from '@knitli/marque-kit-core/attention';
 import {
   markBeingTyped,
+  markPlace,
   paragraphAt,
   textIndex,
   type DrawnLine,
+  type DrawnMark,
   type Line,
   type MarkSurface,
   type Offer,
   type TypedMark,
 } from '@knitli/marque-kit-core/cursor';
 import { followed, type Review, type Span } from '@knitli/marque-kit-core/engine';
+import { headingOf } from '@knitli/marque-kit-core/headings';
+import { changedParts } from '@knitli/marque-kit-core/ink';
 import { lookUpTerm, searchHelp, type HelpRow } from '@knitli/marque-kit-core/lookup';
-import { bare, parse } from '@knitli/marque-kit-core/marking';
+import { bare, normalize, parse } from '@knitli/marque-kit-core/marking';
 import type { ReviewHost } from '@knitli/marque-kit-core/session';
 import { answered, canWriteMarking } from '@knitli/marque-kit-core/state';
-import type { FindingView, Reading } from '@knitli/marque-kit-core/types';
+import type { FindingView, MarkingLike, Reading } from '@knitli/marque-kit-core/types';
+import type { PageBanner } from './banner.ts';
 import { cite, float, place } from './help.ts';
-import { button, el, render as mark, say, settle } from './marking.ts';
+import { button, el, render as mark, settle } from './marking.ts';
 import { card } from './render.ts';
 import { mountReview, type MountedReview, type ReviewOptions } from './review.ts';
+
+export { drawBanner, type PageBanner } from './banner.ts';
 
 export interface LiveTimes {
   check: number;
@@ -39,6 +46,7 @@ export interface LiveOptions extends Omit<ReviewOptions, 'moment'> {
   pane?: HTMLElement | null;
   times?: Partial<LiveTimes>;
   paused?: boolean;
+  banners?: (pages: readonly PageBanner[]) => void;
 }
 
 export interface MountedLive {
@@ -48,6 +56,7 @@ export interface MountedLive {
   check(): Promise<void>;
   finalize(): Promise<void>;
   next(): boolean;
+  redraw(): void;
   pause(on: boolean): Promise<void>;
   step(): Promise<boolean>;
   destroy(): void;
@@ -64,6 +73,7 @@ interface Item {
   findings: FindingView[];
   changed: Changed | null;
   line: Line | null;
+  gap?: number;
 }
 
 const ORDER: readonly (Line | null)[] = [null, 'changed', 'unsure', 'can-act', 'absent', 'must-act'];
@@ -81,7 +91,7 @@ function changedPart(was: string, now: string): Span {
 }
 
 export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, options: LiveOptions): MountedLive {
-  const { surface, pane: paneRoot, times, paused: startPaused, onReview, onChange, ...rest } = options;
+  const { surface, pane: paneRoot, times, paused: startPaused, banners, onReview, onChange, ...rest } = options;
   const wait: LiveTimes = { ...LIVE_TIMES, ...times };
   const themed = surface.root.closest<HTMLElement>('.mq');
   if (!themed) surface.root.classList.add('mq');
@@ -108,7 +118,6 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
   let over = false;
   let open: { key: string; node: HTMLElement; span: Span; by: 'pointer' | 'cursor' } | null = null;
   let closeGate: (() => void) | null = null;
-  const seen = new Set<string>();
   const before = new Map<string, FindingView>();
   const words = new Map<string, Promise<HelpRow | null>>();
 
@@ -121,6 +130,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
       write: (edits, r) => (dead ? [] : surface.write(edits, r)),
     },
     {
+      brief: true,
       ...rest,
       live: true,
       overlays: layer,
@@ -147,7 +157,8 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
   }
 
   const replaces = (id: string): boolean => !!reviewed?.edits[id]?.every((e) => e.start < e.end);
-  const mayCorrect = (): string[] => (review.pane.host.readOnly || surface.holds?.() ? [] : review.sure());
+  const mayCorrect = (): string[] =>
+    review.pane.host.readOnly || surface.holds?.() ? [] : [...review.sure(), ...review.lowers()];
   const waiting = (): string[] => mayCorrect().filter(replaces);
 
   async function correct(ids: string[]): Promise<void> {
@@ -213,11 +224,16 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
       if (!s || (!f.marking && !doubtful)) continue;
       const absent = f.marking?.shape === 'absent';
       const start = here({ start: s[0], end: s[1] });
+      let gap: number | undefined;
       if (!start) continue;
       if (absent) {
         const line = paragraphAt(text, start.start);
         const first = /^\s*\S+(?:\s+\S+)?/.exec(text.slice(line.start, line.end))?.[0].length ?? 0;
-        if (!first || (last !== null && !GATE.has(moment) && holds(line, last))) continue;
+        const at = markPlace(text, line.start);
+        gap = at;
+        const inside = last !== null && !GATE.has(moment) && holds(line, last);
+        const shown = items.some((i) => i.gap === at) && text[at] !== '(';
+        if (!/\p{L}/u.test(text.slice(at, line.end)) || (inside && !shown)) continue;
         start.start = line.start;
         start.end = line.start + first;
       }
@@ -231,6 +247,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
         if (item.findings.includes(f)) continue;
         item.findings.push(f);
         item.line = strongest([item.line, line]);
+        if (gap !== undefined) item.gap = gap;
       }
     }
     for (const w of reviewed.written) {
@@ -241,7 +258,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
       const item = at(span);
       if (item.changed) continue;
       item.changed = { before: f, was: w.was.trim(), now: w.text.trim() };
-      if (markClass(f, moment) && !seen.has(`${w.id} ${w.text}`)) item.line = strongest([item.line, 'changed']);
+      if (markClass(f, moment)) item.line = strongest([item.line, 'changed']);
     }
     return made.filter((i) => !typing || !meets(i.span, typing)).toSorted((a, b) => a.span.start - b.span.start);
   }
@@ -272,14 +289,58 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     return made;
   }
 
+  function partsOf({ span }: Item, { was, now }: Changed): Span[] {
+    const from = surface.read().indexOf(now, span.start);
+    const parts = changedParts(was, now).filter((p) => p.start < p.end);
+    const kept = parts.reduceRight((left, p) => left.slice(0, p.start) + left.slice(p.end), now);
+    return /\w/.test(kept) ? parts.map((p) => ({ start: from + p.start, end: from + p.end })) : [];
+  }
+  const bannerLine = (text: string, span: Span): boolean => {
+    const row = paragraphAt(text, span.start);
+    const line = text.slice(row.start, row.end).trim();
+    return (
+      /^(?:TOP SECRET|SECRET|CONFIDENTIAL|UNCLASSIFIED|\/\/)/.test(line) &&
+      line === text.slice(span.start, span.end).trim()
+    );
+  };
+  function pageBanners(text: string, marks: readonly DrawnMark[]): PageBanner[] {
+    const fronts = review.pane.view()?.document.artifacts.filter((a) => a.kind === 'front_marking') ?? [];
+    let start = 0;
+    return text.split('\f').map((words, i) => {
+      const end = start + words.length;
+      const typed = marks.some((m) => m.banner && start <= m.start && m.end <= end);
+      start = end + 1;
+      const front = fronts.find((a) => a.id === `banner-page-${i + 1}`) ?? fronts.find((a) => a.id === 'banner');
+      const line = front?.derived_value;
+      return { page: i + 1, typed, marking: line ? normalize(line as MarkingLike) : null };
+    });
+  }
+
   function redraw(): void {
     if (dead) return;
     items = find();
     const lines: DrawnLine[] = items.flatMap((i) =>
-      i.line ? [{ ...i.span, line: i.line, ...(surface.popups ? { offers: offers(i) } : {}) }] : [],
+      i.line
+        ? [
+            {
+              ...i.span,
+              line: i.line,
+              ...(surface.popups ? { offers: offers(i) } : {}),
+              ...(i.changed ? { parts: partsOf(i, i.changed) } : {}),
+              ...(i.gap === undefined ? {} : { gap: i.gap }),
+            },
+          ]
+        : [],
     );
     if (typing && typing.end > typing.start) lines.push({ start: typing.start, end: typing.end, line: 'unfinished' });
-    surface.draw(lines);
+    const text = surface.read();
+    const marks = items
+      .filter((i) => i.gap === undefined && !i.findings.some((f) => !f.marking))
+      .map((i): DrawnMark => ({ ...i.span, banner: bannerLine(text, i.span) }));
+    if (typing && typing.end > typing.start)
+      marks.push({ start: typing.start, end: typing.end, banner: bannerLine(text, typing) });
+    surface.draw(lines, marks);
+    banners?.(pageBanners(text, marks));
     if (open && open.by === 'pointer' && !items.some((i) => i.key === open?.key)) close();
     else reposition();
   }
@@ -410,7 +471,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     place(
       node,
       Math.max(8, Math.min(first.left, vw - node.offsetWidth - 8)),
-      below ? first.bottom + 8 : first.top - 8 - node.offsetHeight,
+      Math.max(8, Math.min(below ? first.bottom + 8 : first.top - 8 - node.offsetHeight, vh - node.offsetHeight - 8)),
     );
     node.scrollTop = scrollTop;
   }
@@ -433,18 +494,37 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
   }
 
   function parts(text: string): HTMLElement {
-    const box = el('details', 'mq-at-parts');
-    box.append(el('summary', null, 'What each part means'));
+    const box = el('div', 'mq-at-parts');
     const terms = [...new Set(parse(text).layers.flatMap((l) => l.tokens.map((t) => bare(t.t).trim())))].filter(
       Boolean,
     );
     void Promise.all(terms.map(meaning)).then((found) => {
-      const known = found.filter((r) => r !== null);
-      box.append(...known.map(helpRow));
-      if (!known.length) box.remove();
+      box.append(...found.filter((r) => r !== null).map(helpRow));
       reposition();
     });
     return box;
+  }
+
+  function opens(shown: HTMLElement, node: HTMLElement): void {
+    const text = shown.textContent ?? '';
+    const more = el('button', 'mq-at-mark');
+    more.type = 'button';
+    more.title = 'What each part means';
+    more.setAttribute('aria-expanded', 'false');
+    shown.replaceWith(more);
+    more.append(shown);
+    let help: HTMLElement | null = null;
+    more.addEventListener('click', () => {
+      if (help) help.remove();
+      else {
+        help = el('div', 'mq-at-help');
+        help.append(parts(text), search());
+        node.append(help);
+      }
+      if (!help?.isConnected) help = null;
+      more.setAttribute('aria-expanded', String(!!help));
+      reposition();
+    });
   }
 
   function search(): HTMLElement {
@@ -489,64 +569,65 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
 
   function changedCard({ before: f, was, now }: Changed): HTMLElement {
     const c = el('article', 'mq-card');
-    const act = (value: { reading: Reading; index: number } | null): void =>
-      review.pane.host.onAct?.(f, 'changed', value);
-    const head = el('div', 'mq-card-head');
-    head.append(el('span', 'mq-stamp quiet', 'Changed'));
-    c.append(head, say('p', 'mq-p', f.says.text));
-    const row = el('div', 'mq-was');
-    if (!now) row.append(el('span', null, 'Taken out.'));
-    else {
-      if (was) row.append(el('span', null, 'Was'), mark(was, { size: 'sm' }), el('span', null, '→'));
-      row.append(mark(now, { size: 'sm' }));
-    }
-    c.append(row);
-    const [other] = f.outcome.kind === 'generated' ? (f.outcome.readings ?? []) : [];
-    if (other?.result && mark(other.result).textContent !== mark(now).textContent) {
-      const or = el('div', 'mq-dep');
-      or.append(
-        el('span', null, 'Or, as you also wrote:'),
-        mark(other.result, { size: 'sm' }),
-        button('ghost', other.reading, () => act({ reading: other, index: 0 })),
-      );
-      c.append(or);
+    const { host } = review.pane;
+    const act = (value: { reading: Reading; index: number } | null): void => host.onAct?.(f, 'changed', value);
+    c.append(el('h3', 'mq-h', headingOf(f)));
+    if (was) {
+      const row = el('div', 'mq-was');
+      row.append(el('span', null, 'Was'), mark(was, { size: 'sm' }));
+      c.append(row);
     }
     const foot = el('div', 'mq-foot');
-    const link = cite(f.says.citation, review.pane.host);
-    if (link) foot.append(link);
-    if (!review.pane.host.readOnly) foot.append(button('ghost', 'Put it back', () => act(null)));
+    const [other] = f.outcome.kind === 'generated' ? (f.outcome.readings ?? []) : [];
+    if (!host.readOnly && other?.result && mark(other.result).textContent !== mark(now).textContent) {
+      const instead = button('ghost', 'Use ', () => act({ reading: other, index: 0 }));
+      instead.append(mark(other.result, { size: 'sm' }));
+      foot.append(instead);
+    }
+    if (!host.readOnly) foot.append(button('ghost', 'Put it back', () => act(null)));
+    const why = el('a', 'mq-why', 'Why?');
+    why.href = '#';
+    why.addEventListener('click', (e) => {
+      e.preventDefault();
+      host.onHelp?.({ kind: 'why', finding: f, rung: 'noticeable', anchor: why });
+    });
+    foot.append(why);
     c.append(foot);
     return c;
   }
 
-  const plain = (stamp: string, title: string, text?: string): HTMLElement => {
+  const small = (...inside: Node[]): HTMLElement => {
     const c = el('article', 'mq-card');
-    const head = el('div', 'mq-card-head');
-    head.append(el('span', 'mq-stamp quiet', stamp));
-    c.append(head, el('p', 'mq-q', title));
-    if (text) c.append(el('p', 'mq-p', text));
+    c.append(...inside);
     return c;
   };
+  const outOfSight = ({ span }: Item): boolean => {
+    const rows = surface.rects(span);
+    const { clientHeight } = document.documentElement;
+    return rows.length > 0 && rows.every((r) => r.bottom <= 0 || r.top >= clientHeight);
+  };
+  const clean = (item: Item): boolean => !item.findings.length && !item.changed && item.line !== 'unfinished';
 
   function show(item: Item, by: 'pointer' | 'cursor'): void {
+    if (by === 'pointer' && clean(item) && !outOfSight(item)) return;
     close();
     const node = el('div', 'mq-at');
     node.setAttribute('role', 'dialog');
     const text = surface.read().slice(item.span.start, item.span.end);
-    if (item.line === 'unfinished')
-      node.append(
-        plain('Not final', 'This marking isn’t finished yet.', 'Marque checks it when you close it or move on.'),
-      );
+    if (item.line === 'unfinished') node.append(small(el('p', 'mq-h', 'Not finished yet')));
     else {
       node.append(...item.findings.map((f) => card(f, review.pane.host)));
       if (item.changed) node.append(changedCard(item.changed));
-      if (!node.childElementCount) node.append(plain('Finished', 'Nothing to fix here.'));
+      const absent = item.findings.some((f) => !f.marking || f.marking.shape === 'absent');
+      if (!absent && (clean(item) || outOfSight(item))) {
+        node.prepend(small(mark(text, { size: 'sm' })));
+        if (clean(item)) node.classList.add('mq-at-tiny');
+      }
+      const shown = [...node.querySelectorAll<HTMLElement>('.mq-mark')].filter((m) => !m.closest('button, summary'));
+      shown.forEach((m) => opens(m, node));
     }
-    const title = item.findings[0]?.asks?.text ?? node.querySelector('.mq-q, .mq-p')?.textContent ?? 'Marque';
+    const title = node.querySelector('.mq-h')?.textContent ?? text;
     node.setAttribute('aria-label', title);
-    const foot = node.lastElementChild!;
-    if (!item.findings.some((f) => !f.marking || f.marking.shape === 'absent')) foot.append(parts(text));
-    foot.append(search());
     node.addEventListener('pointerenter', () => ((over = true), clearTimeout(leaveSoon)));
     node.addEventListener('pointerleave', () => ((over = false), leave()));
     node.addEventListener('keydown', (e) => {
@@ -566,11 +647,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     node.querySelectorAll<HTMLElement>('.mq-mark').forEach((m) => settle(m));
     open = { key: item.key, node, span: item.span, by };
     reposition();
-    if (by === 'cursor') aloud.textContent = `${title} Press Tab for more, or Escape to close.`;
-    if (item.changed && !seen.has(`${item.changed.before.id} ${item.changed.now}`)) {
-      for (const w of reviewed?.written ?? []) if (w.id === item.changed.before.id) seen.add(`${w.id} ${w.text}`);
-      redraw();
-    }
+    if (by === 'cursor') aloud.textContent = `${title}. Press Tab for more, or Escape to close.`;
   }
   const stops = (node: HTMLElement): HTMLElement[] =>
     [...node.querySelectorAll<HTMLElement>('button, a[href], input, summary, [tabindex="0"]')].filter(
@@ -631,6 +708,14 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     shifted: () => (redraw(), reposition()),
   });
 
+  function writeBanners(): void {
+    const { host } = review.pane;
+    if (!banners || host.readOnly || surface.holds?.()) return;
+    for (const a of review.pane.view()?.document.artifacts ?? [])
+      if (a.kind === 'front_marking' && a.state === 'absent_but_required' && a.derived_value && !a.applying)
+        host.onAct?.(a, 'answered', { apply: true });
+  }
+
   async function finalize(): Promise<void> {
     typing = null;
     rounds = 0;
@@ -640,6 +725,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     await review.check();
     const sure = mayCorrect();
     if (sure.length && !paused) await correct(sure);
+    writeBanners();
     await review.finalize();
     redraw();
     if (dead || paneRoot || review.pane.host.engine !== 'ok') return;
@@ -669,6 +755,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     check: () => review.check(),
     finalize,
     next,
+    redraw,
     async pause(on) {
       paused = on;
       rounds = 0;

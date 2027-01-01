@@ -5,95 +5,193 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Marque kit — live check</title>
+    <meta name="color-scheme" content="light dark" />
+    <meta name="darkreader-lock" />
+    <title>Marque, live check</title>
     <link rel="stylesheet" href="../packages/kit/src/theme.css" />
     <link rel="stylesheet" href="../packages/kit/src/kit.css" />
     <style>
+      @font-face {
+        font-family: 'Archivo';
+        src: url('./brand/archivo.woff2') format('woff2');
+        font-weight: 100 900;
+        font-stretch: 62% 125%;
+      }
+      @font-face {
+        font-family: 'Literata';
+        src: url('./brand/literata.woff2') format('woff2');
+        font-weight: 200 900;
+      }
+      @font-face {
+        font-family: 'OCR-B';
+        src: url('./brand/ocr-b.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'Fira Code';
+        src: url('./brand/fira-code.woff2') format('woff2');
+        font-weight: 300 700;
+      }
       html,
       body {
         margin: 0;
-        height: 100%;
+        min-height: 100vh;
       }
-      body {
-        font-family: var(--mq-font-body, system-ui, sans-serif);
-        background: var(--mq-ground);
-        color: var(--mq-text);
+      .top {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 20px;
+        align-items: center;
+        padding: 12px 28px;
+        background: #2f3732;
+        color: #f1f7ed;
+        font: 600 14px/1.4 var(--mq-font-display);
+      }
+      .top img {
+        display: block;
+        height: 26px;
+        margin-right: auto;
+      }
+      .top select {
+        font: inherit;
+        color: #2f3732;
+        background: #f1f7ed;
+        border: 0;
+        border-radius: 2px;
+        padding: 5px 8px;
       }
       .live {
-        max-width: 900px;
+        max-width: 940px;
         margin: 0 auto;
+        padding: 20px 28px 64px;
       }
       .bar {
         display: flex;
         flex-wrap: wrap;
-        gap: 8px 16px;
+        gap: 10px 14px;
         align-items: center;
-        padding: 10px 24px;
-        border-bottom: 1px solid var(--mq-rule);
-        font-size: 13px;
       }
-      .bar select {
-        font: inherit;
+      .key {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 22px;
+        margin: 14px 0 0;
+        padding: 0;
+        list-style: none;
+        font: 500 14px/1.5 var(--mq-font-display);
+      }
+      .key .mq-over {
+        position: static;
+        display: inline;
+        color: inherit;
+      }
+      .key [class^='mq-line-'] {
+        padding: 0 4px;
+      }
+      .key [class^='mq-line-']::before {
+        content: none;
       }
       .note {
-        margin: 0;
-        padding: 8px 24px;
+        margin: 10px 0 0;
         color: var(--mq-text-muted);
-        font-size: 13px;
+        font-size: 14px;
       }
-      .sheets {
-        padding: 8px 24px 24px;
+      .sheet {
+        margin-top: 20px;
+        border: 1px solid var(--mq-rule-strong);
+        background: var(--mq-surface);
       }
-      .sheets > div {
+      .end {
+        position: sticky;
+        bottom: 16px;
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 16px;
+        pointer-events: none;
+      }
+      .end button {
+        pointer-events: auto;
+        box-shadow: var(--mq-shadow-overlay);
+      }
+      .sheet > div {
         position: relative;
       }
-      .sheets label {
-        display: block;
-        margin: 12px 0 4px;
-        font-size: 13px;
-      }
-      .sheets textarea {
+      .sheet textarea {
         box-sizing: border-box;
+        display: block;
         width: 100%;
-        padding: 24px 28px;
-        border: 1px solid #767676;
-        background: #fff;
-        color: #1a1a1a;
-        font: 400 15px/1.6 var(--mq-font-mark, ui-monospace, monospace);
+        min-height: 320px;
+        padding: 28px 40px 28px 48px;
+        border: 0;
+        background: transparent;
+        color: var(--mq-text);
+        font:
+          400 16px/1.9 var(--mq-font-mark),
+          ui-monospace,
+          monospace;
         resize: none;
         overflow: hidden;
+      }
+      .sheet textarea:focus-visible {
+        outline: 2px solid var(--mq-focus);
+        outline-offset: -2px;
+      }
+      @media print {
+        .top,
+        .bar,
+        .end,
+        .key,
+        .note {
+          display: none;
+        }
       }
     </style>
   </head>
   <body class="mq">
-    <div class="live">
-      <main class="doc" aria-label="The document">
-        <h1 class="mq-sr">Marque kit, live check</h1>
-        <div class="bar">
-          <label
-            >Example
-            <select id="sample"></select
-          ></label>
-          <label
-            >Theme
-            <select id="theme">
-              <option value="">light (default)</option>
-              <option value="dark">dark</option>
-              <option value="auto">auto</option>
-            </select></label
+    <header class="top">
+      <img src="./brand/marque-mint.svg" alt="Marque" />
+      <label
+        >Example
+        <select id="sample"></select
+      ></label>
+      <label
+        >Theme
+        <select id="theme">
+          <option value="">Light</option>
+          <option value="dark">Dark</option>
+          <option value="auto">Same as my computer</option>
+        </select></label
+      >
+    </header>
+    <main class="live doc" aria-label="The document">
+      <h1 class="mq-sr">Marque, live check</h1>
+      <div class="bar">
+        <button id="pause" class="mq-btn ghost" type="button" aria-pressed="false">Pause for a demo</button>
+        <button id="step" class="mq-btn ghost" type="button" hidden>Make the next correction</button>
+        <label><input id="colors" type="checkbox" checked /> Color the markings</label>
+      </div>
+      <ul class="key" aria-label="What the lines mean">
+        <li>
+          <span class="mq-over"><span class="mq-line-must-act">Needs you</span></span>
+        </li>
+        <li>
+          <span class="mq-over"><span class="mq-line-absent">Type a marking here</span></span>
+        </li>
+        <li>
+          <span class="mq-over"><span class="mq-line-can-act">Your choice</span></span>
+        </li>
+        <li>
+          <span class="mq-over mq-paint"
+            ><span class="mq-line-changed">Marque changed <i class="mq-part">this part</i></span></span
           >
-          <button id="finalize" class="mq-btn" type="button">Finalize</button>
-          <button id="pause" class="mq-btn ghost" type="button" aria-pressed="false">Pause for a demo</button>
-          <button id="step" class="mq-btn ghost" type="button" hidden>Make the next correction</button>
-        </div>
-        <p class="note">
-          Every example is fictional, and nothing is saved. Type in the document. Point at a marking, or rest the cursor
-          on it, to see what Marque knows about it. Alt and the down arrow open that at once, and F8 goes to the next
-          thing that needs you.
-        </p>
-        <div id="sheets" class="sheets"></div>
-      </main>
-    </div>
+        </li>
+      </ul>
+      <p class="note">
+        Every document here is a made-up, unclassified example, and nothing is saved. Type in it. F8 goes to the next
+        thing that needs you.
+      </p>
+      <div id="sheets"></div>
+      <div class="end"><button id="finalize" class="mq-btn act" type="button">Finalize</button></div>
+    </main>
     <script type="module" src="./live.ts"></script>
   </body>
 </html>

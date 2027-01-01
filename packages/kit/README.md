@@ -108,7 +108,7 @@ await live.finalize();            // checks once more, then shows the gate
 
 For example, `(S//REL TO USA FVEY)` comes back as a card marked "Correction". Nothing is written until the person presses Apply; then `write` gets one edit, `(S//REL TO USA, FVEY)`, and the document is checked again. History is in memory only: a host that has to keep it uses `mount()` and its own workspace. A correction the person undid or kept as written is not applied by `applySure()` again while the pane is open. To remember that longer, save `live.session.decisions` and give it back as `decisions` ([core's README](../core/README.md), "Remember what a person refused").
 
-`mountReview()` returns `{ pane, session, check(), finalize(), sure(), applySure(ids?), edit(), destroy() }`. `sure()` lists the ids of corrections Marque is sure of that nobody has settled; `applySure()` applies them as pressing Apply on each would, or only the ones you name. `edit()` goes back from the gate to writing. A citation opens the page of the manual it names when the engine has the `vocabulary` call. `overlays` names an element to open it in when the pane is not on the page. `onReview(review, error?)` runs after each review is on screen, or after one failed.
+`mountReview()` returns `{ pane, session, check(), finalize(), sure(), lowers(), applySure(ids?), edit(), destroy() }`. `sure()` lists the ids of corrections Marque is sure of that nobody has settled; `applySure()` applies them as pressing Apply on each would, or only the ones you name. `lowers()` lists banner lines whose only fault is a level higher than the portions need: `applySure()` lowers one only when you name it. `edit()` goes back from the gate to writing. A citation opens the page of the manual it names when the engine has the `vocabulary` call. `overlays` names an element to open it in when the pane is not on the page. `onReview(review, error?)` runs after each review is on screen, or after one failed.
 
 ## Check while a person types
 
@@ -130,21 +130,26 @@ What a person sees:
 | They do this | This happens |
 |---|---|
 | Type `(S//REL TO USA GBR` | A lavender dashed line: not final. Marque changes nothing yet. |
-| Type `)` | The text becomes `(S//REL TO USA, GBR)`, with a thin line under it. |
-| Type `(S//REL TO USA, ` and move on | A gold double line. The card asks which country is missing. |
+| Type `)` | The text becomes `(S//REL TO USA, GBR)`, with a green line under it and the new comma tinted. |
+| Type `(S//REL TO USA, ` and move on | A gold double line on a gold highlight. The card asks which country is missing, and the answer is typed on the page. |
+| Write a paragraph with no portion mark and move on | A gold space where the mark belongs. They type `S//NF` in it, with or without the parentheses. Nothing appears while they are still in the paragraph, or when it has no words yet. |
+| Mark a paragraph `(S)` under a `TOP SECRET` banner line | The banner line becomes `SECRET`. Its card has **Put it back**. |
 | Type `(//DEU please S)` | A thin dotted line, quieter than the others: this looks like a marking, but Marque didn't read it as one. It never holds the document. |
-| Point at a marking or its paragraph, or rest the cursor in the marking for 2 seconds | A card says what the marking is, what changed and why, what each part means, and lets them search the help. |
+| Point at a marking or its paragraph, or rest the cursor in the marking for 2 seconds | A small card says what it is in a few words, such as "Missing comma". **Why?** opens the rule, and pressing the marking opens what each part means and the help search. |
+| Point at a paragraph whose marking is fine | Nothing, if the marking can be seen. If it has scrolled away, a small box with only the marking. |
 | Keep typing, or move away | The card goes away by itself. |
 
 From the keyboard, Alt and the down arrow opens the card, Tab goes into it, Escape puts it away, and F8 goes to the next thing that needs an answer. Opening a card from the cursor is announced, and so is every correction.
 
-- Only a correction that replaces text goes in while the person writes. A new banner line, a lower banner and an authority block wait for `finalize()`.
+- Only a correction that replaces text goes in while the person writes. A new banner line and an authority block wait for `finalize()`. A banner line that is too high is lowered as they write, unless they put it back.
 - `pane` takes an element for the pane. Without one, `finalize()` opens the gate in a window. If a check fails and there is no pane, a small notice on the page says so, with **Try again**. It goes away after the next check that works.
+- `banners` is called with `{ page, typed, marking }` for every page each time Marque has checked, so the page can show each banner line as it stands. `typed` says the writer typed one themselves. `drawBanner(node, banner)` from `@knitli/marque-kit/live` draws one in the color of its level. With `banners` set, `finalize()` writes the lines that are shown and doesn't ask about them.
+- `redraw()` draws the lines again, for a page that turned colors on or off.
 - `readOnly: true` checks and explains, and never writes, not even at finalize.
 - `pause(true)` holds every correction, and `step()` makes the next one. They are for demonstrations.
 - A surface that shows its own pop-ups, as Word does, sets `popups`. Live then opens no card, and each line it draws carries `offers`: the markings a person can pick there. `load()` lets a surface read its text without blocking, and `holds()` says when corrections must wait.
 - `times` changes how long each wait is, in milliseconds; `LIVE_TIMES` has the shipped ones.
-- `mountLive()` returns `{ review, paused, waiting, check(), finalize(), next(), pause(on), step(), destroy() }`. `review` is what `mountReview()` returns.
+- `mountLive()` returns `{ review, paused, waiting, check(), finalize(), next(), redraw(), pause(on), step(), destroy() }`. `review` is what `mountReview()` returns.
 - An engine that says `(S//NF/REL TO USA, GBR)` has another possible reading gets it on the card, as "Use this instead". An older engine doesn't send it, and the card leaves it out.
 
 `demo/live.html` in the repo is a working example.

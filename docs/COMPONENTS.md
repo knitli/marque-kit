@@ -54,7 +54,7 @@ v3 · C3
 4
 Decision prompt
 the asks renderer
-Lives inside the finding card. Options with the marking each produces, "I don't know / not my call", "ask me at finalize", and a free field for the prompts that need a value (a document date). States the dependency when there is one: "the banner waits on this."
+Lives inside the finding card. Options with the marking each produces, "ask me at finalize", and a free field for the prompts that need a value (a document date). States the dependency when there is one: "the banner waits on this."
 asks · outcome.readings[] · depends_on
 Field, Button
 v1 · C4
@@ -278,12 +278,11 @@ The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL T
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
 Something else — I'll type it
-I don't know, or it's not my call
 Banner, from what is known so far:SECRET//FGI AUS GBR//NOFORN
 Answer
 Ask me at finalize
 Why?CAPCO-2016 §H.3 p55
-Double gold border, gold stamp, the question as the headline, the marking as context, every reading with the marking it produces, a typed answer and "not my call" always available. The banner line shows what Marque can already resolve from the facts it has.
+Double gold border, gold stamp, the question as the headline, the marking as context, every reading with the marking it produces, a typed answer always available. The banner line shows what Marque can already resolve from the facts it has.
 
 Blocking · the same finding, at the moment that matters
 BLOCKS SENDINGParagraph 3
@@ -297,7 +296,6 @@ The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL T
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
 Something else — I'll type it
-I don't know, or it's not my call
 Banner, from what is known so far:SECRET//FGI AUS GBR//NOFORN
 If no one can answer — in an unattended deployment, say — Marque's most restrictive resolution keeps every stated equity:(S//FGI AUS GBR//NF)The host decides whether to apply it or hold.
 Answer
@@ -344,12 +342,11 @@ The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL T
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
 Something else — I'll type it
-I don't know, or it's not my call
 Banner, from what is known so far:SECRET//FGI AUS GBR//NOFORN
 Answer
 Ask me at finalize
 Why?CAPCO-2016 §H.3 p55
-Double gold border, gold stamp, the question as the headline, the marking as context, every reading with the marking it produces, a typed answer and "not my call" always available. The banner line shows what Marque can already resolve from the facts it has.
+Double gold border, gold stamp, the question as the headline, the marking as context, every reading with the marking it produces, a typed answer always available. The banner line shows what Marque can already resolve from the facts it has.
 
 Blocking · the same finding, at the moment that matters
 BLOCKS SENDINGParagraph 3
@@ -363,7 +360,6 @@ The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL T
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
 Something else — I'll type it
-I don't know, or it's not my call
 Banner, from what is known so far:SECRET//FGI AUS GBR//NOFORN
 If no one can answer — in an unattended deployment, say — Marque's most restrictive resolution keeps every stated equity:(S//FGI AUS GBR//NF)The host decides whether to apply it or hold.
 Answer
@@ -422,14 +418,13 @@ The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL T
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
 Something else — I'll type it
-I don't know, or it's not my call
 Type the marking
 Marque checks what you type against the grammar before it applies it, and keeps the question open if it can't read it.
 Pick one reading, type one, or say it's not your call.
 Answer
 Ask me at finalize
 Why?CAPCO-2016 §H.3 p55
-Every question can be answered three ways: a reading, a typed marking, or "not my call". Choosing a reading never applies it; Answer is the commit. Answer is never disabled — pressing it with nothing chosen says what's missing, in the field's own error voice. Arrow keys move between readings; Enter on a reading chooses it; Enter on Answer commits.
+Every question can be answered two ways: a reading, or a typed marking. Choosing a reading never applies it; Answer is the commit. Answer is never disabled — pressing it with nothing chosen says what's missing, in the field's own error voice. Arrow keys move between readings; Enter on a reading chooses it; Enter on Answer commits.
 
 A value · asks.kind = field · prompt: missing document date
 NEEDS YOUWhole document
@@ -463,7 +458,7 @@ Ask me at finalize
 Why?CAPCO-2016 §E.1 p31
 Options and a field in one prompt: the readings carry the value each produces, in the manual's format; "neither" opens the field. Validation is one sentence with the right answer in it, never "invalid input".
 
-Routed · the person said "not my call"
+Routed · in a history from before MD-0031 removed "not my call"
 OPEN · NOT YOURSParagraph 3
 Who produced paragraph 3 — left for someone else.
 Marque keeps the question open and reports it. The document can't be finalized until someone answers; the host decides who.
@@ -490,12 +485,11 @@ The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL T
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
 Something else — I'll type it
-I don't know, or it's not my call
-Pick one reading, or "not my call".
+Pick one reading, or type the marking.
 Answer
 Ask me at finalize
 Why?CAPCO-2016 §H.3 p55
-Every question can be answered three ways: a reading, a typed marking, or "not my call". Choosing a reading never applies it; Answer is the commit. Answer is never disabled — pressing it with nothing chosen says what's missing, in the field's own error voice. Arrow keys move between readings; Enter on a reading chooses it; Enter on Answer commits.
+Every question can be answered two ways: a reading, or a typed marking. Choosing a reading never applies it; Answer is the commit. Answer is never disabled — pressing it with nothing chosen says what's missing, in the field's own error voice. Arrow keys move between readings; Enter on a reading chooses it; Enter on Answer commits.
 
 A value · asks.kind = field · prompt: missing document date
 NEEDS YOUWhole document
@@ -529,7 +523,7 @@ Ask me at finalize
 Why?CAPCO-2016 §E.1 p31
 Options and a field in one prompt: the readings carry the value each produces, in the manual's format; "neither" opens the field. Validation is one sentence with the right answer in it, never "invalid input".
 
-Routed · the person said "not my call"
+Routed · in a history from before MD-0031 removed "not my call"
 OPEN · NOT YOURSParagraph 3
 Who produced paragraph 3 — left for someone else.
 Marque keeps the question open and reports it. The document can't be finalized until someone answers; the host decides who.
@@ -554,7 +548,7 @@ What the engine supplies
 6An optional joint artifact preview — the engine evaluates the complete accepted answer set against a matched basis. The kit never composes an artifact preview by combining individual reading results. If the joint preview is unavailable, say so; the required fresh evaluation still decides what was accepted.
 What the kit adds
 ·The commit. Choosing never applies; Answer does. One click undoes a wrong radio; one click cannot undo a wrong marking in a document that has already been sent.
-·Three standing answers on every question: "something else — I'll type it" (a free answer, always — most cases that need a person are things the engine doesn't handle yet, not things a person can't resolve), "ask me at finalize" (defer — the question comes back, as Blocking) and "not my call" (route — it stays open for someone else).
+·Two standing answers on every question: "something else — I'll type it" (a free answer, always — most cases that need a person are things the engine doesn't handle yet, not things a person can't resolve) and "ask me at finalize" (defer — the question comes back, as Blocking). There is no "not my call" (MD-0031).
 ·Validation in one sentence with the right answer in it. Fields the person is checking are set in the mark font.
 ·Focus. Opening a question from the pane puts focus on the first reading; Escape returns it to the row. A screen reader hears the question, then the readings as "1 of 3", each with its spoken marking.
 Copy rules
@@ -738,7 +732,6 @@ The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL T
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
 Something else — I'll type it
-I don't know, or it's not my call
 Answer
 Ask me at finalize
 Why?CAPCO-2016 §H.3 p55
@@ -788,7 +781,6 @@ The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL T
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
 Something else — I'll type it
-I don't know, or it's not my call
 Answer
 Ask me at finalize
 Why?CAPCO-2016 §H.3 p55
@@ -933,7 +925,7 @@ What is drawn, by rung
 ·Not final (while typing) — dashed line and tint, draft-ink: the marking has no end yet, such as (S//REL TO USA,. Marque says and changes nothing until it is closed or the cursor leaves it.
 ·Unsure — thin dotted, text-muted: text that looks like a marking but may not be one. It never needs an answer and never holds the document.
 ·A correction Marque made keeps its thin line until the person has seen its card. After that, no line.
-On a web page's text boxes these are drawn by @knitli/marque-kit-web on a see-through copy of the text, because the highlight API can't reach inside a textarea. Pointing at a marking or its paragraph, or resting the cursor in it, opens the finding's own card there, as a popover (mountLive).
+On a web page's text boxes these are drawn by @knitli/marque-kit-web on a see-through copy of the text, because the highlight API can't reach inside a textarea. Pointing at a marking or its paragraph, or resting the cursor in it, opens a short card there, as a popover (mountLive). The part Marque changed is tinted and underlined. With colors on, each part of a marking has its own color on screen, never on paper.
 Word host · built from Word's own formattingcontent controls for tracking and the title tab; underline styles for the shape
 Marque · banner (generated)SECRET//FGI AUS GBR//NOFORN
 
@@ -1173,7 +1165,6 @@ The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL T
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
 Something else — I'll type it
-I don't know, or it's not my call
 Answer
 Why?
 2
@@ -1224,7 +1215,6 @@ The U.S., the UK and Australia produced it together(//JOINT S AUS GBR USA//REL T
 The UK and Australia, without the U.S.(//AUS GBR S//REL TO USA, AUS, GBR)
 It's British, with some Australian information(//GBR S//FGI AUS//REL TO USA, GBR)
 Something else — I'll type it
-I don't know, or it's not my call
 Answer
 Why?
 2

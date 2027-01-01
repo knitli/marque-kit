@@ -4,7 +4,7 @@
 schema = 1
 id = "MD-0002"
 title = "Gold means a person must act; blue means a person can"
-status = "active"
+status = "superseded"
 decided_at = 2026-10-13
 recorded_at = 2026-10-21
 authority = "direct"
@@ -31,7 +31,7 @@ note = "Row 2 of the kit's decision table, as first recorded."
 
 [lifecycle]
 supersedes = []
-superseded_by = []
+superseded_by = ["MD-0030"]
 review_by = ""
 
 [enforcement]

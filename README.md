@@ -50,7 +50,7 @@ Packages import each other by name. The `source` export condition points tests, 
 
 ## The idea in one paragraph
 
-Marque emits findings. Each finding says what it found, what it did or needs, whether a person is required (`needs_person`) and whether it stops the document going out (`blocks`). The kit turns that into one of five rungs of attention (Quiet, Noticeable, Advisory, Action required, Blocking) using the host's moment (editing or finalize). It shows each rung with a shape, not just a color: a thin underline means changed, a blue dotted line means you *can* act, a gold double rule means you *must*, a dashed outline means something is missing. Gold is the only thing that asks for a person. The question comes first on a card; the marking is context; every question can be answered by typing; "not my call" is always there; and an override is recorded, never hidden.
+Marque emits findings. Each finding says what it found, what it did or needs, whether a person is required (`needs_person`) and whether it stops the document going out (`blocks`). The kit turns that into one of five rungs of attention (Quiet, Noticeable, Advisory, Action required, Blocking) using the host's moment (editing or finalize). It shows each rung with a shape, not just a color: a thin underline means changed, a blue dotted line means you *can* act, a gold double rule means you *must*, a dashed outline means something is missing. Gold is the only thing that asks for a person. The question comes first on a card; the marking is context; every question can be answered by typing; and an override is recorded, never hidden.
 
 ## Reading order
 
