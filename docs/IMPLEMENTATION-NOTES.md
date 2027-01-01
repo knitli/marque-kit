@@ -216,3 +216,4 @@ The browser's own placeholder grey in a field is too faint on a dark surface, so
 - A textarea doesn't grow with its text. Each one is fitted again when the window changes size, and a page that is scrolled stays where it was.
 - Another example replaces the document in place and doesn't reload the page, so the theme and the keyboard's place are kept.
 - F8 isn't on a phone's keyboard, so the strip at the bottom has a button that does the same.
+- **The strip stays after finalize.** Marque then writes the banner lines into the text, and a text box cannot center one of its lines. The strip stays over the written line and the box moves up by the rows it covers, so the paragraphs stay where they were. Put the cursor in the line, or press the strip, and the line itself shows, so it can still be edited. It also shows when something in it needs the person. A banner line the person typed is never covered.

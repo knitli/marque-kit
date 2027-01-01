@@ -66,7 +66,10 @@ sample.selectedIndex = Math.min(Number(location.hash.slice(1)) || 0, sample.leng
 const [engine] = await Promise.all([openEngine(), document.fonts.ready]);
 show(SAMPLES[sample.value]!);
 document.body.classList.remove('loading');
-addEventListener('resize', () => boxes().forEach(fit));
+addEventListener('resize', () => {
+  boxes().forEach(fit);
+  requestAnimationFrame(() => requestAnimationFrame(keepStrips));
+});
 
 const missing = async (): Promise<string> => {
   throw new Error('This page was served without Marque’s browser build. See tools/engine/README.md.');
@@ -78,6 +81,50 @@ function sayBanners(pages: readonly PageBanner[]): void {
     .join(' ');
   if (said.textContent !== text) said.textContent = text;
 }
+const shown = new Map<Element, PageBanner>();
+const fromStrip = new WeakSet<Element>();
+function keepStrips(): void {
+  for (const [sheet, { typed, marking }] of shown) {
+    const box = sheet.querySelector('textarea')!;
+    const body = box.parentElement!;
+    const [top, bottom] = sheet.querySelectorAll<HTMLElement>('[data-edge]');
+    const bands = [...body.querySelectorAll<HTMLElement>('.mq-band')];
+    const row = parseFloat(getComputedStyle(box).lineHeight);
+    if (marking && !typed) fromStrip.add(sheet);
+    const { value, selectionStart: from, selectionEnd: to } = box;
+    const cursor = document.activeElement === box && from === to ? from : null;
+    const hides = (edge: HTMLElement, band: HTMLElement | undefined, line: string, gap: string, at: number): number => {
+      const same = typed && fromStrip.has(sheet) && !!band && line === marking?.text;
+      const inside = cursor !== null && at <= cursor && cursor <= at + line.length;
+      const asks = band?.querySelector('[class*="mq-line-"]:not(.mq-line-changed)');
+      const kept = same && !inside && !asks;
+      edge.hidden = typed && !kept;
+      if (kept) edge.setAttribute('aria-hidden', 'true');
+      else edge.removeAttribute('aria-hidden');
+      return kept ? (Number(band.style.getPropertyValue('--mq-band-rows')) + gap.length - 1) * row : 0;
+    };
+    const [, first = '', after = ''] = /^([^\n]*)(\n+)/.exec(value) ?? [];
+    const [, before = '', last = ''] = /(\n+)([^\n]*)$/.exec(value) ?? [];
+    const up = hides(top!, bands[0], first, after, 0);
+    const down = hides(bottom!, bands.at(-1), last, before, value.length - last.length);
+    sheet.classList.toggle('kept', up + down > 0);
+    fit(box);
+    const short = up + down > 0 ? Math.max(0, 322 - (box.offsetHeight - up - down)) : 0;
+    body.style.margin = `${-up}px 0 ${short - down}px`;
+    body.style.clipPath = up + down > 0 ? `inset(${up}px 0 ${down}px)` : '';
+  }
+}
+document.addEventListener('selectionchange', keepStrips);
+sheets.addEventListener('focusin', keepStrips);
+sheets.addEventListener('focusout', () => requestAnimationFrame(keepStrips));
+sheets.addEventListener('click', ({ target }) => {
+  const sheet = (target as Element).closest('.sheet.kept');
+  const box = sheet?.querySelector('textarea');
+  if (!sheet || !box || target === box) return;
+  const at = sheet.firstElementChild!.contains(target as Node) ? 0 : box.value.length;
+  box.focus();
+  box.setSelectionRange(at, at);
+});
 const open = (paused: boolean): MountedLive =>
   mountLive(
     {
@@ -88,9 +135,13 @@ const open = (paused: boolean): MountedLive =>
       paused,
       surface: textBoxes(sheets, { boxes, resized: fit, spaces: true, banners: true }),
       banners(pages) {
-        for (const page of pages)
-          for (const line of sheets.children[page.page - 1]?.querySelectorAll<HTMLElement>('[data-edge]') ?? [])
-            drawBanner(line, page);
+        shown.clear();
+        for (const page of pages) {
+          const sheet = sheets.children[page.page - 1];
+          if (sheet) shown.set(sheet, page);
+          for (const line of sheet?.querySelectorAll<HTMLElement>('[data-edge]') ?? []) drawBanner(line, page);
+        }
+        keepStrips();
         sayBanners(pages);
       },
       onReview(_, error) {
