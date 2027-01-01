@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { isParsedNativeDocumentReadiness } from './native-wire.ts';
-import type { NativeNotice, NativeNoticeKind, NativeNoticeText } from './native-wire.ts';
+import type { NativeNotice, NativeNoticeKind, NativeNoticePoint, NativeNoticeText } from './native-wire.ts';
 import type { Citation } from './types.ts';
 
 export type NoticeView = {
@@ -185,11 +185,59 @@ const DOD_UCNI_OFFER = {
   why: 'If it did, this document needs the same warning. The manual does not print the wording, so copy it from the source.',
 };
 
+const POINT: Record<NativeNoticePoint, string> = {
+  law: 'the law or instruction it rests on',
+  penalty: 'the penalty',
+  owner: 'which agency owns the information',
+  audience: 'who may have the information',
+  approval: 'whose approval is needed',
+  legal_use: 'the limit on use in legal proceedings',
+  contact: 'who to contact',
+  handling: 'how to handle the information',
+  pass_on: 'the rule that copies and briefings must carry the same limits',
+  posting: 'the rule against posting it online',
+  network: 'the limit on the SECRET network',
+  removal: 'the rule about removing the notice',
+};
+const FISA_AGENCY: Record<string, string> = {
+  fisa_cia: 'the CIA',
+  fisa_fbi_minimized: 'the FBI',
+  fisa_nctc: 'NCTC',
+};
+
+const listed = (words: string[]): string =>
+  words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')}, and ${words.at(-1)}`;
+
+function otherAgency(row: NativeNotice): { found: string; likely: string } | null {
+  const { likely_text: likely } = row;
+  const texts = row.found.flatMap((f) => (f.text === null ? [] : [f.text]));
+  if (!likely || texts.length === 0 || texts.includes(likely)) return null;
+  const found = FISA_AGENCY[texts[0]!];
+  const meant = FISA_AGENCY[likely];
+  return found && meant ? { found, likely: meant } : null;
+}
+
+const whichAgency = (row: NativeNotice): string[] => {
+  const likely = row.likely_text ? FISA_AGENCY[row.likely_text] : undefined;
+  if (likely) return [`The classification authority block names ${likely}, so the one for ${likely} is first.`];
+  return row.notice === 'fisa' && row.reason === null && row.texts.length > 1
+    ? ['Use the one from the agency that the information came from.']
+    : [];
+};
+
 function said(row: NativeNotice): { heading: string; explain: string[] } {
   const { name } = WORDS[row.notice];
   const place = PLACE[row.placement];
   const unsure =
-    row.notice === 'nato' && row.texts.length > 1 ? ['Pick the one that names the level of the NATO information.'] : [];
+    row.notice === 'nato' && row.texts.length > 1
+      ? ['Pick the one that names the level of the NATO information.']
+      : whichAgency(row);
+  const other = otherAgency(row);
+  const fromOther = other
+    ? [
+        `The one in the document is for ${other.found}, but the classification authority block names ${other.likely}. If the information came from ${other.likely}, use that one.`,
+      ]
+    : [];
   const base = (id: string) => id.replace(/_ism$/, '');
   if (row.need === 'not_called_for')
     return row.causes.length > 0
@@ -206,11 +254,21 @@ function said(row: NativeNotice): { heading: string; explain: string[] } {
               : []),
           ],
         };
-  if (row.state === 'reworded')
+  if (row.state === 'present')
+    return { heading: `Is this the right ${name}?`, explain: [...fromOther, 'Any published one can go out.'] };
+  if (row.state === 'reworded') {
+    const gone = row.found.find((f) => f.leaves_out?.length)?.leaves_out ?? [];
     return {
       heading: `The ${name} is not word for word.`,
-      explain: ['The document has a statement like it. This is the official text.'],
+      explain: [
+        'The document has a statement like it. This is the official text.',
+        ...(gone.length > 0
+          ? [`The one in the document leaves out or changes ${listed(gone.map((p) => POINT[p]))}.`]
+          : []),
+        ...fromOther,
+      ],
     };
+  }
   if (row.found.some((f) => f.wording === 'unfilled'))
     return {
       heading: `The ${name} has a blank to fill in.`,
@@ -256,7 +314,9 @@ function said(row: NativeNotice): { heading: string; explain: string[] } {
 }
 
 function view(row: NativeNotice): NoticeView {
-  const texts = row.texts.map((t) => ({
+  const closest = row.state === 'reworded' && !otherAgency(row) ? row.found.find((f) => f.text !== null)?.text : null;
+  const same = row.texts.filter((t) => t.text === closest);
+  const texts = (same.length > 0 ? same : row.texts).map((t) => ({
     id: t.text,
     text: noticeString(t),
     blank: t.parts.some((p) => 'blank' in p && p.blank === 'contact_details')
@@ -280,7 +340,7 @@ function view(row: NativeNotice): NoticeView {
 
 export function openNotices(verdict: unknown): NoticeView[] {
   if (!isParsedNativeDocumentReadiness(verdict)) return [];
-  return verdict.notices.filter((row) => row.state !== 'present').map(view);
+  return verdict.notices.filter((row) => row.state !== 'present' || otherAgency(row) !== null).map(view);
 }
 
 export function missingNoticeLines(verdict: unknown): string[] {

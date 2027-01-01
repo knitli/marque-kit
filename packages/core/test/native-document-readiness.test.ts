@@ -197,7 +197,7 @@ void test('a notice whose rule comes from ISM says so and cites no manual page',
   assert.deepEqual(
     views.map((v) => [v.notice.notice, v.must, v.asks, v.texts.length, v.heading, v.citation?.page]),
     [
-      ['rawfisa', false, true, 1, 'Does this RAWFISA information need a warning?', undefined],
+      ['rawfisa', true, false, 1, 'This document needs the RAWFISA warning.', undefined],
       ['nato', true, false, 1, 'This document needs the NATO statement.', 127],
       ['geocap', false, true, 1, 'Does this document need the GEOCAP notice?', undefined],
     ],
@@ -236,6 +236,79 @@ void test('a statement that only a banner names, or none does, is asked about wi
   assert.match(stray('limdis')[0]!, /^No portion mark that Marque could read calls for it/);
   assert.match(stray('limdis')[1]!, /not to use it in a document that holds classified information/);
   assert.equal(stray('rawfisa').length, 1);
+});
+
+const requiredFisa = (w: Record<string, any>, texts: string[], likely: string | null, found: unknown[]) => {
+  const row = w.notices[0];
+  w.missing_pieces = w.missing_pieces.filter((piece: Record<string, any>) => piece.notice !== row.notice);
+  const { portion_mark, parts } = row.texts[0];
+  Object.assign(row, {
+    notice: 'fisa',
+    need: 'required',
+    reason: null,
+    state: 'reworded',
+    placement: 'beside_information',
+    missing_from: [],
+    texts: texts.map((text) => ({ text, portion_mark, parts })),
+    found,
+    likely_text: likely,
+  });
+};
+
+void test('a FISA warning is required, and the authority block says which one fits', () => {
+  const place = { contribution_id: 'c1', start: '0', end: '10' };
+  const all = ['fisa_nctc', 'fisa_cia', 'fisa_fbi_minimized'];
+  const fisa = (likely: string | null, found: unknown[], state = 'reworded') =>
+    openNotices(
+      read(
+        edited('notices-from-ism', (w) => {
+          requiredFisa(w, all, likely, found);
+          w.notices[0].state = state;
+        }),
+      ),
+    ).find((v) => v.notice.notice === 'fisa');
+  const unchecked = fisa(null, [], 'unchecked')!;
+  assert.equal(unchecked.must, true);
+  const reworded = fisa(null, [
+    { ...place, wording: 'reworded', text: 'fisa_cia', leaves_out: ['law', 'approval', 'contact'] },
+  ])!;
+  assert.equal(reworded.must, false, 'a reworded notice is a suggestion');
+  assert.deepEqual(
+    reworded.texts.map((t) => t.id),
+    ['fisa_cia'],
+  );
+  assert.equal(
+    reworded.explain[1],
+    'The one in the document leaves out or changes the law or instruction it rests on, whose approval is needed, and who to contact.',
+  );
+  const wrong = fisa('fisa_nctc', [{ ...place, wording: 'exact', text: 'fisa_cia', leaves_out: [] }], 'present')!;
+  assert.equal(wrong.heading, 'Is this the right FISA warning?');
+  assert.equal(wrong.must, false);
+  assert.match(wrong.explain[0]!, /is for the CIA, but the classification authority block names NCTC/);
+  assert.equal(
+    fisa('fisa_cia', [{ ...place, wording: 'exact', text: 'fisa_cia', leaves_out: [] }], 'present'),
+    undefined,
+    'the right one is not an open item',
+  );
+});
+
+void test('the reader refuses a notice that says something impossible about what it leaves out', () => {
+  const place = { contribution_id: 'c1', start: '0', end: '10' };
+  const refused = (why: string, found: unknown, likely: string | null = null) =>
+    assert.throws(
+      () => read(edited('notices-from-ism', (w) => requiredFisa(w, ['fisa_cia'], likely, [found]))),
+      TypeError,
+      why,
+    );
+  refused('an unknown point', { ...place, wording: 'reworded', text: null, leaves_out: ['tone'] });
+  refused('a point twice', { ...place, wording: 'reworded', text: null, leaves_out: ['law', 'law'] });
+  refused('an official text with a gap', { ...place, wording: 'exact', text: 'fisa_cia', leaves_out: ['law'] });
+  refused('an official text nobody names', { ...place, wording: 'exact', text: null, leaves_out: [] });
+  refused(
+    'a likely text that is not one of the texts',
+    { ...place, wording: 'reworded', text: null, leaves_out: [] },
+    'fisa_nctc',
+  );
 });
 
 void test('the reader refuses notices that contradict themselves', () => {
