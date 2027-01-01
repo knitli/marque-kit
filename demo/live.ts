@@ -63,12 +63,11 @@ const sample = $<HTMLSelectElement>('sample');
 const said = $('said');
 sample.append(...Object.keys(SAMPLES).map((name) => new Option(name)));
 sample.selectedIndex = Math.min(Number(location.hash.slice(1)) || 0, sample.length - 1);
-await document.fonts.ready;
+const [engine] = await Promise.all([openEngine(), document.fonts.ready]);
 show(SAMPLES[sample.value]!);
 document.body.classList.remove('loading');
 addEventListener('resize', () => boxes().forEach(fit));
 
-const engine = await openEngine();
 const missing = async (): Promise<string> => {
   throw new Error('This page was served without Marque’s browser build. See tools/engine/README.md.');
 };
@@ -112,11 +111,14 @@ $('step').addEventListener('click', async () => {
 });
 $('next').addEventListener('click', () => live.next());
 $('finalize').addEventListener('click', () => void live.finalize());
-$('theme').addEventListener('change', ({ target }) => {
-  const { value } = target as HTMLSelectElement;
+const theme = $<HTMLSelectElement>('theme');
+const paint = (): void => {
+  const { value } = theme;
   if (value) document.body.dataset.mqTheme = value;
   else delete document.body.dataset.mqTheme;
-});
+};
+theme.addEventListener('change', paint);
+paint();
 sample.addEventListener('change', () => {
   const { paused } = live;
   live.destroy();
