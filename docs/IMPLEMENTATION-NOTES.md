@@ -160,6 +160,7 @@ Pairs the selected-audience reader with an engine build's recipient register. Th
 
 ## packages/web/src/slot.ts
 
+- **Backspace and Delete skip the space.** It isn't in the document, so they take the document's next character on the other side of it. Backspace at the start of a paragraph still joins it to the one above.
 - A textarea can't hold a colored box, so the space for a missing mark is real text in it: parentheses around figure spaces, with a word joiner at each end so a line never breaks inside. `withoutSlots()` takes it out of everything Marque reads and everything a person copies.
 - Places in the box and places in the document differ by the spaces before them. `toBox()` and `toText()` turn one into the other, and nothing else may.
 - A person who types half over the space leaves stray filler behind. `strayFill()` finds it and the next keystroke removes it.

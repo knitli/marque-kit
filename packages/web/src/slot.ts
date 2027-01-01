@@ -45,6 +45,19 @@ export function wholeSlots(value: string, from: number, to: number): Span {
   };
 }
 
+export function deletedWith(value: string, at: number, to: number, how: string): Span | null {
+  if (at !== to || !how.startsWith('delete')) return null;
+  const back = how.endsWith('Backward');
+  const slot = slots(value).find(({ start }) =>
+    back ? start < at && at <= start + SLOT.length : start <= at && at < start + SLOT.length,
+  );
+  if (!slot) return null;
+  const end = slot.start + SLOT.length;
+  return back
+    ? { start: Math.max(0, slot.start - 1), end }
+    : { start: slot.start, end: Math.min(value.length, end + 1) };
+}
+
 export function strayFill(value: string): Span[] {
   const whole = slots(value);
   return [...value.matchAll(PIECES)]

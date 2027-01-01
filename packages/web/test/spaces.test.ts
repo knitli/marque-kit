@@ -142,3 +142,20 @@ test('a selection that ends inside a space copies only the document’s words, a
   expect(changes()).toBe(1);
   stop();
 });
+
+test.each([
+  ['Backspace', 'deleteContentBackward', SLOT.length, '8.No mark here.'],
+  ['Backspace', 'deleteContentBackward', 1, '8.No mark here.'],
+  ['Delete', 'deleteContentForward', 0, '8. o mark here.'],
+  ['Delete', 'deleteContentForward', 1 + FILL.length, '8. o mark here.'],
+])('%s (%s) at a space works as if the space were not there, %i in', (_, inputType, past, line) => {
+  const { box, surface, draw, stop } = open();
+  draw();
+  box.focus();
+  box.setSelectionRange(3 + past, 3 + past);
+  box.dispatchEvent(new InputEvent('beforeinput', { inputType, bubbles: true, cancelable: true }));
+  box.setRangeText('', box.selectionStart, box.selectionEnd, 'end');
+  box.dispatchEvent(new InputEvent('input', { inputType, bubbles: true }));
+  expect(surface.read()).toBe(`${line}\n9. (U) Two.`);
+  stop();
+});

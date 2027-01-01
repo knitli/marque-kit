@@ -13,7 +13,20 @@ import {
 } from '@knitli/marque-kit-core/cursor';
 import { applyEdits, type Span } from '@knitli/marque-kit-core/engine';
 import { inks, levelOf } from '@knitli/marque-kit-core/ink';
-import { empty, putIn, slotAt, slots, toBox, toText, strayFill, wholeSlots, withoutSlots, FILL, SLOT } from './slot.ts';
+import {
+  empty,
+  putIn,
+  slotAt,
+  slots,
+  toBox,
+  toText,
+  strayFill,
+  wholeSlots,
+  deletedWith,
+  withoutSlots,
+  FILL,
+  SLOT,
+} from './slot.ts';
 
 const PAGE_BREAK = '\f';
 const COPIED = [
@@ -283,6 +296,8 @@ export function textBoxes(root: HTMLElement, { boxes, resized, spaces = false, c
   function instead(e: InputEvent): void {
     const box = e.target as HTMLTextAreaElement;
     const { value } = box;
+    const reach = deletedWith(value, box.selectionStart, box.selectionEnd, e.inputType);
+    if (reach) box.setSelectionRange(reach.start, reach.end);
     if (!slotAt(box)) {
       const whole = wholeSlots(value, box.selectionStart, box.selectionEnd);
       if (whole.start !== box.selectionStart || whole.end !== box.selectionEnd)
