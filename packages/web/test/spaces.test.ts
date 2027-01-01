@@ -93,3 +93,23 @@ test('the part of a marking that changed is drawn inside its line', () => {
   surface.draw([{ start: 0, end: 20, line: 'changed', parts: [{ start: 14, end: 15 }] }]);
   expect(root.querySelector('.mq-line-changed .mq-part')!.textContent).toBe(',');
 });
+
+test('a selection that ends inside a space copies only the document’s words, and cutting it takes the whole space', () => {
+  const { box, surface, draw, stop } = open();
+  draw();
+  const clip = (type: string) => {
+    const event = new ClipboardEvent(type, { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+    box.dispatchEvent(event);
+    return event.clipboardData!.getData('text/plain');
+  };
+  const end = box.value.indexOf('\n');
+  box.setSelectionRange(4, end);
+  expect(clip('copy')).toBe('No mark here.');
+  box.setSelectionRange(0, 6);
+  expect(clip('copy')).toBe('8. ');
+  box.setSelectionRange(4, end);
+  expect(clip('cut')).toBe('No mark here.');
+  expect(box.value).toBe('8. \n9. (U) Two.');
+  expect(surface.read()).toBe(box.value);
+  stop();
+});

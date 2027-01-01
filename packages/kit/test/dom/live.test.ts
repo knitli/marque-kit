@@ -461,3 +461,27 @@ test('a paragraph number with no words after it gets no space', async () => {
   await quiet();
   expect(paper.drawn).toEqual([]);
 });
+
+test('finalize writes the banner lines of every page the host shows them for', async () => {
+  const text = `(S//NF) One.\n\n${CAB}\n\f(C//NF) Two.\n`;
+  const { paper, live, quiet } = await open(await tape('live'), text, { banners: () => {} });
+  await live.finalize();
+  await quiet();
+  const pages = paper.text.split('\f').map((p) => p.trim().split('\n'));
+  expect(pages).toHaveLength(2);
+  for (const lines of pages) for (const edge of [lines[0], lines.at(-1)]) expect(edge).toMatch(/^[A-Z]+\/\/NOFORN$/);
+});
+
+test('a pane keeps the whole question and the field to type in, while the card at the cursor is short', async () => {
+  const pane = document.body.appendChild(document.createElement('div'));
+  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(360);
+  const text = page('SECRET//REL TO USA, GBR', '(S//REL TO USA, GBR) One.', '(S//REL TO USA, ) Two.');
+  const { paper, card } = await open(await tape('live'), text, { pane });
+  pane.querySelector<HTMLElement>('[data-finding^="unread"]')!.click();
+  paper.key('F8');
+  expect(card()!.querySelector('input[type="text"]')).toBe(null);
+  expect(card()!.querySelector('.mq-h')!.textContent).toBe('Which country is missing?');
+  expect(pane.querySelector('.mq-card .mq-q')!.textContent).toBe('Which country is missing?');
+  expect(pane.querySelector('.mq-card input[type="text"]')).not.toBe(null);
+  width.mockRestore();
+});

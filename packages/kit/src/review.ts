@@ -6,7 +6,7 @@ import type { Review } from '@knitli/marque-kit-core/engine';
 import { ReviewSession, type ReviewHost } from '@knitli/marque-kit-core/session';
 import { newActRequestId, snapshot } from '@knitli/marque-kit-core/state';
 import { manualFor } from '@knitli/marque-kit-core/lookup';
-import type { Citation, FindingView } from '@knitli/marque-kit-core/types';
+import type { ArtifactView, Citation, FindingView } from '@knitli/marque-kit-core/types';
 import { float, passage, tips, why } from './help.ts';
 import { button, el } from './marking.ts';
 import { mount, showGate, type Mounted, type MountOptions } from './render.ts';
@@ -26,6 +26,7 @@ export interface MountedReview {
   sure(): string[];
   lowers(): string[];
   applySure(ids?: readonly string[]): Promise<void>;
+  applyBanners(): Promise<void>;
   edit(): void;
   destroy(): void;
 }
@@ -61,7 +62,7 @@ export function mountReview(
       close?.();
       if (req.kind === 'why' && 'finding' in req && req.finding) {
         asked = req.anchor;
-        close = float(why(req.finding as FindingView, pane.host, req.rung), req.anchor, {
+        close = float(why(req.finding as FindingView, { ...pane.host, brief: req.brief }, req.rung), req.anchor, {
           onClose: () => (close = null),
         });
       }
@@ -96,17 +97,25 @@ export function mountReview(
     pane.view()?.findings.filter((f) => ids.includes(f.id) && !f.person && !f.overridden) ?? [];
   const sure = (): FindingView[] => open(session.review?.sure);
   const lowers = (): FindingView[] => open(session.review?.lowers);
-  async function applySure(ids?: readonly string[]): Promise<void> {
-    for (const f of ids ? [...sure(), ...lowers()].filter((x) => ids.includes(x.id)) : sure())
+  async function apply(all: readonly (FindingView | ArtifactView)[]): Promise<void> {
+    for (const one of all)
       session.append({
         requestId: newActRequestId(),
-        id: f.id,
+        id: one.id,
         act: 'answered',
         value: { apply: true },
         at: new Date().toISOString(),
-        about: snapshot(f),
+        about: snapshot(one),
       });
     await session.check();
+  }
+  const applySure = (ids?: readonly string[]): Promise<void> =>
+    apply(ids ? [...sure(), ...lowers()].filter((f) => ids.includes(f.id)) : sure());
+  async function applyBanners(): Promise<void> {
+    const missing = (pane.view()?.document.artifacts ?? []).filter(
+      (a) => a.kind === 'front_marking' && a.state === 'absent_but_required' && a.derived_value && !a.applying,
+    );
+    if (missing.length) await apply(missing);
   }
   async function finalize(): Promise<void> {
     await check();
@@ -163,6 +172,7 @@ export function mountReview(
     sure: () => sure().map((f) => f.id),
     lowers: () => lowers().map((f) => f.id),
     applySure,
+    applyBanners,
     edit,
     destroy() {
       close?.();

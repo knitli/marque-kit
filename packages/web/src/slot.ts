@@ -37,6 +37,14 @@ export function toBox(value: string, index: number, past = false): number {
   return index + before * SLOT.length;
 }
 
+export function wholeSlots(value: string, from: number, to: number): Span {
+  const cut = from < to ? slots(value).filter((s) => from < s.start + SLOT.length && s.start < to) : [];
+  return {
+    start: Math.min(from, ...cut.map((s) => s.start)),
+    end: Math.max(to, ...cut.map((s) => s.start + SLOT.length)),
+  };
+}
+
 export function strayFill(value: string): Span[] {
   const whole = slots(value);
   return [...value.matchAll(PIECES)]

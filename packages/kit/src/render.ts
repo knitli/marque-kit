@@ -547,7 +547,7 @@ export function card(f: FindingView, host: Host = {}): HTMLElement {
     why.href = '#';
     why.addEventListener('click', (e) => {
       e.preventDefault();
-      host.onHelp?.({ kind: 'why', finding: f, rung: r, anchor: why });
+      host.onHelp?.({ kind: 'why', finding: f, rung: r, anchor: why, ...(host.brief && { brief: true }) });
     });
     foot.append(why);
   }

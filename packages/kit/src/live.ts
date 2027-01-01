@@ -22,7 +22,7 @@ import { lookUpTerm, searchHelp, type HelpRow } from '@knitli/marque-kit-core/lo
 import { bare, normalize, parse } from '@knitli/marque-kit-core/marking';
 import type { ReviewHost } from '@knitli/marque-kit-core/session';
 import { answered, canWriteMarking } from '@knitli/marque-kit-core/state';
-import type { FindingView, MarkingLike, Reading } from '@knitli/marque-kit-core/types';
+import type { FindingView, Host, MarkingLike, Reading } from '@knitli/marque-kit-core/types';
 import type { PageBanner } from './banner.ts';
 import { cite, float, place } from './help.ts';
 import { button, el, render as mark, settle } from './marking.ts';
@@ -130,7 +130,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
       write: (edits, r) => (dead ? [] : surface.write(edits, r)),
     },
     {
-      brief: true,
+      brief: !paneRoot,
       ...rest,
       live: true,
       overlays: layer,
@@ -150,6 +150,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     },
   );
 
+  const atCursor = Object.create(review.pane.host, { brief: { value: true } }) as Host;
   const lastLook = root.querySelector<HTMLElement>('.mq-last')!;
   const view = (): FindingView[] => (reviewed ? (review.pane.view()?.findings ?? []) : []);
   function remember(ids: readonly string[]): void {
@@ -616,7 +617,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     const text = surface.read().slice(item.span.start, item.span.end);
     if (item.line === 'unfinished') node.append(small(el('p', 'mq-h', 'Not finished yet')));
     else {
-      node.append(...item.findings.map((f) => card(f, review.pane.host)));
+      node.append(...item.findings.map((f) => card(f, atCursor)));
       if (item.changed) node.append(changedCard(item.changed));
       const absent = item.findings.some((f) => !f.marking || f.marking.shape === 'absent');
       if (!absent && (clean(item) || outOfSight(item))) {
@@ -708,14 +709,6 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     shifted: () => (redraw(), reposition()),
   });
 
-  function writeBanners(): void {
-    const { host } = review.pane;
-    if (!banners || host.readOnly || surface.holds?.()) return;
-    for (const a of review.pane.view()?.document.artifacts ?? [])
-      if (a.kind === 'front_marking' && a.state === 'absent_but_required' && a.derived_value && !a.applying)
-        host.onAct?.(a, 'answered', { apply: true });
-  }
-
   async function finalize(): Promise<void> {
     typing = null;
     rounds = 0;
@@ -725,7 +718,7 @@ export function mountLive(host: Omit<ReviewHost, 'show' | 'read' | 'write'>, opt
     await review.check();
     const sure = mayCorrect();
     if (sure.length && !paused) await correct(sure);
-    writeBanners();
+    if (banners && !review.pane.host.readOnly && !surface.holds?.()) await review.applyBanners();
     await review.finalize();
     redraw();
     if (dead || paneRoot || review.pane.host.engine !== 'ok') return;

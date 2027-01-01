@@ -580,7 +580,7 @@ export interface Manual {
 }
 
 export type HelpRequest =
-  | { kind: 'why'; finding: FindingView; rung: Rung; anchor: HTMLElement }
+  | { kind: 'why'; finding: FindingView; rung: Rung; anchor: HTMLElement; brief?: boolean }
   | { kind: 'why' | 'derivation'; artifact: ArtifactView; anchor: HTMLElement }
   | { kind: 'citation'; citation: Citation; anchor: HTMLElement }
   | { kind: 'token'; code: string; anchor: HTMLElement }

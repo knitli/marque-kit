@@ -13,7 +13,7 @@ import {
 } from '@knitli/marque-kit-core/cursor';
 import { applyEdits, type Span } from '@knitli/marque-kit-core/engine';
 import { inks, levelOf } from '@knitli/marque-kit-core/ink';
-import { empty, putIn, slotAt, slots, toBox, toText, strayFill, withoutSlots, FILL, SLOT } from './slot.ts';
+import { empty, putIn, slotAt, slots, toBox, toText, strayFill, wholeSlots, withoutSlots, FILL, SLOT } from './slot.ts';
 
 const PAGE_BREAK = '\f';
 const COPIED = [
@@ -280,7 +280,13 @@ export function textBoxes(root: HTMLElement, { boxes, resized, spaces = false, c
 
   function instead(e: InputEvent): void {
     const box = e.target as HTMLTextAreaElement;
-    const { selectionStart, selectionEnd, value } = box;
+    const { value } = box;
+    if (!slotAt(box)) {
+      const whole = wholeSlots(value, box.selectionStart, box.selectionEnd);
+      if (whole.start !== box.selectionStart || whole.end !== box.selectionEnd)
+        box.setSelectionRange(whole.start, whole.end);
+    }
+    const { selectionStart, selectionEnd } = box;
     emptied = e.inputType.startsWith('delete') && !!slotAt(box);
     const spaced = e.data === ' ' && closed && value.startsWith(') ', selectionStart - 1);
     closed = false;
@@ -322,12 +328,12 @@ export function textBoxes(root: HTMLElement, { boxes, resized, spaces = false, c
   function copied(e: ClipboardEvent): void {
     const box = e.target as HTMLTextAreaElement;
     const { selectionStart: from, selectionEnd: to, value } = box;
-    const text = value.slice(from, to);
-    if (!slots(text).length && !strayFill(text).length) return;
+    if (!slots(value).some((s) => from < s.start + SLOT.length && s.start < to)) return;
     e.preventDefault();
-    e.clipboardData?.setData('text/plain', withoutSlots(text).replaceAll(FILL, ''));
+    e.clipboardData?.setData('text/plain', withoutSlots(value).slice(toText(value, from), toText(value, to)));
     if (e.type !== 'cut') return;
-    put(box, from, to, '');
+    const whole = wholeSlots(value, from, to);
+    put(box, whole.start, whole.end, '');
   }
 
   return {
