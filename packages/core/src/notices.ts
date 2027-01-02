@@ -150,40 +150,53 @@ const PLACE: Record<NativeNotice['placement'], string> = {
   beside_information: 'It goes beside the FISA information, or in the header or footer if the format needs that.',
 };
 
-const OFFER: Record<Exclude<NativeNotice['reason'], null | 'a_source_carries_it'>, { ask: string; why: string }> = {
+interface Offer {
+  ask: string;
+  so: string;
+  why?: string;
+}
+
+const OFFER: Record<Exclude<NativeNotice['reason'], null | 'a_source_carries_it'>, Offer> = {
   source_may_carry_it: {
-    ask: 'Did your source have a warning like this?',
-    why: 'Some RSEN information needs one, and the marking alone does not say which. Check the source. If it had a warning like this, this document needs one too.',
+    ask: 'Did your source have an RSEN warning?',
+    so: 'If it did, this document needs one too.',
+    why: 'Some RSEN information needs a warning like this, and the marking alone does not say which.',
   },
   sent_to_another_agency: {
-    ask: 'Is this document going to another agency?',
-    why: 'If it is, it needs this DEA Sensitive notice.',
+    ask: 'Going to another agency?',
+    so: 'If it is, it needs this DEA Sensitive notice.',
   },
   derivative_use_not_authorized: {
-    ask: 'Is anyone barred from reusing this DISPLAY ONLY information?',
-    why: 'If the originating agency has not authorized its use in other products, the document needs this warning.',
+    ask: 'Is reuse of this DISPLAY ONLY information barred?',
+    so: 'If the originating agency has not authorized its use in other products, the document needs this warning.',
   },
   agency_chooses_warning: {
-    ask: 'Which FISA warning applies here?',
-    why: 'The right warning depends on where the information came from. These are the published ones.',
+    ask: 'Which FISA warning?',
+    so: 'It depends on which agency the information came from.',
+    why: 'These are the published ones.',
   },
   some_categories_need_one: {
-    ask: 'Does this SIGMA category need another statement?',
-    why: 'Some SIGMA categories do. The manual does not print the wording or say which ones. The National Nuclear Security Administration can say.',
+    ask: 'Does this SIGMA category need a statement?',
+    so: 'The National Nuclear Security Administration can say.',
+    why: 'Some SIGMA categories need one. The manual does not print the wording or say which ones.',
   },
   ism_rules_ask_for_it: {
-    ask: 'Does this document need the GEOCAP notice?',
-    why: 'The ISM rules ask for one in a document that names a TK compartment. Ask the agency the information came from whether it applies here.',
+    ask: 'GEOCAP notice needed?',
+    so: 'Ask the agency the information came from.',
+    why: 'The ISM rules ask for one in a document that names a TK compartment.',
   },
 };
-const RAWFISA_OFFER = {
-  ask: 'Does this RAWFISA information need a warning?',
-  why: 'The agency it came from decides whether it does. This is the published one.',
+const RAWFISA_OFFER: Offer = {
+  ask: 'RAWFISA warning needed?',
+  so: 'The agency the information came from decides.',
+  why: 'This is the published one.',
 };
 const FROM_ISM = 'This comes from the ISM rules. Marque could not verify it against the CAPCO manual.';
-const DOD_UCNI_OFFER = {
+const UNPRINTED = 'The manual does not print the wording, so copy it from the source.';
+const DOD_UCNI_OFFER: Offer = {
   ask: 'Did your source have a DOD UCNI warning?',
-  why: 'If it did, this document needs the same warning. The manual does not print the wording, so copy it from the source.',
+  so: 'If it did, this document needs the same warning.',
+  why: UNPRINTED,
 };
 
 const POINT: Record<NativeNoticePoint, string> = {
@@ -227,13 +240,12 @@ const whichAgency = (row: NativeNotice): string[] => {
 };
 
 const UNCHECKED = 'Part of this document did not come in as text, so Marque could not look for it there.';
-const UNPRINTED = 'The manual does not print the wording, so copy it from the source.';
 
 function fromSources(row: NativeNotice, which: string[]): { heading: string; explain: string[]; more: string[] } {
   const sources = row.sources ?? [];
   const others = sources.length - 1;
   return {
-    heading: `${WORDS[row.notice].name} may be needed.`,
+    heading: `${WORDS[row.notice].name} may be needed`,
     explain: [`From ${sources[0]?.name}${others > 0 ? ` and ${others} more` : ''}.`],
     more: [
       ...sources.map(({ name, by }) =>
@@ -270,45 +282,49 @@ function said(row: NativeNotice): { heading: string; explain: string[]; more?: s
       : whichAgency(row);
   const other = otherAgency(row);
   const fromOther = other
-    ? [
-        `The one in the document is for ${other.found}, but the classification authority block names ${other.likely}. If the information came from ${other.likely}, use that one.`,
-      ]
+    ? [`The one in the document is for ${other.found}, but the classification authority block names ${other.likely}.`]
     : [];
   const base = (id: string) => id.replace(/_ism$/, '');
   if (row.need === 'not_called_for')
     return row.causes.length > 0
       ? {
-          heading: `Should the ${name} come out?`,
+          heading: `Should the ${name} be here?`,
           explain: ['The manual says not to use it in a document that also holds classified information.'],
         }
       : {
-          heading: `Does the ${name} belong here?`,
-          explain: [
-            'No portion mark that Marque could read calls for it. If your source had it, keep it. If not, either it is left over or a marking is missing.',
+          heading: `Should the ${name} be here?`,
+          explain: ['No portion mark that Marque could read calls for it.'],
+          more: [
+            'If your source had it, keep it. If not, either it is left over or a marking is missing.',
             ...(row.notice === 'limdis'
               ? ['The manual also says not to use it in a document that holds classified information.']
               : []),
           ],
         };
   if (row.state === 'present')
-    return { heading: `Is this the right ${name}?`, explain: [...fromOther, 'Any published one can go out.'] };
+    return {
+      heading: other ? `${name} for the wrong agency?` : `Is this the right ${name}?`,
+      explain: fromOther,
+      more: [
+        ...(other ? [`If the information came from ${other.likely}, use that one.`] : []),
+        'Any published one can go out.',
+      ],
+    };
   if (row.state === 'reworded') {
     const gone = row.found.find((f) => f.leaves_out?.length)?.leaves_out ?? [];
     return {
-      heading: `The ${name} is not word for word.`,
+      heading: other ? `${name} reworded, and for the wrong agency?` : `${name} reworded`,
       explain: [
-        'The document has a statement like it. This is the official text.',
-        ...(gone.length > 0
-          ? [`The one in the document leaves out or changes ${listed(gone.map((p) => POINT[p]))}.`]
-          : []),
+        ...(gone.length > 0 ? [`It leaves out or changes ${listed(gone.map((p) => POINT[p]))}.`] : []),
         ...fromOther,
+        row.texts.length > 1 ? 'These are the official texts.' : 'This is the official text.',
       ],
     };
   }
   if (row.found.some((f) => f.wording === 'unfilled'))
     return {
-      heading: `The ${name} has a blank to fill in.`,
-      explain: ['The text still says “insert” where a name or contact details belong.'],
+      heading: `Blank left in the ${name}`,
+      explain: ['It still says “insert” where a name or contact details belong.'],
     };
   if (row.reason === 'a_source_carries_it') return fromSources(row, unsure);
   if (row.reason !== null) {
@@ -317,26 +333,21 @@ function said(row: NativeNotice): { heading: string; explain: string[]; more?: s
     const covers = row.texts.some((t) => t.text.startsWith('rsen_imcon'))
       ? ['This version also covers the IMCON notice.']
       : [];
-    return { heading: offer.ask, explain: [offer.why, ...covers, place] };
+    return { heading: offer.ask, explain: [offer.so, ...covers], more: [...(offer.why ? [offer.why] : []), place] };
   }
   if (row.state === 'unchecked')
     return {
-      heading: `Marque could not check for the ${name}.`,
+      heading: `Couldn’t check for the ${name}`,
       explain: [UNCHECKED, place],
     };
   const here = row.found.filter((f) => f.text !== null);
   if (row.placement !== 'bottom_of_every_page' && here.length > 0)
     return here.some((f) => row.texts.some((t) => t.text === base(f.text!)))
-      ? { heading: `The ${name} is on another page.`, explain: [...unsure, place] }
+      ? { heading: `${name} is on the wrong page`, explain: [...unsure, place] }
       : {
-          heading:
-            row.notice === 'nato'
-              ? `The ${name} names a different NATO level.`
-              : `This document needs a different version of the ${name}.`,
+          heading: row.notice === 'nato' ? `${name} names the wrong level` : `Wrong version of the ${name}`,
           explain: [
-            row.texts.length > 1
-              ? 'Its markings call for one of these.'
-              : 'The document has a different version of it. This is the one its markings call for.',
+            row.texts.length > 1 ? 'Its markings call for one of these.' : 'This is the one its markings call for.',
             ...unsure,
             place,
           ],
@@ -344,10 +355,10 @@ function said(row: NativeNotice): { heading: string; explain: string[]; more?: s
   const pages = row.missing_from.length;
   if (row.placement === 'bottom_of_every_page')
     return {
-      heading: pages === 1 ? `A page needs the ${name}.` : `${pages} pages need the ${name}.`,
+      heading: pages === 1 ? `Page missing the ${name}` : `${pages} pages missing the ${name}`,
       explain: [place],
     };
-  return { heading: `This document needs the ${name}.`, explain: [...unsure, place] };
+  return { heading: `Missing ${name}`, explain: [...unsure, place] };
 }
 
 function view(row: NativeNotice): NoticeView {
