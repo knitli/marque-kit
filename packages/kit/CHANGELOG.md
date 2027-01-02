@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.5.0](https://github.com/knitli/marque-kit/compare/kit-v0.4.0...kit-v0.5.0) (2027-01-02)
+
+
+### Features
+
+* check and correct markings while a person types ([6b8d989](https://github.com/knitli/marque-kit/commit/6b8d9891d19c866768f46d62e567c9db0d82b03a))
+* check and correct markings while a person types ([#193](https://github.com/knitli/marque-kit/issues/193)) ([a1ffd67](https://github.com/knitli/marque-kit/commit/a1ffd67dee3e26b3e62383cd3573ce6791230227))
+* **core:** ask whether a document with no markings is unclassified ([98103fc](https://github.com/knitli/marque-kit/commit/98103fcc59b46a70365614f8fadc902075ffe123))
+* **core:** ask whether a document with no markings is unclassified ([#208](https://github.com/knitli/marque-kit/issues/208)) ([96acb15](https://github.com/knitli/marque-kit/commit/96acb150706798d7942de365d95275fe9d19b7e1))
+* **core:** read a 10-year Declassify On offer and its executive order citation ([750df11](https://github.com/knitli/marque-kit/commit/750df119b5486b6c7dfe2e0b2fe92943b7908d72))
+* **core:** read a 10-year Declassify On offer and its executive order citation ([#200](https://github.com/knitli/marque-kit/issues/200)) ([c19eb16](https://github.com/knitli/marque-kit/commit/c19eb16bbee3d41dd17b52bf2ecd003e0d68d335))
+* **core:** read findings about the overall classification statement ([f5e3cb9](https://github.com/knitli/marque-kit/commit/f5e3cb99716265a9b5855ea64dfb604f02f4dbdf))
+* **core:** read findings about the overall classification statement ([#187](https://github.com/knitli/marque-kit/issues/187)) ([f688f65](https://github.com/knitli/marque-kit/commit/f688f65308e22ed4eb63840f6739c6aa6e5d996b))
+* **core:** shorten the headings on notice cards ([ebc8d46](https://github.com/knitli/marque-kit/commit/ebc8d462c98c9c285ba3cbd3f7478336786097e4))
+* **core:** shorten the headings on notice cards ([#225](https://github.com/knitli/marque-kit/issues/225)) ([5dfeb53](https://github.com/knitli/marque-kit/commit/5dfeb538a3c3ec20708f7ba37e597c4097890813))
+* fill a blank Classified By line and keep an overall line that is too high ([5ec1111](https://github.com/knitli/marque-kit/commit/5ec1111431cafdcbe8cffcce939e912145dbe5f3))
+* fill a blank Classified By line and keep an overall line that is too high ([#190](https://github.com/knitli/marque-kit/issues/190)) ([26058e3](https://github.com/knitli/marque-kit/commit/26058e35e430d9e06108445a7d0d3f58f6dba5a5))
+* keep a finding and its places together ([6ab3247](https://github.com/knitli/marque-kit/commit/6ab32474ff3fa2d097b34c1def5d854654a4b219))
+* keep a finding and its places together ([#217](https://github.com/knitli/marque-kit/issues/217)) ([82e0201](https://github.com/knitli/marque-kit/commit/82e0201dd6794e09aadfbc96e4563a74c5d780ae))
+* **kit:** offer to take a block out of an unclassified document ([d4264d4](https://github.com/knitli/marque-kit/commit/d4264d40d7b960c3b1fbeb9c975530290437af6e))
+* **kit:** offer to take a block out of an unclassified document ([#207](https://github.com/knitli/marque-kit/issues/207)) ([e8526b7](https://github.com/knitli/marque-kit/commit/e8526b7ec6ae52d17cc1e3d07ab0e4272c3b3369))
+* **kit:** show changes, banner lines and missing marks on the page in Live mode ([e59092c](https://github.com/knitli/marque-kit/commit/e59092ca9585042ad6de9957ffeb3c57f669b7e6))
+* **kit:** show changes, banner lines and missing marks on the page in Live mode ([#219](https://github.com/knitli/marque-kit/issues/219)) ([5ab1774](https://github.com/knitli/marque-kit/commit/5ab17745572736a24e9daa82e853e1acb8ebac01))
+* **kit:** use the maintainer's headings on the cards at the cursor ([9d8f6fb](https://github.com/knitli/marque-kit/commit/9d8f6fbf1f3886bbd7239a0b1ee491a78c4454e9))
+* **kit:** use the maintainer’s headings on the cards at the cursor ([#223](https://github.com/knitli/marque-kit/issues/223)) ([9266a2c](https://github.com/knitli/marque-kit/commit/9266a2c02f55088eca1f5593f3c751cb206a8fff))
+* **office-addin:** correct as the person types, with underlines and Word's own pop-up ([71ec519](https://github.com/knitli/marque-kit/commit/71ec5195a65d7023eef090978f4e5acecd32f694))
+* **office-addin:** correct as the person types, with underlines and Word's own pop-up ([#194](https://github.com/knitli/marque-kit/issues/194)) ([55bb8cd](https://github.com/knitli/marque-kit/commit/55bb8cd28ac07fa8aca734f3414220043325d574))
+* remember the corrections a person refused ([c39a87f](https://github.com/knitli/marque-kit/commit/c39a87ffa770517d3704e5977d8232ddedd9c05b))
+* remember the corrections a person refused ([#188](https://github.com/knitli/marque-kit/issues/188)) ([9280d8b](https://github.com/knitli/marque-kit/commit/9280d8b301fcd17c26c089cfcaa3cf8adc8aadcd))
+* say which notices a document may need because of its sources ([7abc408](https://github.com/knitli/marque-kit/commit/7abc4085d7238344c384991da1cf98a4b78f0eb7))
+* say which notices a document may need because of its sources ([#224](https://github.com/knitli/marque-kit/issues/224)) ([f55a1b9](https://github.com/knitli/marque-kit/commit/f55a1b9792d040583f8476d4963fd1f10cf29ede))
+* **web:** leave out the colors for the parts of a marking ([00db138](https://github.com/knitli/marque-kit/commit/00db1388bb41b00fd17ade4571e7a90947a7b1f5))
+
+
+### Bug Fixes
+
+* check pasted text at once, take every answer, and ask once per banner ([2ca17eb](https://github.com/knitli/marque-kit/commit/2ca17ebe8f76025598b8d837db4cbeb0b06adc17))
+* check pasted text at once, take every answer, and ask once per banner ([#195](https://github.com/knitli/marque-kit/issues/195)) ([42920ec](https://github.com/knitli/marque-kit/commit/42920ec0b1ee997e92161d8505aef8f8aae7ca76))
+* keep read-only text unwritten, say when a check fails, and refuse a country that is not a code ([363ac61](https://github.com/knitli/marque-kit/commit/363ac612a3850030f963d0819457155fb04f7b20))
+* **kit:** keep long markings inside their card, and call it Undo ([c9f7a4a](https://github.com/knitli/marque-kit/commit/c9f7a4a1f38816515e6873bd011259c429ec0f55))
+* **kit:** keep the pane's cards whole, write every page's banner lines, and copy only the document's words ([1db2f17](https://github.com/knitli/marque-kit/commit/1db2f17bf972a7d8229647175f8a01c7f341ddca))
+* **kit:** let a button step through what needs the person ([75bc5f0](https://github.com/knitli/marque-kit/commit/75bc5f0a604d19d446ebbca6a665baa4f7c5345d))
+* **kit:** make the live demo work at every size, by keyboard and by touch ([1fef39b](https://github.com/knitli/marque-kit/commit/1fef39b9463bdeb8d963f52b5786dc86fb43705e))
+* **kit:** make the live demo work at every size, by keyboard and by touch ([#221](https://github.com/knitli/marque-kit/issues/221)) ([2179d95](https://github.com/knitli/marque-kit/commit/2179d9532fa6f84fa935da0187f0fd368ac198df))
+* open the manual without a pane, and say or write nothing that did not happen ([56c3f1d](https://github.com/knitli/marque-kit/commit/56c3f1dba184651fac9145507ec003a749dcc65a))
+
 ## [0.4.0](https://github.com/knitli/marque-kit/compare/kit-v0.3.0...kit-v0.4.0) (2026-12-27)
 
 

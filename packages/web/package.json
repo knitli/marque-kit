@@ -1,6 +1,6 @@
 {
   "name": "@knitli/marque-kit-web",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The web adapter: Marque's lines drawn on the text of a page's own text boxes, with nothing inserted in the text.",
   "license": "AGPL-3.0-only",
   "author": "Knitli Inc.",
