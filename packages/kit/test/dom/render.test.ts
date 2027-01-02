@@ -680,7 +680,7 @@ describe('no internal id reaches a person', () => {
     const host: Host = { currentBasis: documentReadinessEvaluationBasis(verdict)!, moment: 'finalize' };
     const cards = [...gate(noticed, host).querySelectorAll<HTMLElement>('.mq-card')];
     const sigma = cards.find((c) => c.textContent?.includes('SIGMA category need'))!;
-    const stray = cards.find((c) => c.textContent?.includes('CNWDI statement belong'))!;
+    const stray = cards.find((c) => c.textContent?.includes('CNWDI statement be here'))!;
     for (const card of [sigma, stray]) {
       expect(card.classList.contains('can-act')).toBe(true);
       expect(card.querySelector('blockquote')).toBeNull();
@@ -712,7 +712,7 @@ describe('no internal id reaches a person', () => {
     const g = shown(wire);
     const card = g.querySelector<HTMLElement>('.mq-card')!;
     expect(g.querySelector('.must-act')).toBeNull();
-    expect(card.querySelector('.mq-q')!.textContent).toBe('Restricted Data warning may be needed.');
+    expect(card.querySelector('.mq-q')!.textContent).toBe('Restricted Data warning may be needed');
     expect([...card.children].filter((c) => c.matches('p')).map((c) => c.textContent)).toEqual([
       'From cable.txt and 2 more.',
     ]);
@@ -754,10 +754,10 @@ describe('no internal id reaches a person', () => {
     const writing = pane(noticed, { ...host, moment: 'editing' });
     const cards = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.mq-card')];
     expect(cards(writing).map((c) => c.querySelector('.mq-q')?.textContent)).toEqual([
-      'The Restricted Data warning is not word for word.',
-      'This document needs the LES warning.',
-      'This document needs the IMCON notice.',
-      'Did your source have a warning like this?',
+      'Restricted Data warning reworded',
+      'Missing LES warning',
+      'Missing IMCON notice',
+      'Did your source have an RSEN warning?',
     ]);
     expect(writing.querySelector('.must-act')).toBeNull();
     expect(writing.textContent).not.toContain('Nothing needs you.');

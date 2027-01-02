@@ -149,16 +149,13 @@ void test('the notices row says what each marking brings, with the official text
   assert.deepEqual(
     views.map((v) => [v.notice.notice, v.must, v.heading]),
     [
-      ['restricted_data', false, 'The Restricted Data warning is not word for word.'],
-      ['les', true, 'This document needs the LES warning.'],
-      ['imcon', true, 'This document needs the IMCON notice.'],
-      ['rsen', false, 'Did your source have a warning like this?'],
+      ['restricted_data', false, 'Restricted Data warning reworded'],
+      ['les', true, 'Missing LES warning'],
+      ['imcon', true, 'Missing IMCON notice'],
+      ['rsen', false, 'Did your source have an RSEN warning?'],
     ],
   );
-  assert.deepEqual(missingNoticeLines(verdict), [
-    'This document needs the LES warning.',
-    'This document needs the IMCON notice.',
-  ]);
+  assert.deepEqual(missingNoticeLines(verdict), ['Missing LES warning', 'Missing IMCON notice']);
   assert.match(views[0]!.texts[0]!.text, /^\(U\) RESTRICTED DATA: This document contains Restricted Data/);
   assert.equal(views[1]!.texts[0]!.text.split('(insert agency name here)').length, 3, 'both blanks are shown');
   assert.ok(views[3]!.explain.includes('This version also covers the IMCON notice.'));
@@ -171,10 +168,10 @@ void test('a statement the manual does not print, and a notice nothing calls for
   assert.deepEqual(
     views.map((v) => [v.notice.notice, v.must, v.asks, v.texts.length, v.heading, v.citation?.page]),
     [
-      ['restricted_data', true, false, 1, 'This document needs the Restricted Data warning.', 105],
-      ['sigma', false, true, 0, 'Does this SIGMA category need another statement?', 109],
+      ['restricted_data', true, false, 1, 'Missing Restricted Data warning', 105],
+      ['sigma', false, true, 0, 'Does this SIGMA category need a statement?', 109],
       ['dod_ucni', false, true, 0, 'Did your source have a DOD UCNI warning?', 117],
-      ['cnwdi', false, true, 0, 'Does the CNWDI statement belong here?', 107],
+      ['cnwdi', false, true, 0, 'Should the CNWDI statement be here?', 107],
     ],
   );
   const limdis = read(
@@ -184,7 +181,7 @@ void test('a statement the manual does not print, and a notice nothing calls for
     }),
   );
   const beside = openNotices(limdis)[3]!;
-  assert.equal(beside.heading, 'Should the LIMDIS warning come out?');
+  assert.equal(beside.heading, 'Should the LIMDIS warning be here?');
   assert.match(beside.citation?.short ?? '', /^Do not apply the LIMDIS warning/);
   const refused = (why: string, edit: (wire: Record<string, any>) => void) =>
     assert.throws(() => read(edited('notices-without-text', edit)), TypeError, why);
@@ -198,15 +195,15 @@ void test('a notice whose rule comes from ISM says so and cites no manual page',
   assert.deepEqual(
     views.map((v) => [v.notice.notice, v.must, v.asks, v.texts.length, v.heading, v.citation?.page]),
     [
-      ['rawfisa', true, false, 1, 'This document needs the RAWFISA warning.', undefined],
-      ['nato', true, false, 1, 'This document needs the NATO statement.', 127],
-      ['geocap', false, true, 1, 'Does this document need the GEOCAP notice?', undefined],
+      ['rawfisa', true, false, 1, 'Missing RAWFISA warning', undefined],
+      ['nato', true, false, 1, 'Missing NATO statement', 127],
+      ['geocap', false, true, 1, 'GEOCAP notice needed?', undefined],
     ],
   );
   assert.equal(views[1]!.texts[0]!.text, '(U) This document contains NATO SECRET information.');
   const fromIsm = 'This comes from the ISM rules. Marque could not verify it against the CAPCO manual.';
   assert.deepEqual(
-    views.map((v) => v.explain.includes(fromIsm)),
+    views.map((v) => [...v.explain, ...v.more].includes(fromIsm)),
     [true, false, true],
   );
 });
@@ -216,7 +213,7 @@ void test('a NATO statement for another level, or for a level nobody can tell, s
     openNotices(read(edited('notices-from-ism', (w) => edit(w.notices[1])))).find((v) => v.notice.notice === 'nato')!;
   const place = { contribution_id: 'c1', start: '0', end: '10' };
   const wrong = nato((row) => (row.found = [{ ...place, wording: 'exact', text: 'nato_confidential' }]));
-  assert.equal(wrong.heading, 'The NATO statement names a different NATO level.');
+  assert.equal(wrong.heading, 'NATO statement names the wrong level');
   const mixed = nato((row) => row.texts.push({ ...row.texts[0], text: 'nato_confidential' }));
   assert.equal(mixed.explain[0], 'Pick the one that names the level of the NATO information.');
   const wrongAndMixed = nato((row) => {
@@ -233,10 +230,11 @@ void test('a statement that only a banner names, or none does, is asked about wi
   const stray = (notice: string) =>
     openNotices(read(edited('notices-without-text', (w) => Object.assign(w.notices[3], { notice, causes: [] })))).find(
       (v) => v.notice.notice === notice,
-    )!.explain;
-  assert.match(stray('limdis')[0]!, /^No portion mark that Marque could read calls for it/);
-  assert.match(stray('limdis')[1]!, /not to use it in a document that holds classified information/);
-  assert.equal(stray('rawfisa').length, 1);
+    )!;
+  assert.match(stray('limdis').explain[0]!, /^No portion mark that Marque could read calls for it/);
+  assert.match(stray('limdis').more[1]!, /not to use it in a document that holds classified information/);
+  assert.equal(stray('rawfisa').explain.length, 1);
+  assert.equal(stray('rawfisa').more.length, 1);
 });
 
 const requiredFisa = (w: Record<string, any>, texts: string[], likely: string | null, found: unknown[]) => {
@@ -279,11 +277,11 @@ void test('a FISA warning is required, and the authority block says which one fi
     ['fisa_cia'],
   );
   assert.equal(
-    reworded.explain[1],
-    'The one in the document leaves out or changes the law or instruction it rests on, whose approval is needed, and who to contact.',
+    reworded.explain[0],
+    'It leaves out or changes the law or instruction it rests on, whose approval is needed, and who to contact.',
   );
   const wrong = fisa('fisa_nctc', [{ ...place, wording: 'exact', text: 'fisa_cia', leaves_out: [] }], 'present')!;
-  assert.equal(wrong.heading, 'Is this the right FISA warning?');
+  assert.equal(wrong.heading, 'FISA warning for the wrong agency?');
   assert.equal(wrong.must, false);
   assert.match(wrong.explain[0]!, /is for the CIA, but the classification authority block names NCTC/);
   assert.equal(
@@ -291,6 +289,12 @@ void test('a FISA warning is required, and the authority block says which one fi
     undefined,
     'the right one is not an open item',
   );
+  const both = fisa('fisa_nctc', [{ ...place, wording: 'reworded', text: 'fisa_cia', leaves_out: ['contact'] }])!;
+  assert.equal(both.heading, 'FISA warning reworded, and for the wrong agency?');
+  assert.deepEqual(both.explain.slice(0, 2), [
+    'It leaves out or changes who to contact.',
+    'The one in the document is for the CIA, but the classification authority block names NCTC.',
+  ]);
 });
 
 void test('the reader refuses a notice that says something impossible about what it leaves out', () => {
@@ -328,15 +332,23 @@ void test('the reader refuses notices that contradict themselves', () => {
   );
 });
 
+void test('every notice heading is short, names no reader and ends without a full stop', () => {
+  for (const name of ['notices', 'notices-without-text', 'notices-from-ism', 'notices-from-sources'] as const)
+    for (const { heading } of openNotices(read(raw(name)))) {
+      assert.ok(heading.split(' ').length <= 9, heading);
+      assert.doesNotMatch(heading, /\.$|\byou\b/i);
+    }
+});
+
 void test('a notice that only a source brings names the source and never holds the document', () => {
   const verdict = read(raw('notices-from-sources'));
   const views = openNotices(verdict);
   assert.deepEqual(
     views.map((v) => [v.must, v.asks, v.heading, v.explain]),
     [
-      [false, false, 'Restricted Data warning may be needed.', ['From cable.txt and 2 more.']],
-      [false, false, 'IMCON notice may be needed.', ['From imagery.txt.']],
-      [false, false, 'RSEN warning may be needed.', ['From imagery.txt.']],
+      [false, false, 'Restricted Data warning may be needed', ['From cable.txt and 2 more.']],
+      [false, false, 'IMCON notice may be needed', ['From imagery.txt.']],
+      [false, false, 'RSEN warning may be needed', ['From imagery.txt.']],
     ],
   );
   assert.deepEqual(views[0]!.more, [
@@ -363,7 +375,7 @@ void test('a source notice says when its wording is not printed, and when the do
   const first = (edit: (row: Record<string, any>) => void) =>
     openNotices(read(edited('notices-from-sources', (w) => edit(w.notices[0]))))[0]!;
   const sigma = first((row) => Object.assign(row, { notice: 'sigma', texts: [] }));
-  assert.equal(sigma.heading, 'SIGMA statement may be needed.');
+  assert.equal(sigma.heading, 'SIGMA statement may be needed');
   assert.ok(sigma.more.includes('The manual does not print the wording, so copy it from the source.'));
   const geocap = first((row) => (row.notice = 'geocap'));
   assert.ok(geocap.more.at(-1)!.startsWith('This comes from the ISM rules.'));

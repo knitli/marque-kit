@@ -150,6 +150,8 @@ The maintainer wrote these headings on 1 January 2027, row by row. Keep the word
 
 `noticeString()` keeps a blank in parentheses. The engine reads a blank left in the document as missing, so the notice stays open until a person fills it.
 
+A heading is a few words, like the ones in `headings.ts`: “Missing NATO statement”. What can hurt stays in view under it: what a reworded notice leaves out, such as who to contact, and that a FISA warning may be for the wrong agency. The background is behind Why?.
+
 A notice that only a source brings is a statement, not a question: “may be needed”, which source, and the text to insert. Marque can't know which information the writer used, so the card never turns gold. File names can be long, so these lines wrap inside a name. They are never cut off.
 
 ## packages/kit/src/live.ts
