@@ -652,6 +652,16 @@
   gap: 10px;
   align-items: baseline;
 }
+.mq-gate .mq-missing {
+  margin: 0;
+  padding: 0 0 0 1.5em;
+  font-size: var(--mq-size-sm);
+  line-height: 1.5;
+}
+.mq-gate .mq-missing-item {
+  display: list-item;
+  overflow-wrap: anywhere;
+}
 .mq-gate li .n {
   font-family: var(--mq-font-mark), ui-monospace, monospace;
   font-size: var(--mq-size-xs);
@@ -868,6 +878,12 @@
   color: var(--mq-text);
   border-left: 3px solid var(--mq-rule-strong);
   padding: 2px 0 2px 12px;
+}
+.mq-notice-line {
+  overflow-wrap: anywhere;
+}
+.mq-notice-why > .mq-why {
+  cursor: pointer;
 }
 .mq-quote {
   font-family: var(--mq-font-mark), ui-monospace, monospace;

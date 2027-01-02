@@ -12,7 +12,7 @@ import {
   empty,
   writeConfirmationToken,
 } from '../src/state.ts';
-import { missingNoticeLines, openNotices } from '../src/notices.ts';
+import { missingNoticeLines, openNotices, unreadSourceLines } from '../src/notices.ts';
 import type { Doc, Evaluation } from '../src/types.ts';
 
 type Fixture =
@@ -23,6 +23,7 @@ type Fixture =
   | 'notices'
   | 'notices-without-text'
   | 'notices-from-ism'
+  | 'notices-from-sources'
   | 'banner-style';
 const raw = (name: Fixture): string =>
   readFileSync(new URL(`./fixtures/native-document-readiness-v1-${name}.fixture`, import.meta.url), 'utf8');
@@ -324,6 +325,74 @@ void test('the reader refuses notices that contradict themselves', () => {
   );
   refused('a left-over statement that is missing', 'notices-without-text', (w) =>
     w.notices[3].missing_from.push(w.notices[0].missing_from[0]),
+  );
+});
+
+void test('a notice that only a source brings names the source and never holds the document', () => {
+  const verdict = read(raw('notices-from-sources'));
+  const views = openNotices(verdict);
+  assert.deepEqual(
+    views.map((v) => [v.must, v.asks, v.heading, v.explain]),
+    [
+      [false, false, 'Restricted Data warning may be needed.', ['From cable.txt and 2 more.']],
+      [false, false, 'IMCON notice may be needed.', ['From imagery.txt.']],
+      [false, false, 'RSEN warning may be needed.', ['From imagery.txt.']],
+    ],
+  );
+  assert.deepEqual(views[0]!.more, [
+    'cable.txt has a marking that needs it.',
+    'annex.txt has a marking that needs it.',
+    'site-visit.txt has a marking that needs it.',
+    'If you used that information, this document needs its marking and this notice.',
+    'It goes on the first page.',
+  ]);
+  assert.equal(views[2]!.more[0], 'imagery.txt has this notice.');
+  assert.deepEqual(missingNoticeLines(verdict), []);
+  assert.deepEqual(unreadSourceLines(verdict), [
+    'Marque found no markings it can read in notes.txt. Mark it, or check it for notices yourself.',
+  ]);
+  const inPart = read(
+    edited('notices-from-sources', (w) => Object.assign(w.sources[3], { read: 'in_part', says: 'Read in part.' })),
+  );
+  assert.deepEqual(unreadSourceLines(inPart), [
+    'Marque could not read every marking in notes.txt. Correct it, or check it for notices yourself.',
+  ]);
+});
+
+void test('a source notice says when its wording is not printed, and when the document has the marking already', () => {
+  const first = (edit: (row: Record<string, any>) => void) =>
+    openNotices(read(edited('notices-from-sources', (w) => edit(w.notices[0]))))[0]!;
+  const sigma = first((row) => Object.assign(row, { notice: 'sigma', texts: [] }));
+  assert.equal(sigma.heading, 'SIGMA statement may be needed.');
+  assert.ok(sigma.more.includes('The manual does not print the wording, so copy it from the source.'));
+  const geocap = first((row) => (row.notice = 'geocap'));
+  assert.ok(geocap.more.at(-1)!.startsWith('This comes from the ISM rules.'));
+  const marked = openNotices(
+    read(
+      edited('notices-from-sources', (w) => {
+        w.notices[2].causes = [{ contribution_id: 'c1', start: '0', end: '6' }];
+      }),
+    ),
+  ).find((v) => v.notice.notice === 'rsen')!;
+  assert.ok(marked.more.includes('If you used the information it covers, this document needs the notice too.'));
+});
+
+void test('the reader refuses sources that contradict the verdict', () => {
+  const refused = (why: string, edit: (w: Record<string, any>) => void) =>
+    assert.throws(() => read(edited('notices-from-sources', edit)), TypeError, why);
+  refused('a source the verdict did not read', (w) => (w.notices[0].sources[0].name = 'other.txt'));
+  refused('a source row with no sources read', (w) => delete w.sources);
+  refused('a source notice with no source', (w) => delete w.notices[0].sources);
+  refused('an empty list of sources', (w) => (w.notices[0].sources = []));
+  refused('a source named twice', (w) => w.sources.push(w.sources[0]));
+  refused('a source named twice on a notice', (w) => w.notices[0].sources.push(w.notices[0].sources[0]));
+  refused('a source with no name', (w) => (w.sources[4].name = ' '));
+  refused('a source notice held as required', (w) => (w.notices[0].need = 'required'));
+  refused('another reason', (w) => (w.notices[2].reason = 'source_may_carry_it'));
+  refused('a source not read that says nothing', (w) => (w.sources[3].says = null));
+  refused('a source read in full with something to say', (w) => (w.sources[0].says = 'Read.'));
+  refused('a finished check beside a source not read', (w) =>
+    Object.assign(w, { status: 'not_ready', required_pieces: 'not_ready' }),
   );
 });
 

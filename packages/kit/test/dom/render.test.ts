@@ -691,6 +691,44 @@ describe('no internal id reaches a person', () => {
       expect(card.querySelector('.err')!.textContent).toBe('Type an answer.');
     }
   });
+  test('a notice from a source is a few words, with the rest behind Why?, and never gold', () => {
+    const wire = JSON.parse(
+      readFileSync(
+        join(
+          import.meta.dirname,
+          '../../../core/test/fixtures/native-document-readiness-v1-notices-from-sources.fixture',
+        ),
+        'utf8',
+      ),
+    );
+    const shown = (from: unknown) => {
+      const verdict = parseNativeDocumentReadinessJson(JSON.stringify(from), 65_536);
+      const noticed: Doc = {
+        findings: [],
+        document: { blocking: [], artifacts: [], pending: [], awaitingWrites: [], native_document_readiness: verdict },
+      };
+      return gate(noticed, { currentBasis: documentReadinessEvaluationBasis(verdict)!, moment: 'finalize' });
+    };
+    const g = shown(wire);
+    const card = g.querySelector<HTMLElement>('.mq-card')!;
+    expect(g.querySelector('.must-act')).toBeNull();
+    expect(card.querySelector('.mq-q')!.textContent).toBe('Restricted Data warning may be needed.');
+    expect([...card.children].filter((c) => c.matches('p')).map((c) => c.textContent)).toEqual([
+      'From cable.txt and 2 more.',
+    ]);
+    const why = card.querySelector('details')!;
+    expect(why.open).toBe(false);
+    expect(why.querySelector('summary')!.textContent).toBe('Why?');
+    expect(why.textContent).toContain('site-visit.txt has a marking that needs it.');
+    expect(card.querySelector('.mq-field')).toBeNull();
+    expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Insert this text']);
+    const unread = 'Marque found no markings it can read in notes.txt. Mark it, or check it for notices yourself.';
+    expect([...g.querySelectorAll('.mq-missing-item')].map((li) => li.textContent)).toContain(unread);
+
+    const alone = shown({ ...wire, missing_pieces: [] });
+    expect(alone.querySelector('.mq-q')!.textContent).toBe('Not ready. Marque could not finish checking a source.');
+    expect([...alone.querySelectorAll('.mq-missing-item')].map((li) => li.textContent)).toEqual([unread]);
+  });
   test('an open notice shows its text while writing, and a missing required one holds the gate', () => {
     const verdict = parseNativeDocumentReadinessJson(
       readFileSync(

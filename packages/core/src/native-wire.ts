@@ -1670,6 +1670,7 @@ const NOTICE_KINDS = [
 ] as const;
 export type NativeNoticeKind = (typeof NOTICE_KINDS)[number];
 const NOTICE_REASONS = [
+  'a_source_carries_it',
   'source_may_carry_it',
   'sent_to_another_agency',
   'derivative_use_not_authorized',
@@ -1709,6 +1710,10 @@ export type NativeNoticeText = {
   portion_mark: string | null;
   parts: ({ words: string } | { blank: (typeof NOTICE_BLANKS)[number] })[];
 };
+const SOURCE_CARRIES = ['marking', 'notice'] as const;
+const SOURCE_READ = ['in_full', 'in_part', 'no_markings'] as const;
+export type NativeNoticeSource = { name: string; by: (typeof SOURCE_CARRIES)[number] };
+export type NativeReusedSource = { name: string; read: (typeof SOURCE_READ)[number]; says: string | null };
 export type NativeNotice = {
   source_id: string;
   notice: NativeNoticeKind;
@@ -1726,6 +1731,7 @@ export type NativeNotice = {
     leaves_out?: NativeNoticePoint[];
   })[];
   likely_text?: string | null;
+  sources?: NativeNoticeSource[];
 };
 export type NativeDocumentReadinessBasis = {
   source_revisions: { source_id: string; revision_id: string; contribution_id: string }[];
@@ -1758,6 +1764,7 @@ export type NativeDocumentReadiness = {
   required_pieces: NativeReadinessStatus | 'not_applicable' | null;
   missing_pieces: NativeMissingPiece[];
   notices: NativeNotice[];
+  sources?: NativeReusedSource[];
   implied_not_written?: NativeImpliedNotWritten[];
   signed_off_unread: NativeSignedOffUnread[];
   kept_banners?: NativeKeptBanner[];
@@ -1855,8 +1862,47 @@ const OFFERED_FOR: Partial<Record<NativeNoticeKind, NonNullable<NativeNotice['re
 };
 const OFFERED_BEFORE: readonly NativeNoticeKind[] = ['fisa', 'rawfisa'];
 const UNPRINTED: readonly NativeNoticeKind[] = ['sigma', 'dod_ucni'];
-function notice(x: unknown, where: string, basis: NativeDocumentReadinessBasis | null): NativeNotice {
+function reusedSources(rows: unknown, where: string): NativeReusedSource[] {
+  const sources = filled(rows, where).map((r, i) => {
+    const at = `${where} ${i}`;
+    const o = keys(r, ['name', 'read', 'says'], at);
+    const row = {
+      name: str(o.name, `${at}.name`),
+      read: oneOf(o.read, SOURCE_READ, `${at}.read`),
+      says: nullableString(o.says, `${at}.says`),
+    };
+    if (!row.name.trim()) fail(`${at}.name`);
+    if ((row.read === 'in_full') !== (row.says === null)) fail(`${at}: a source not read in full says so`);
+    return row;
+  });
+  if (new Set(sources.map((s) => s.name)).size !== sources.length) fail(`${where} repeated`);
+  return sources;
+}
+function noticeSources(rows: unknown, where: string, reused: readonly NativeReusedSource[]): NativeNoticeSource[] {
+  const sources = filled(rows, where).map((r, i) => {
+    const at = `${where} ${i}`;
+    const o = keys(r, ['name', 'by'], at);
+    const name = str(o.name, `${at}.name`);
+    if (!reused.some((s) => s.name === name)) fail(`${at}: a source the verdict did not read`);
+    return { name, by: oneOf(o.by, SOURCE_CARRIES, `${at}.by`) };
+  });
+  if (new Set(sources.map((s) => s.name)).size !== sources.length) fail(`${where} repeated`);
+  return sources;
+}
+function offeredFor(row: NativeNotice): NativeNotice['reason'] {
+  const offered = OFFERED_FOR[row.notice] ?? null;
+  const carried = row.sources?.some((s) => s.by === 'notice') ?? false;
+  if (row.sources && (row.causes.length === 0 || (offered !== null && carried))) return 'a_source_carries_it';
+  return OFFERED_BEFORE.includes(row.notice) && row.need === 'offered' ? 'agency_chooses_warning' : offered;
+}
+function notice(
+  x: unknown,
+  where: string,
+  basis: NativeDocumentReadinessBasis | null,
+  reused: readonly NativeReusedSource[],
+): NativeNotice {
   const hasLikely = Object.hasOwn(object(x, where), 'likely_text');
+  const hasSources = Object.hasOwn(object(x, where), 'sources');
   const o = keys(
     x,
     [
@@ -1872,6 +1918,7 @@ function notice(x: unknown, where: string, basis: NativeDocumentReadinessBasis |
       'missing_from',
       'found',
       ...(hasLikely ? ['likely_text'] : []),
+      ...(hasSources ? ['sources'] : []),
     ],
     where,
   );
@@ -1907,6 +1954,7 @@ function notice(x: unknown, where: string, basis: NativeDocumentReadinessBasis |
       return { ...found, leaves_out };
     }),
     ...(hasLikely ? { likely_text: nullableString(o.likely_text, `${where}.likely_text`) } : {}),
+    ...(hasSources ? { sources: noticeSources(o.sources, `${where}.sources`, reused) } : {}),
   };
   if (row.likely_text && !row.texts.some((t) => t.text === row.likely_text)) fail(`${where}.likely_text`);
   const stray = row.need === 'not_called_for';
@@ -1914,8 +1962,7 @@ function notice(x: unknown, where: string, basis: NativeDocumentReadinessBasis |
   if (stray !== (row.state === 'not_called_for')) fail(`${where}: a notice nothing calls for and its state disagree`);
   if (stray && (row.found.length === 0 || row.missing_from.length > 0)) fail(`${where}: not called for and not there`);
   if (stray && row.causes.length > 0 && row.notice !== 'limdis') fail(`${where}: not called for and called for`);
-  const offeredBefore = OFFERED_BEFORE.includes(row.notice) && row.need === 'offered';
-  const reason = stray ? null : offeredBefore ? 'agency_chooses_warning' : (OFFERED_FOR[row.notice] ?? null);
+  const reason = stray ? null : offeredFor(row);
   if (row.reason !== reason || (!stray && (row.need === 'offered') !== (reason !== null)))
     fail(`${where}: an offer gives its reason`);
   if (row.state === 'missing' && row.missing_from.length === 0) fail(`${where}: missing from nowhere`);
@@ -2014,6 +2061,7 @@ export function isParsedNativeDocumentReadiness(value: unknown): value is Native
 export function parseNativeDocumentReadinessJson(text: string, maxBytes: number): NativeDocumentReadiness {
   const where = 'document readiness';
   const parsed = object(parseJson(text, maxBytes), where);
+  const listsSources = Object.hasOwn(parsed, 'sources');
   const listsImplied = Object.hasOwn(parsed, 'implied_not_written');
   const listsKeptBanners = Object.hasOwn(parsed, 'kept_banners');
   const listsNotMarkings = Object.hasOwn(parsed, 'not_markings');
@@ -2030,6 +2078,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
       'required_pieces',
       'missing_pieces',
       'notices',
+      ...(listsSources ? ['sources'] : []),
       ...(listsImplied ? ['implied_not_written'] : []),
       'signed_off_unread',
       ...(listsKeptBanners ? ['kept_banners'] : []),
@@ -2064,7 +2113,12 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
   );
   if (required_pieces !== 'incomplete' && missing_pieces.length > 0 !== (required_pieces === 'not_ready'))
     fail(`${where}: missing pieces disagree with the required pieces lane`);
-  const notices = arr(o.notices, `${where}.notices`).map((r, i) => notice(r, `${where}.notices ${i}`, basis));
+  const sources = listsSources ? reusedSources(o.sources, `${where}.sources`) : undefined;
+  if (sources?.some((s) => s.read !== 'in_full') && required_pieces !== null && required_pieces !== 'incomplete')
+    fail(`${where}: a source not read in full beside a finished required pieces lane`);
+  const notices = arr(o.notices, `${where}.notices`).map((r, i) =>
+    notice(r, `${where}.notices ${i}`, basis, sources ?? []),
+  );
   const named = (rows: { source_id: string; notice: string }[]) =>
     rows.map((r) => `${r.notice} ${r.source_id}`).toSorted();
   const owed = named(notices.filter((n) => n.need === 'required' && n.state === 'missing'));
@@ -2126,6 +2180,7 @@ export function parseNativeDocumentReadinessJson(text: string, maxBytes: number)
     required_pieces,
     missing_pieces,
     notices,
+    ...(sources ? { sources } : {}),
     ...(implied ? { implied_not_written: implied } : {}),
     signed_off_unread,
     ...(keptBanners ? { kept_banners: keptBanners } : {}),

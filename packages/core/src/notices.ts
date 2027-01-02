@@ -12,6 +12,7 @@ export type NoticeView = {
   asks: boolean;
   heading: string;
   explain: string[];
+  more: string[];
   texts: { id: string; text: string; blank: string | null }[];
   citation: Citation | null;
 };
@@ -149,7 +150,7 @@ const PLACE: Record<NativeNotice['placement'], string> = {
   beside_information: 'It goes beside the FISA information, or in the header or footer if the format needs that.',
 };
 
-const OFFER: Record<NonNullable<NativeNotice['reason']>, { ask: string; why: string }> = {
+const OFFER: Record<Exclude<NativeNotice['reason'], null | 'a_source_carries_it'>, { ask: string; why: string }> = {
   source_may_carry_it: {
     ask: 'Did your source have a warning like this?',
     why: 'Some RSEN information needs one, and the marking alone does not say which. Check the source. If it had a warning like this, this document needs one too.',
@@ -225,7 +226,42 @@ const whichAgency = (row: NativeNotice): string[] => {
     : [];
 };
 
-function said(row: NativeNotice): { heading: string; explain: string[] } {
+const UNCHECKED = 'Part of this document did not come in as text, so Marque could not look for it there.';
+const UNPRINTED = 'The manual does not print the wording, so copy it from the source.';
+
+function fromSources(row: NativeNotice, which: string[]): { heading: string; explain: string[]; more: string[] } {
+  const sources = row.sources ?? [];
+  const others = sources.length - 1;
+  return {
+    heading: `${WORDS[row.notice].name} may be needed.`,
+    explain: [`From ${sources[0]?.name}${others > 0 ? ` and ${others} more` : ''}.`],
+    more: [
+      ...sources.map(({ name, by }) =>
+        by === 'notice' ? `${name} has this notice.` : `${name} has a marking that needs it.`,
+      ),
+      row.causes.length > 0
+        ? 'If you used the information it covers, this document needs the notice too.'
+        : 'If you used that information, this document needs its marking and this notice.',
+      ...(row.texts.length === 0 ? [UNPRINTED] : []),
+      ...which,
+      PLACE[row.placement],
+      ...(row.state === 'unchecked' ? [UNCHECKED] : []),
+    ],
+  };
+}
+
+export function unreadSourceLines(verdict: unknown): string[] {
+  if (!isParsedNativeDocumentReadiness(verdict)) return [];
+  return (verdict.sources ?? []).flatMap(({ name, read }) =>
+    read === 'in_full'
+      ? []
+      : read === 'in_part'
+        ? [`Marque could not read every marking in ${name}. Correct it, or check it for notices yourself.`]
+        : [`Marque found no markings it can read in ${name}. Mark it, or check it for notices yourself.`],
+  );
+}
+
+function said(row: NativeNotice): { heading: string; explain: string[]; more?: string[] } {
   const { name } = WORDS[row.notice];
   const place = PLACE[row.placement];
   const unsure =
@@ -274,6 +310,7 @@ function said(row: NativeNotice): { heading: string; explain: string[] } {
       heading: `The ${name} has a blank to fill in.`,
       explain: ['The text still says “insert” where a name or contact details belong.'],
     };
+  if (row.reason === 'a_source_carries_it') return fromSources(row, unsure);
   if (row.reason !== null) {
     const offer =
       row.notice === 'dod_ucni' ? DOD_UCNI_OFFER : row.notice === 'rawfisa' ? RAWFISA_OFFER : OFFER[row.reason];
@@ -285,7 +322,7 @@ function said(row: NativeNotice): { heading: string; explain: string[] } {
   if (row.state === 'unchecked')
     return {
       heading: `Marque could not check for the ${name}.`,
-      explain: ['Part of this document did not come in as text, so Marque could not look for it there.', place],
+      explain: [UNCHECKED, place],
     };
   const here = row.found.filter((f) => f.text !== null);
   if (row.placement !== 'bottom_of_every_page' && here.length > 0)
@@ -325,14 +362,19 @@ function view(row: NativeNotice): NoticeView {
         ? 'Fill in the agency name before the document goes out.'
         : null,
   }));
-  const { heading, explain } = said(row);
+  const { heading, explain, more = [] } = said(row);
   const { citation } = WORDS[row.notice];
+  const source = citation || row.need === 'not_called_for' ? [] : [FROM_ISM];
   return {
     notice: row,
     must: row.need === 'required' && (row.state === 'missing' || row.state === 'unchecked'),
-    asks: row.reason !== null || row.need === 'not_called_for' || texts.length > 1,
+    asks:
+      (row.reason !== null && row.reason !== 'a_source_carries_it') ||
+      row.need === 'not_called_for' ||
+      texts.length > 1,
     heading,
-    explain: citation || row.need === 'not_called_for' ? explain : [...explain, FROM_ISM],
+    explain: more.length > 0 ? explain : [...explain, ...source],
+    more: more.length > 0 ? [...more, ...source] : [],
     texts,
     citation: row.need === 'not_called_for' && row.causes.length > 0 ? LIMDIS_BESIDE_CLASSIFIED : citation,
   };
