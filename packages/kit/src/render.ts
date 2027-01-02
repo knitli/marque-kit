@@ -9,7 +9,7 @@ import type {
   NativeReadinessStatus,
 } from '@knitli/marque-kit-core/native-wire';
 import { isParsedNativeDocumentReadiness, sourceListFor, sourceListText } from '@knitli/marque-kit-core/native-wire';
-import { missingNoticeLines, openNotices, type NoticeView } from '@knitli/marque-kit-core/notices';
+import { missingNoticeLines, openNotices, unreadSourceLines, type NoticeView } from '@knitli/marque-kit-core/notices';
 import { render as mark, settle, resettle, relabel, el, say, button } from './marking.ts';
 import {
   appendAcknowledgementIssue,
@@ -1623,7 +1623,7 @@ export function noticeCard(view: NoticeView, host: Host = {}): HTMLDivElement {
   const must = view.must && GATE.has(host.moment);
   const c = el('div', `mq-card ${must ? 'must-act' : 'can-act'}`);
   c.append(el('h3', 'mq-q', view.heading));
-  view.explain.forEach((line) => c.append(el('p', 'mq-p', line)));
+  view.explain.forEach((line) => c.append(el('p', 'mq-p mq-notice-line', line)));
   view.texts.forEach((t) => {
     c.append(el('blockquote', 'mq-notice-text', t.text));
     if (t.blank) c.append(el('p', 'mq-p', t.blank));
@@ -1635,6 +1635,11 @@ export function noticeCard(view: NoticeView, host: Host = {}): HTMLDivElement {
       );
   });
   if (view.asks) c.append(noticeAnswer(view, host));
+  if (view.more.length) {
+    const why = el('details', 'mq-notice-why');
+    why.append(el('summary', 'mq-why', 'Why?'), ...view.more.map((line) => el('p', 'mq-p mq-notice-line', line)));
+    c.append(why);
+  }
   const ct = cite(view.citation, host);
   if (ct) {
     const foot = el('div', 'mq-foot');
@@ -1693,13 +1698,17 @@ function markingLines(doc: Doc, status: NativeReadinessStatus | null): string[] 
     ? ['Some markings are still wrong. Apply the corrections Marque offers, or fix them by hand.']
     : [];
 }
-function missingPieces(doc: Doc, host: Host): { markings: string[]; pieces: string[]; left: string[] } {
-  const none = { markings: [], pieces: [], left: [] };
+function missingPieces(
+  doc: Doc,
+  host: Host,
+): { markings: string[]; pieces: string[]; left: string[]; unread: string[] } {
+  const none = { markings: [], pieces: [], left: [], unread: [] };
   const verdict = doc.document.native_document_readiness;
   if (!isParsedNativeDocumentReadiness(verdict)) return none;
   const implied = verdict.implied_not_written ?? [];
   const markings = markingLines(doc, verdict.marking_findings);
-  if (!verdict.missing_pieces.length && !implied.length && !markings.length) return none;
+  const unread = unreadSourceLines(verdict);
+  if (!verdict.missing_pieces.length && !implied.length && !markings.length && !unread.length) return none;
   const basis = documentReadinessEvaluationBasis(verdict);
   if (basis === null || !sameOperativeBasis(basis, host.currentBasis)) return none;
   const pages = verdict.missing_pieces.filter((p) => p.piece === 'page_banner').length;
@@ -1712,7 +1721,7 @@ function missingPieces(doc: Doc, host: Host): { markings: string[]; pieces: stri
     ...[...new Set(lines)].map((line) => AUTHORITY_LINE[line]),
     ...missingNoticeLines(verdict),
   ];
-  return { markings, pieces, left: leftOut(implied) };
+  return { markings, pieces, left: leftOut(implied), unread };
 }
 
 function lacksHeading(markings: number, missing: number, notices: number, left: number): string {
@@ -1725,6 +1734,7 @@ function lacksHeading(markings: number, missing: number, notices: number, left: 
       ? 'Not ready. The document is missing pieces it has to have.'
       : 'Not ready. The document has a marking that leaves out something it must say.';
   }
+  if (!missing) return 'Not ready. Marque could not finish checking a source.';
   if (!notices) return 'Not ready. A classified document needs a banner on every page and a complete authority block.';
   if (missing > notices) return 'Not ready. The document is missing pieces it has to have.';
   return notices === 1
@@ -1753,8 +1763,10 @@ export function gate(doc: Doc, host: Host = {}): HTMLDivElement {
     const stuck = unwritable(doc, host);
     const isReady = ready(doc, h);
     const outstanding = holding(doc, host).length;
-    const { markings, pieces, left } = isReady ? { markings: [], pieces: [], left: [] } : missingPieces(doc, h);
-    const missing = [...markings, ...pieces, ...left];
+    const { markings, pieces, left, unread } = isReady
+      ? { markings: [], pieces: [], left: [], unread: [] }
+      : missingPieces(doc, h);
+    const missing = [...markings, ...pieces, ...left, ...unread];
     g.append(
       el(
         'h3',

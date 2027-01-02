@@ -150,6 +150,8 @@ The maintainer wrote these headings on 1 January 2027, row by row. Keep the word
 
 `noticeString()` keeps a blank in parentheses. The engine reads a blank left in the document as missing, so the notice stays open until a person fills it.
 
+A notice that only a source brings is a statement, not a question: “may be needed”, which source, and the text to insert. Marque can't know which information the writer used, so the card never turns gold. File names can be long, so these lines wrap inside a name. They are never cut off.
+
 ## packages/kit/src/live.ts
 
 - **What goes in by itself.** Only a sure correction that replaces text. Text that appears where the person is writing would move their words, so new lines wait for finalize. A banner line that is too high isn't among the corrections Marque is sure of, but Live lowers it too, because the banner is meant to follow the portions as the person writes (MD-0033). **Undo** keeps it high, and that is recorded (MD-0029).
